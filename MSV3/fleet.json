@@ -93,6 +93,15 @@
           "SP+ shunt zener fitted",
           "C17 removed"
         ],
+        "planned_rework_2026_12_02": {
+          "status": "PLANNED, NOT DONE. Move into mods[] only when the maintainer says it is fitted.",
+          "source": "maintainer 2026-12-02: 'Save the 3x cells new resistor plan' (goal: at least 2 weeks of stormy-weather ride-through before sealing)",
+          "r11": "4.42 M -> 4.99 M (LCSC C2091880, marking 4994; R11 is the VRDIV / BQ25504 pin 7 leg). R14 stays 4.12 M.",
+          "cells": "3 identical 150 mAh LiPo cells in parallel on VBAT, each with its own protection board, matched within ~20 mV before joining",
+          "predicted": "VBAT_OV cap ~4122 mV telemetry (4099-4144), ~4.08 V true if this ADC reads +1 % high like probe 6. Probe 4's own ADC has never been checked against a DMM. ~38 days of full darkness from full (INFERRED from the measured 7.1 days at the current 3864 mV cap and a generic LiPo curve)",
+          "caveats": "USB charging (BQ25170, 30 mA, 10 h safety timer) puts in only ~300 mAh per plug-in, so replug to finish filling 450 mAh. The pack refills ~3x slower from the panel. Plug the pack in with the panel in light.",
+          "record": "MSV3/docs/MSV3_PROBE4_VBAT_OV_TO_4V1_2026-12-02.md"
+        },
         "deployed_state": "OUT OF SOIL from 2026-09-30 -- any telemetry after this is NOT soil data; whereabouts and power after removal not stated",
         "last_soil_installation": {
           "location": "shared Alocasia pot",

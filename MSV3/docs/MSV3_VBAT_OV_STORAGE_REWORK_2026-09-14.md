@@ -36,6 +36,10 @@ datasheet — that is the unrelated MPPT-disable threshold.
 | As-built (2026-08-21) | 5.62 MΩ | 4.42 MΩ | 10.04 MΩ | 4.259 V |
 | **Reworked (2026-09-14)** | **4.42 MΩ** | **4.12 MΩ** | 8.54 MΩ | **3.887 V** |
 
+> **Superseded 2026-12-02:** the 4.27 V used below was a still-climbing body-diode peak, not a
+> cap. Probe 4's measured post-rework cap is 3864 mV telemetry (K = 1864 mV, VBIAS ≈ 1.23 V); see
+> `MSV3_PROBE4_VBAT_OV_TO_4V1_2026-12-02.md`.
+
 Using the VBIAS backed out of this board's own measurement (4.27V observed ÷ 4.259V computed →
 VBIAS ≈ **1.2532V**) the reworked ceiling predicts **≈3.897V**, and charging restarts at
 VBAT_OV − VBAT_OV_HYST (35 mV typ, 18/35/89 range) ≈ **3.862V**. With ±1% resistors the corner
