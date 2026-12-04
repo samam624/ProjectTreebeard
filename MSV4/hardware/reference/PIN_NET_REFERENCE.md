@@ -20,7 +20,7 @@ from. Component roles: `U1` = E73 module, `U` = BQ25504 harvester, `U2` = TPS7A0
 | `NetR6_1` | R6-1, R8-2 | R6/R8 junction. Series pair only; connects nowhere else. |
 | `VREF_SAMP` | C10-2, U-4 | Sampled MPP reference held on C10 (10 nF **C0G** — leakage here is MPPT error). |
 | `VRDIV` | R3-2, R11-2, R12-2, U-7 | Switched divider bias. Top of all three threshold ladders. |
-| `VBAT_OV` | R11-1, R13-2, U-6 | OV tap → **3.889 V**. |
+| `VBAT_OV` | R11-1, R13-2, U-6 | OV tap → **4.149 V** on built boards 1-5 (R13 reworked to 4.42 M on 2026-12-04); 3.889 V with the netlist's 4.99 M. |
 | `VBAT_UV` | R12-1, R14-2, U-8 | UV tap → **3.040 V**. |
 | `NetR3_1` | R3-1, R4-2, **U-9 (OK_HYST)** | Upper VBAT_OK tap → rising threshold **3.728 V**. |
 | `NetR4_1` | R4-1, R7-2, **U-10 (OK_PROG)** | Lower VBAT_OK tap → falling threshold **3.369 V**. |

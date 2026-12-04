@@ -233,18 +233,22 @@ moving the tap.
 
 | | Top (VRDIV side) | Bottom (GND side) | Computed |
 |---|---|---|---|
-| OV | R11 = 5.36 M | R13 = 4.99 M | **3.889 V** |
+| OV | R11 = 5.36 M | R13 = **4.42 M** (netlist 4.99 M) | **4.149 V** (was 3.889 V) |
 | OK rising (HYST) | R3 = 1.00 M (ROK3), R4 = 5.90 M (ROK2) | R7 = 3.48 M (ROK1) | **3.728 V** |
 | OK falling (PROG) | R4 = 5.90 M (ROK2) | R7 = 3.48 M (ROK1) | **3.369 V** |
 | UV | R12 = 5.90 M | R14 = 4.12 M | **3.040 V** |
 
-> **Planned 2026-12-04, not fitted:** R13 4.99 M → 4.42 M for a larger cell, ~4.09 V on board 1.
-> See `MSV4/docs/MSV4_VBAT_OV_TO_4V1_PLAN_2026-12-04.md`. Change this row only once a board has it.
+> **R13 reworked 2026-12-04 on all five built boards (1-5):** 4.99 M → 4.42 M for a larger cell.
+> The netlist and BOM still say 4.99 M, so a new build gets 3.889 V unless R13 is changed. Board 1
+> predicts ~4.09 V by its own measured cap; boards 2-5 are uncalibrated (3.97-4.26 V datasheet
+> range). Per-board state: `MSV3/fleet.json` `msv4_boards.boards[].physical_state.r13`. Plan and
+> calibration: `MSV4/docs/MSV4_VBAT_OV_TO_4V1_PLAN_2026-12-04.md`.
 
 TI's required ordering `VBAT_OV ≥ VBAT_OK_HYST > VBAT_OK_PROG ≥ VBAT_UV` holds:
-3.889 ≥ 3.728 > 3.369 ≥ 3.040. ✓
+4.149 ≥ 3.728 > 3.369 ≥ 3.040. ✓ (3.889 as netlisted.)
 
-Resistor-sum guidance (≈10 MΩ per ladder) also met: OV 10.35 M, UV 10.02 M, OK 10.38 M.
+Resistor-sum guidance (≈10 MΩ per ladder) also met: OV 9.78 M (10.35 M as netlisted), UV 10.02 M,
+OK 10.38 M.
 
 **MPPT:** VOC_SAMP taps R2 (4.42 M) above / R6+R8 (10 M + 5.6 M = 15.6 M) below →
 15.6/20.02 = **77.9 %** of V_OC. TI's solar example uses 78 %. ✓ (`NetR6_1`, the R6/R8 junction,
@@ -297,10 +301,10 @@ N-gate (2) to `VBAT_DIV_EN`; P-source (4) to VBAT; P-drain (3) to R5 → the div
   **divider fully disconnected, zero standby current.**
 - `VBAT_DIV_EN` HIGH (3.3 V) → NMOS on → P-gate to ~0 → V_GS(P) = −VBAT → PMOS on.
 
-Ratings check: V_GS abs max = **±6 V**, and VBAT is capped at VBAT_OV = 3.889 V, so the worst
-case is −3.9 V. ✓ **This margin is tied to the OV divider** — if R11/R13 are ever changed for a
-higher-voltage cell, re-check it. (Re-checked 2026-12-04 for the planned R13 → 4.42 M: worst
-case −4.26 V, still ✓.) V_GS(th): N 0.45–1.0 V, P −0.45 to −1.0 V, so both switch
+Ratings check: V_GS abs max = **±6 V**, and VBAT is capped at VBAT_OV, 4.149 V nominal since the
+2026-12-04 R13 rework (3.889 V as netlisted), so the worst case is −4.26 V at the datasheet VBIAS
+corner. ✓ **This margin is tied to the OV divider** — if R11/R13 are ever changed for a
+higher-voltage cell, re-check it. V_GS(th): N 0.45–1.0 V, P −0.45 to −1.0 V, so both switch
 hard at these levels. Enabled current ≈ VBAT/200 k (divider) + VBAT/1 M (R1) ≈ 21 µA.
 
 ---

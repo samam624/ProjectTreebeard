@@ -1,6 +1,10 @@
 # MSV4: raising VBAT_OV to ~4.1 V for a larger cell (2026-12-04)
 
-## PLAN (maintainer chose 2026-12-04, not yet done)
+> **FITTED 2026-12-04 on all five boards (1-5).** The maintainer said "Ok all 5 resistors replaced,
+> all solders look clean". No board's new cap has been measured yet (section 4). Current
+> per-board state is in `MSV3/fleet.json` (`msv4_boards.boards[].physical_state.r13`).
+
+## PLAN (maintainer chose 2026-12-04)
 
 **R13: 4.99 MΩ → 4.42 MΩ.** R11 stays 5.36 MΩ.
 
