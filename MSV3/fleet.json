@@ -2135,6 +2135,17 @@
       "board_5": "PLAN: screw-together enclosure only, NOT sealed and NOT among the boards getting the conformal coating, kept as the presentation/show unit. Its 2026-11-20 epoxy on FR4 edges and NTC stays. Which enclosure NOT STATED.",
       "measurement_consequences": "INFERRED, not measured: the blade stays mask-only, so the electrode model (Cm = the mask in series) is unchanged on all five boards. The coat over the electronics may still move the board parasitics (Cp, and the Cd fringe near the shoulder) a little, so a post-coat air check is worth having before relying on pre-coat Cp. A coat over the SWD castellations would end SWD access; boards 3 and 4 were therefore to take their first BLE OTA on 2026-11-21 before coating."
     },
+    "planned_rework_2026_12_04": {
+      "status": "PLANNED, NOT DONE. Move into a board's physical_state.mods only when the maintainer says it is fitted on that board.",
+      "source": "maintainer 2026-12-04: 'Nah ima do the 4.42 one I think, from the data the probes almost never get to 3.9 ... so the 4095 is perfect', then 'save plan R13 to 4.42M'. Purpose: store more of a new, larger cell (capacity and cell type NOT STATED).",
+      "boards": "NOT STATED",
+      "r13": "4.99 M -> 4.42 M (LCSC C332857, marking 4424; same value as R2, the MPPT top resistor). R13 is the VBAT_OV leg from BQ25504 pin 6 to GND. R11 stays 5.36 M. Divider sum 10.35 M -> 9.78 M (datasheet 9-11 M).",
+      "predicted": "Board 1: ~4080-4095 mV telemetry (calibrated from its measured cap of 3825-3839 mV telemetry on 2026-10-07/08). Boards 2-5 have never been held at their cap: datasheet VBIAS 1.21-1.27 V with +/-1 % parts gives 3.97-4.26 V. The two BQ25504s measured so far (MSV4 board 1, MSV3 probe 4) would land at ~4080-4125 mV.",
+      "verify": "Per board, strong sun until it caps: hourly median should flatten ~4.08-4.13 V. Any board climbing past ~4.15 V: take it off the panel and check that board.",
+      "follow_up": "Receiver MSV4_BATTERY_FULL_MV = 3820 (Treebeard_ESP32_Display_Runtime.ino and MobileAppPage.h) reads 100 % for everything above 3.82 V until raised to the measured new plateau. COMPONENT_INDEX.md 'As populated' OV row changes only once fitted.",
+      "caveats": "Assumes a standard 4.20 V LiPo with its own protection board. Boards 1-4 were planned for conformal coat + epoxy seal on 2026-11-22 (whether done NOT STATED): strip the coat locally around R13 and clean flux, since leakage across R13 raises the cap.",
+      "record": "MSV4/docs/MSV4_VBAT_OV_TO_4V1_PLAN_2026-12-04.md"
+    },
     "inventory": {
       "verified": "2026-10-11",
       "source": "maintainer stated 2026-10-11: 'i have stock for 5 currently i want to make 5 more as i have 5 more PCBs 10 in total'",

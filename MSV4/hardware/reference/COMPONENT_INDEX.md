@@ -238,6 +238,9 @@ moving the tap.
 | OK falling (PROG) | R4 = 5.90 M (ROK2) | R7 = 3.48 M (ROK1) | **3.369 V** |
 | UV | R12 = 5.90 M | R14 = 4.12 M | **3.040 V** |
 
+> **Planned 2026-12-04, not fitted:** R13 4.99 M → 4.42 M for a larger cell, ~4.09 V on board 1.
+> See `MSV4/docs/MSV4_VBAT_OV_TO_4V1_PLAN_2026-12-04.md`. Change this row only once a board has it.
+
 TI's required ordering `VBAT_OV ≥ VBAT_OK_HYST > VBAT_OK_PROG ≥ VBAT_UV` holds:
 3.889 ≥ 3.728 > 3.369 ≥ 3.040. ✓
 
@@ -296,7 +299,8 @@ N-gate (2) to `VBAT_DIV_EN`; P-source (4) to VBAT; P-drain (3) to R5 → the div
 
 Ratings check: V_GS abs max = **±6 V**, and VBAT is capped at VBAT_OV = 3.889 V, so the worst
 case is −3.9 V. ✓ **This margin is tied to the OV divider** — if R11/R13 are ever changed for a
-higher-voltage cell, re-check it. V_GS(th): N 0.45–1.0 V, P −0.45 to −1.0 V, so both switch
+higher-voltage cell, re-check it. (Re-checked 2026-12-04 for the planned R13 → 4.42 M: worst
+case −4.26 V, still ✓.) V_GS(th): N 0.45–1.0 V, P −0.45 to −1.0 V, so both switch
 hard at these levels. Enabled current ≈ VBAT/200 k (divider) + VBAT/1 M (R1) ≈ 21 µA.
 
 ---
