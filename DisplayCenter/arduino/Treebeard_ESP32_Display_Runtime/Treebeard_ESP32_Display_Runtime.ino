@@ -37,7 +37,7 @@
 // own date/suffix rather than reusing the 2026-08-31 one, so the two prefixes never describe
 // the same tag - every historical record at or before 2026-08-31 legitimately reads
 // "MSV2 runtime build ..." because that is what those binaries actually reported.
-#define TREEBEARD_BUILD_TAG "Treebeard runtime build 2026-11-21 no-clear-history-v1"
+#define TREEBEARD_BUILD_TAG "Treebeard runtime build 2026-12-07 msv4-battery-4080-v1"
 
 #ifndef TREEBEARD_FORCE_WIFI_SETUP
 #define TREEBEARD_FORCE_WIFI_SETUP 0
@@ -435,10 +435,12 @@ const float MSV4_MOISTURE_UNITS_PER_DECADE = 10000.0f;
 // (nominal resistor values, MSV4/docs/MSV4_PROBE_BOM_2026-09-16.md), so an MSV4 battery only ever
 // moves through that slice of the LiPo curve.
 const float MSV4_BATTERY_EMPTY_MV = 3369.0f;
-// The nominal VBAT_OV is 3889 mV, but the BQ25504 tapers the charge current as it nears that
-// ceiling and the cell parks lower: board 1 sat at a median of 3806-3820 mV (max 3832-3857) on
-// 10-09..10-12 with the harvester finished. 3820 mV is that plateau, so a charged cell reads 100 %.
-const float MSV4_BATTERY_FULL_MV = 3820.0f;
+// 2026-12-04: R13 reworked 4.99M -> 4.42M on all five MSV4 boards (VBAT_OV nominal ~4.15 V); the
+// final power config (maintainer 2026-12-07) is two 60 mAh cells in parallel with that R13. Board 5
+// (sensor 14) holds 4108-4124 mV at the cap for days; board 1's chip, calibrated from its old
+// 3825-3839 mV cap, predicts 4080-4095 mV. 4080 mV is the lowest measured-chip cap, so a charged
+// cell on either reads 100 %. (Before the rework: 3820 mV, board 1's plateau under the 4.99M R13.)
+const float MSV4_BATTERY_FULL_MV = 4080.0f;
 // MSV3 (scale 2/3) probes with the 2026-09-14 VBAT_OV rework: nominal ceiling 3897 mV, but probe 4
 // (the one with a panel) plateaus at p95 3866-3869 / max 3879 mV for days. The curve is scaled so
 // that plateau is 100 %; the bottom of the curve is untouched so the low-battery flag still fires

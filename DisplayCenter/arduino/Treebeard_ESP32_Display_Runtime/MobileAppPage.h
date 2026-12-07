@@ -2083,7 +2083,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     const MSV4_EC_TEMPCO_PER_C = 0.02;
     const MSV4_EC_REFERENCE_C = 25;
     const MSV4_BATTERY_EMPTY_MV = 3369;
-    const MSV4_BATTERY_FULL_MV = 3820;
+    const MSV4_BATTERY_FULL_MV = 4080;
     const MSV3_BATTERY_FULL_MV = 3870;
     const MSV3_UNREWORKED_SENSOR_ID = 7;
 

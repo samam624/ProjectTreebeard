@@ -26,11 +26,13 @@ const api = new Function(`${page.slice(start, end)};
            MSV4_SWEEP_DIVISORS };`)();
 const row = (fields) => ({ moisture_scale: 4, ...fields });
 
-// ---- Battery: plain curve gives 46 % for 3825 mV; the MSV4 plateau (3820 mV) is 100 % ----
-assert.equal(api.msv4BatteryMvToPercent(3825), 100);
-assert.equal(api.msv4BatteryMvToPercent(3800), 89);
+// ---- Battery: R13 4.42M cap (board 5 holds 4108-4124 mV) reads 100 %; full point 4080 mV ----
+assert.equal(api.msv4BatteryMvToPercent(4115), 100);
+assert.equal(api.msv4BatteryMvToPercent(4080), 100);
+assert.equal(api.msv4BatteryMvToPercent(4050), 97);
+assert.equal(api.msv4BatteryMvToPercent(3825), 54);
+assert.equal(api.msv4BatteryMvToPercent(3800), 46);
 assert.equal(api.batteryMvToPercent(3825), 46);
-assert.equal(api.msv4BatteryMvToPercent(3889), 100);
 assert.equal(api.msv4BatteryMvToPercent(3369), 0);
 assert.equal(api.msv4BatteryMvToPercent(4200), 100);
 assert.equal(api.msv4BatteryMvToPercent(3000), 0);

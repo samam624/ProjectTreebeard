@@ -12,6 +12,13 @@ There are now two receivers. Identify them by chip MAC (`esptool read-mac`), not
 the main receiver is `28:84:85:46:70:D8` (historically `COM16`); the build-two board is
 `28:84:85:27:9a:d8`.
 
+**Status 2026-12-07 ~11:30 PST: main receiver only** (COM16; its page at 10.0.0.35 reported the
+new tag after the flash) runs `Treebeard runtime build 2026-12-07 msv4-battery-4080-v1`:
+`MSV4_BATTERY_FULL_MV` 3820 -> 4080 in the firmware and `MobileAppPage.h`, for the R13 4.42 M
+rework (VBAT_OV ~4.1 V) on every MSV4 board. Board 5 / sensor 14 at 4117 mV reads 100 %; the old
+3820 mV plateau now reads 52 %. Build two still runs `no-clear-history-v1` (3820); it only
+matters there if MSV4 probes report to it.
+
 **Status 2026-11-21 ~20:30 PST: ready to hand over to the maintainer's parents.** Cloud receiver
 ID `MSV2D89A27858428`, its own household. Both receivers now run `Treebeard runtime build
 2026-11-21 no-clear-history-v1` (the History tab's "Clear All History" button is gone). Build two's
