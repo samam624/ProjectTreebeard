@@ -524,13 +524,13 @@ function renderPlant(plant) {
   const reading = plant.reading || {};
   const name = card.plant || "Probe " + (plant.sensor ?? "--");
   const stale = moistureStale(plant.row, reading);
-  const { pct, healthCls: moistureClass, waterNow, learning, uncertain, region } = resolveMoisture(card, reading, stale);
+  const { pct, healthCls: moistureClass, waterNow, learning, uncertain, region, soonerNote } = resolveMoisture(card, reading, stale);
   const battery = reading.batteryPercent;
   const batteryClass = typeof battery === "number" && battery < 20 ? "danger" : typeof battery === "number" && battery < 50 ? "warn" : "ok";
   const art = card.art || "sprout_pot";
   return '<article class="plant"><div class="plant-head"><div class="plant-title"><h3 class="plant-name">' + escapeHtml(name) + '</h3><div class="meta">Probe ' + escapeHtml(plant.sensor ?? "--") + '</div></div><img class="plant-art" src="' + escapeHtml(artSrc(art)) + '" alt=""></div>' +
     metric("Moisture", stale ? "No recent reading" : uncertain ? "Timing uncertain" : learning ? "Learning this pot" :
-      String(reading.moisture ?? "--") + " display / " + (waterNow ? "Water now" : String(pct ?? "--") + "%"), moistureClass) +
+      String(reading.moisture ?? "--") + " display / " + (waterNow ? "Water now" + soonerNote : String(pct ?? "--") + "%"), moistureClass) +
     bar(pct, moistureClass, region) +
     metric("Battery", battery == null ? "--" : String(battery) + "%", batteryClass) +
     metric("RSSI", String(reading.rssi ?? "--") + " dBm") +
@@ -667,7 +667,13 @@ function resolveMoisture(card, reading, stale = false) {
   // A region-calibrated sensor (autoCal.region, the cloud's water-now region) says so below its
   // watering line, as the physical display and the receiver's own page do.
   const waterNow = autoReady && autoCal.region === true && pct != null && pct < MOISTURE_WATER_LINE_PCT;
-  return { pct, healthCls: healthClass(pct), waterNow, learning, uncertain, region: autoReady && autoCal.region === true };
+  // 2026-12-07 (water-balance model): the cloud flags a WATER NOW that comes within a third of the
+  // usual interval since the last watering. A note only: the advice itself is unchanged.
+  const days = Number(autoCal?.daysSinceLastWatering);
+  const soonerNote = waterNow && autoCal?.soonerThanUsual === true && Number.isFinite(days)
+    ? " · only " + (days < 1.5 ? "1 day" : Math.round(days) + " days") + " since watering"
+    : "";
+  return { pct, healthCls: healthClass(pct), waterNow, learning, uncertain, region: autoReady && autoCal.region === true, soonerNote };
 }
 
 // pct is signed/unclamped-below-zero - route it through barPercent() for the bar's width,

@@ -1652,7 +1652,8 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         const moistValueText = reading.moisture == null ? "--" : moistureStale ? "No recent reading" :
           uncertain ? "Timing uncertain" : learning ? "Learning this pot" : waterNow ? "Water now" : (autoReady && moistPct != null ? moistPct + "%" : String(reading.moisture));
         const moistureMetric = metric(learning ? "Moisture (learning)" : "Moisture", moistValueText, moistPct, false, true, autoReady && autoCal.region === true);
-        const wateredNote = autoReady ? wateredAgoText(autoCal.lastWateredAtMs) : null;
+        const wateredNote = autoReady ? (waterNow && autoCal.soonerThanUsual === true
+          ? "sooner than usual: " : "") + (wateredAgoText(autoCal.lastWateredAtMs) || "") || null : null;
         const trendNote = autoReady && autoCal.dryBoundTrendingLower;
         const tempCompState = reading.temperatureCompensation || null;
         const tempCompNote = tempCompState && temperatureCompensation !== "off"

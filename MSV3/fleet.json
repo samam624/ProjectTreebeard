@@ -1946,9 +1946,10 @@
       "sensors": [
         14
       ],
-      "notes": "MSV4 board 5 (sensor 14), the uncoated show unit, on its final 2 x 60 mAh power config. Location, sun, pot size, soil and whether it is weighed NOT STATED. Not comparable to any other pot.",
+      "notes": "MSV4 board 5 (sensor 14), the uncoated show unit, on its final 2 x 60 mAh power config. Location, sun, pot size and soil NOT STATED. Not comparable to any other pot.",
+      "weighing": "AVAILABLE for a weighed top-up test (maintainer 2026-12-07: 'I can do a weighing for another top up no issue with probe 14'). No weighing has been recorded yet; which scale, and whether the weight includes a saucer, NOT STATED. Purpose: more measured top-ups for the offline watering model (MSV4/docs/MSV4_WATERING_MODEL_TEST_2026-12-07.md), whose top-up handling rests on two top-ups in the Alocasia pot.",
       "verified": "2026-12-07",
-      "source": "maintainer stated 2026-12-07: 'The final config is gonna be 2 60mah batteries and the resistor that i swapped out for MSV4. I have it working on pothos right now and the battery looks rock solid over the course of a day. The rest of the probes are coated and ready for final assembly' (board 5 confirmed by the maintainer 2026-12-07: 'pothos is board 5')"
+      "source": "maintainer stated 2026-12-07: 'I can do a weighing for another top up no issue with probe 14' (weighing). Before that, maintainer stated 2026-12-07: 'The final config is gonna be 2 60mah batteries and the resistor that i swapped out for MSV4. I have it working on pothos right now and the battery looks rock solid over the course of a day. The rest of the probes are coated and ready for final assembly' (board 5 confirmed by the maintainer 2026-12-07: 'pothos is board 5')"
     },
     "not-in-soil": {
       "sensors": [
@@ -2119,6 +2120,12 @@
     ]
   },
   "msv4_boards": {
+    "gift_calibration_plan_2026_12_07": {
+      "verified": "2026-12-07",
+      "source": "maintainer stated 2026-12-07: 'I will have cp before I give it to them' (in reply to the water-balance cloud port, whose soil capacitance needs each board's Cd in air on a fixed Cp)",
+      "plan": "PLAN, not yet done: every MSV4 board given away runs firmware with its Cp compiled in (-CpCentiPf; per-board Cp b1 895, b2 892, b3 886, b4 891, b5 894 from the 2026-12-07 final-config audit) before it leaves. Which boards are gifts and to whom is NOT STATED.",
+      "why": "receiver-snapshot water-balance.ts takes Cd in air from the hours before a probe's first insertion (or msv4_sensor_air_reference); with Cp fixed in firmware that one value holds across every later boot of the board."
+    },
     "_comment": [
       "MSV4 boards. NOT part of the MSV3 OTA registry: scripts/ble_ota_update.py never reads this section, and an MSV4 board",
       "must never be added to probes[] (it shares MSV3's DFU device type until it gets its own).",

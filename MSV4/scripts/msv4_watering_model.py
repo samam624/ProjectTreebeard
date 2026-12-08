@@ -44,6 +44,10 @@ The model, hour by hour, using only what was known at that hour (causal):
    exponential drydown toward the pot's dry asymptote (fitted on the scale), whose constant comes from
    the taught interval and LINE_ABOVE_DRY. After an unconfirmed rise (a possible knock taken as
    water) the verdict comes from this balance for the rest of the segment (WINDOW = "hybrid").
+   DEFAULT since late 2026-12-07: WINDOW = "balance", the balance for every watering after teaching (no
+   top-up case). Its refill is the capacitance and stored-number refills weighted by how well each
+   measured the two teaching refills (REFILL_COMBINE = "teach-weighted"); see the doc section
+   "One rule for every watering".
 
 Scored against the scale: the true "water now" moment of a cycle is when the weighed pot crosses
 the mean weight the user watered at in the teaching waterings. Everything is offline; nothing
@@ -104,16 +108,22 @@ F_OPEN = 0.075
 F_OVERDUE = -0.12
 PARTIAL_FILL = 0.5   # settled in the lower half of this pot's taught capacitance range
 ESTIMATORS = ("E1 fixed line", "E2 cycle-relative", "E3 timer", "E4 drying rate")
-REVISED = "Refill-aware"
+REVISED = "Water balance"
 # Which reading measures how much a watering refilled: "cs" derived soil capacitance (salt x3.25
 # in the 10-14 cup test), "coupled" Cm + Cd - air (salt-flat in that test), "y" the stored number.
 REFILL_CHANNEL = "cs"
 # How the verdict is formed: "refill-aware" (fixed line + timer, refill rule below half range) or
 # "balance" (a running water balance; after teaching the absolute level is never read).
-WINDOW = "hybrid"       # refill-aware, switching to the balance after an unconfirmed rise
+WINDOW = "balance"      # 2026-12-07 late: one rule for every watering; "hybrid" = refill-aware until an unconfirmed rise
 BALANCE_CAP = 1.0
 PROVISIONAL_FROM_H = 6
 REFILL_WETTER = True
+# How the balance combines the two refill readings (capacitance on REFILL_CHANNEL, the stored number):
+# "wetter" the larger (the setting REFILL_WETTER was); "teach-weighted" each channel weighted by how well its two
+# teaching refills agreed (both teaching waterings are full by definition), 1 / spread^2. No scale enters it.
+REFILL_COMBINE = "teach-weighted"
+SPREAD_FLOOR = 0.05     # a teaching pair agreeing better than this is not trusted to be that exact
+WEIGHT_RANGE = (0.1, 0.9)  # the capacitance weight is held inside this: two teaching refills are a thin basis
 LINE_ABOVE_DRY = 1.0    # the exponential drydown's line height above the dry asymptote, in steps (None: linear)
 
 
@@ -161,6 +171,94 @@ def load_hours(sensor: int, path: Path | None = None, *, end: datetime | None = 
             "rssi": med([int(x["rssi"]) for x in rec if x.get("rssi")]),
         })
         t += timedelta(hours=1)
+    return hours
+
+
+# ----------------------------------------------------------------------------- the cloud's inputs
+# The live service (receiver-snapshot water-balance.ts, migration 046) cannot run reading.parse(): it gets
+# one row of hourly medians per hour from msv2_sensor_hourly_moisture, and one air value per sensor. These
+# reproduce exactly that, so the replay and the TypeScript port can be compared hour by hour.
+
+RSOIL_OPEN_DECI = 4000000      # MSV4's Rsoil ceiling in 0.1 ohm: nothing conducting (reading.RSOIL_DECIOHM_OPEN)
+AIR_REF_RSOIL_OHM = 50000.0    # an hour this dry before the first soil hour is air (AIR_RSOIL_ANY_OHM)
+AIR_REF_MIN_HOURS = 3
+
+
+def soil_capacitance(cd, cm, cd_air):
+    """comp._soil()'s soil capacitance from an hour's medians: Cd above air, behind the contact capacitance."""
+    if cd is None or cm is None or cd_air is None or cm <= 0.0:
+        return None
+    cx = cd - cd_air
+    return cx * (1.0 + cx / cm)
+
+
+def cloud_hour_rows(sensor: int, path: Path | None = None, *, end: datetime | None = None) -> list[dict]:
+    """The hourly aggregates migration 046 stores, from the raw-history cache (one dict per hour with rows)."""
+    path = path or reading.history_csv(sensor)
+    buckets: dict[int, list[dict]] = {}
+    with path.open(encoding="utf-8") as handle:
+        for record in csv.DictReader(handle):
+            stamp = record["timestamp_iso"].replace(" ", "T")
+            if stamp.endswith("+00"):
+                stamp += ":00"
+            when = datetime.fromisoformat(stamp).astimezone(timezone.utc)
+            if end is not None and when >= end:
+                continue
+            buckets.setdefault(int(when.timestamp() // 3600), []).append(record)
+    out = []
+    for hour in sorted(buckets):
+        rec = buckets[hour]
+        parsed = [x for x in rec if x.get("moisture_scale") == "4" and x.get("tank_phase") == "1"
+                  and x.get("raw_fdc_counts") and x.get("bare_tank_fdc_counts") and x.get("moisture")]
+        unparsed_zero = sum(1 for x in rec if x not in parsed and x.get("moisture") == "0")
+        is_open = [int(x["raw_fdc_counts"]) >= RSOIL_OPEN_DECI for x in parsed]
+        word = [int(x["bare_tank_fdc_counts"]) for x in parsed]
+        out.append({
+            "hour": hour,
+            "n": len(rec),
+            "open": (sum(is_open) + unparsed_zero) / len(rec),
+            "y": med([int(x["moisture"]) for x, o in zip(parsed, is_open) if not o]),
+            "cd": med([((w >> 32) & 0xFFFF) / 100.0 for w in word if (w >> 32) & 0xFFFF]),
+            "cm": med([0.0 if o else (w & 0xFFFF) / 10.0 for w, o in zip(word, is_open)]),
+            "rsoil": med([int(x["raw_fdc_counts"]) / 10.0 for x, o in zip(parsed, is_open) if not o]),
+            "tip": med([int(x["board_temp_quarter_c"]) / 4 for x in rec if x.get("board_temp_quarter_c")]),
+        })
+    return out
+
+
+def auto_air_cd(rows: list[dict]):
+    """The air value the service takes when none is stored: the median Cd of the air hours (Rsoil above
+    50 kohm, or nothing conducting) before the first in-soil hour, if there are AIR_REF_MIN_HOURS of them.
+    Every probe sits in air before it goes into a pot; with Cp built into the firmware, Cd in air then holds
+    for every later boot of that board."""
+    air = []
+    for r in rows:
+        if r["n"] == 0:
+            continue
+        dry = (r["open"] or 0) >= 0.5 or r["y"] is None or (r["rsoil"] is not None and r["rsoil"] > AIR_REF_RSOIL_OHM)
+        if not dry:
+            break
+        if r["cd"] is not None:
+            air.append(r["cd"])
+    return statistics.median(air) if len(air) >= AIR_REF_MIN_HOURS else None
+
+
+def hours_from_cloud_rows(rows: list[dict], cd_air=None) -> list[dict]:
+    """run()'s hourly input from cloud rows: every clock hour from first to last, gaps empty."""
+    by_hour = {r["hour"]: r for r in rows}
+    if cd_air is None:
+        cd_air = auto_air_cd(rows)
+    hours = []
+    for hour in range(rows[0]["hour"], rows[-1]["hour"] + 1):
+        r = by_hour.get(hour)
+        t = datetime.fromtimestamp(hour * 3600, tz=timezone.utc)
+        if r is None:
+            hours.append({"t": t, "n": 0, "open": None, "y": None, "cs": None, "cm": None, "rsoil": None,
+                          "tip": None, "rssi": None})
+            continue
+        cs = None if (r["open"] or 0) >= 0.5 else soil_capacitance(r["cd"], r["cm"], cd_air)
+        hours.append({"t": t, "n": r["n"], "open": r["open"], "y": r["y"], "cs": cs, "cm": r["cm"],
+                      "rsoil": r["rsoil"], "tip": r["tip"], "rssi": None})
     return hours
 
 
@@ -553,6 +651,11 @@ def run(hours: list[dict], end_utc: datetime | None = None) -> dict:
                     seg.taught.update(rc_line=statistics.mean(w.pre_rc for w in ws),
                                      rc_step=statistics.mean(w.settled_rc-w.pre_rc for w in ws),
                                      rc_rate=med([w.dry_rc_rate for w in ws if (w.dry_rc_rate or 0) > 0]))
+                    # How far each channel's two teaching refills disagree, as a share of its taught step.
+                    seg.taught.update(
+                        y_spread=(max(w.settled - w.pre for w in ws) - min(w.settled - w.pre for w in ws)) / step,
+                        rc_spread=(max(w.settled_rc - w.pre_rc for w in ws) - min(w.settled_rc - w.pre_rc for w in ws))
+                        / seg.taught["rc_step"])
 
         # estimators
         lv = med(soil_window(i - 2, i + 1)) if c == "soil" else None
@@ -656,7 +759,15 @@ def balance_estimate(taught, watering, elapsed, full_estimate, provisional=None)
     else:
         # No refill channel this boot (no air value): the stored number alone measures the refill.
         refill = None if watering.settled is None else max(0.0, watering.settled - watering.pre) / taught["step"]
-    if rc_ok and refill is not None and REFILL_WETTER and watering.settled is not None and taught.get("step"):
+    if (rc_ok and refill is not None and REFILL_COMBINE == "teach-weighted" and watering.settled is not None
+            and taught.get("step") and taught.get("rc_spread") is not None):
+        # Weight each channel by how consistently it measured the two (full) teaching refills.
+        ry = max(0.0, watering.settled - watering.pre) / taught["step"]
+        wc = 1.0 / max(SPREAD_FLOOR, taught["rc_spread"]) ** 2
+        wy = 1.0 / max(SPREAD_FLOOR, taught["y_spread"]) ** 2
+        share = min(WEIGHT_RANGE[1], max(WEIGHT_RANGE[0], wc / (wc + wy)))
+        refill = share * refill + (1.0 - share) * ry
+    elif rc_ok and refill is not None and REFILL_WETTER and watering.settled is not None and taught.get("step"):
         # The two pots disagree on which channel reads a refill truly (sensor 10: capacitance;
         # sensor 11: the stored number). Credit the larger, so a disagreement can only make the
         # verdict later, never early.
@@ -1294,7 +1405,7 @@ def plot_timeline(sensor, ev, path, title, injected=None):
     ax.set_ylim(-0.6, 1.5)
     ax.set_ylabel("share of the usable\ndrop remaining", fontsize=9, color=INK)
     ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.04), fontsize=8, frameon=False, ncol=4)
-    ax.set_title("(c) Refill-aware verdict and earlier estimators (yellow band = water now, below it = overdue)",
+    ax.set_title("(c) Water-balance verdict and earlier estimators (yellow band = water now, below it = overdue)",
                  loc="left", fontsize=10, color=INK)
     # (d) strips
     ax = axes[3]
@@ -1495,14 +1606,14 @@ def sweep_cases(step_h: int = 13):
 
 
 def sweep(step_h: int = 13):
-    """Score the refill-aware window against the hybrid on every sweep case, by the scale."""
+    """Score the refill-aware, hybrid and balance windows on every sweep case, by the scale."""
     import numpy as np
     global WINDOW
     targets = {10: statistics.mean([4674.0, 4605.0]), 11: statistics.mean([1068.0, 1050.0])}
     cases = sweep_cases(step_h)
     keep = WINDOW
     print(f"{len(cases)} records (real, stress, knocks every {step_h} h, watering-like rises); hours late (+) / early (-) vs the scale")
-    for mode in ("refill-aware", "hybrid"):
+    for mode in ("refill-aware", "hybrid", "balance"):
         WINDOW = mode
         for sensor in (10, 11):
             errs, never, late_h, early_h, n = [], 0, 0, 0, 0
@@ -1526,6 +1637,62 @@ def sweep(step_h: int = 13):
     WINDOW = keep
 
 
+def _rounded_rows(rows):
+    """Cloud rows at the precision the parity fixtures store (the replay then runs on exactly these)."""
+    r4 = lambda v: None if v is None else round(float(v), 4)
+    out = []
+    for r in rows:
+        out.append({"hour": r["hour"], "n": r["n"], "open": r4(r["open"]), "y": r4(r["y"]), "cd": r4(r.get("cd")),
+                    "cm": r4(r["cm"]), "rsoil": r4(r["rsoil"]), "tip": r4(r["tip"]),
+                    **({"cs": r4(r["cs"])} if "cs" in r else {})})
+    return out
+
+
+def _rows_from_hours(hours):
+    """Dense run() hours as cloud rows that carry the soil capacitance directly (injected records)."""
+    return [{"hour": int(h["t"].timestamp() // 3600), "n": h["n"], "open": h["open"], "y": h["y"], "cd": None,
+             "cm": h["cm"], "rsoil": h["rsoil"], "tip": h["tip"], "cs": h["cs"]} for h in hours if h["n"]]
+
+
+def _hours_from_rows(rows, cd_air):
+    hours = hours_from_cloud_rows(rows, cd_air)
+    by_hour = {r["hour"]: r for r in rows}
+    for h in hours:
+        r = by_hour.get(int(h["t"].timestamp() // 3600))
+        if r is not None and "cs" in r:
+            h["cs"] = r["cs"]
+    return hours
+
+
+def export_parity(out_dir: Path):
+    """Fixtures for cloud/supabase/functions/receiver-snapshot/water-balance.test.ts: each record's cloud
+    rows, the air value (null: the service takes it itself) and this replay's state and balance per hour."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    cases = []
+    for sensor in (10, 11, 14):
+        rows = cloud_hour_rows(sensor, end=SOIL_END.get(sensor))
+        cases.append((f"sensor{sensor}", rows, None))
+    cases.append(("sensor10-stress", _rows_from_hours(stress_record()), 0.0))
+    picks = ("s10 knock 10-21 03 +3000", "s10 knock 10-21 16 +3000", "s10 watering-like rise 10-30 17 (+2 h)", "s10 watering-like rise 10-31 07 (+16 h)",
+             "s11 watering-like rise 10-27 14 (+2 h)", "s10 watering-like rise 10-19 09 (+9 h)",
+             "s11 knock 10-31 18 +1700", "s10 knock 11-10 16 +900")
+    for name, s, rec in sweep_cases(13):
+        if name in picks:
+            cases.append(("sweep-" + "".join(ch if ch.isalnum() else "-" for ch in name), _rows_from_hours(rec), 0.0))
+    for name, rows, cd_air in cases:
+        rows = _rounded_rows(rows)
+        air = auto_air_cd(rows) if cd_air is None else cd_air
+        m = run(_hours_from_rows(rows, air))
+        fixture = {"name": name, "cdAir": cd_air, "autoCdAir": auto_air_cd(rows) if cd_air is None else None,
+                   "rows": rows, "state": m["state"],
+                   "balance": [None if b is None else round(b, 9) for b in m["balance"]]}
+        path = out_dir / f"water-balance-{name}.json"
+        path.write_text(json.dumps(fixture, separators=(",", ":")), encoding="utf-8")
+        taught = sum(1 for seg in m["segments"] if seg.taught)
+        verdicts = sum(1 for st in m["state"] if st in ("ok", "water now", "overdue"))
+        print(f"  {path.name}: {len(rows)} rows, {taught} taught segment(s), {verdicts} hours with a verdict")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--self-test", action="store_true")
@@ -1533,6 +1700,8 @@ def main():
     parser.add_argument("--scratch", type=Path, default=None, help="where region replay inputs go (default: the system temp folder)")
     parser.add_argument("--sweep", action="store_true",
                         help="score refill-aware against the hybrid on hundreds of disturbed copies of the records")
+    parser.add_argument("--export-parity", type=Path, default=None, metavar="DIR",
+                        help="write the parity fixtures for the cloud port (water-balance.test.ts) into DIR")
     parser.add_argument("--compare-step", action="store_true",
                         help="score the 12-24 h step against the level 22-26 h after each watering, and plot both")
     args = parser.parse_args()
@@ -1541,6 +1710,9 @@ def main():
         return
     if args.sweep:
         sweep()
+        return
+    if args.export_parity:
+        export_parity(args.export_parity)
         return
     args.out.mkdir(parents=True, exist_ok=True)
     import tempfile

@@ -1,5 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { deriveRegion, regionAutoCalRow, type RegionRawSensor } from "./region.ts";
+import { balanceAutoCalRow, type BalanceRawSensor } from "./water-balance.ts";
 import {
   attachAutoCal,
   type AutoCalRow,
@@ -257,7 +258,13 @@ Deno.serve(async (request) => {
         const nowMs = Date.now();
         const verbose = url.searchParams.get("regionDebug") === "1";
         const sensors = [];
-        for (const raw of (data ?? []) as RegionRawSensor[]) {
+        for (const raw of (data ?? []) as (RegionRawSensor & BalanceRawSensor)[]) {
+          // MSV4 (moisture scale 4): the water-balance model (water-balance.ts, migration 046), which
+          // replays the record from insertion and stores nothing. Every other probe keeps region.ts.
+          if (raw.scale === 4 && Array.isArray(raw.balanceRows)) {
+            sensors.push(balanceAutoCalRow(raw, nowMs, verbose));
+            continue;
+          }
           const region = deriveRegion(raw, nowMs);
           if (region.anchorToStore !== null) {
             const { error: anchorError } = await supabase.rpc("msv2_set_sensor_region_anchor_if_unset", {

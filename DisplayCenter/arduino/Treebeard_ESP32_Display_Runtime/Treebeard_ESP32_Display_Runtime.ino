@@ -37,7 +37,7 @@
 // own date/suffix rather than reusing the 2026-08-31 one, so the two prefixes never describe
 // the same tag - every historical record at or before 2026-08-31 legitimately reads
 // "MSV2 runtime build ..." because that is what those binaries actually reported.
-#define TREEBEARD_BUILD_TAG "Treebeard runtime build 2026-12-07 window-states-v2"
+#define TREEBEARD_BUILD_TAG "Treebeard runtime build 2026-12-07 water-balance-v1"
 
 #ifndef TREEBEARD_FORCE_WIFI_SETUP
 #define TREEBEARD_FORCE_WIFI_SETUP 0
@@ -1133,6 +1133,9 @@ struct AutoCalState
   // 2026-12-07: the cloud saw the probe disturbed after it had learned (region.ts rule 6). Not
   // ready either way; the card says UNCERTAIN instead of LEARNING until the next watering.
   bool uncertain = false;
+  // 2026-12-07 (MSV4 water-balance model): the cloud's WATER NOW came within a third of the usual
+  // interval since the last watering. A note and no blink or buzzer; the advice is unchanged.
+  bool soonerThanUsual = false;
   // 2026-10-11: dryBound/wetBound are the cloud's "water now" region (receiver-snapshot's
   // region.ts, asked for with region=1): wetBound is the level the pot settled at after its
   // last watering and dryBound the top of the region the user waters in. Only then does a card
@@ -6402,6 +6405,15 @@ uint16_t batteryHealthColor(uint8_t percent, uint16_t accentColor, uint16_t warn
   return accentColor;
 }
 
+// 2026-12-07: the cloud's soft failsafe for this sensor (AutoCalState::soonerThanUsual): its
+// overdue colour is shown steady, without the blink (slotNeedsBlink() also skips the buzzer).
+bool sensorSoonerThanUsual(uint16_t sensorId)
+{
+  AutoCalState learned;
+  return sensorId > 0 && sensorId <= MAX_SENSOR_ID && copyAutoCalState(sensorId, learned) && learned.ready &&
+         learned.soonerThanUsual;
+}
+
 // Only the at-or-below-MOISTURE_DANGER_PERCENT red state blinks. The yellow warning band
 // between the danger threshold and the water line stays static.
 uint16_t applyLowMoistureBlink(uint16_t resolvedColor, uint16_t dangerColor, uint16_t mutedColor)
@@ -6892,7 +6904,16 @@ void formatWateredAgo(uint16_t sensorId, size_t maxChars, char* out, size_t outS
   const long whole = hours < 24.0 ? (long)hours : (long)(hours / 24.0);
   const char unit = hours < 24.0 ? 'h' : 'd';
   char text[24];
-  snprintf(text, sizeof(text), "Watered %ld%c ago", whole, unit);
+  if (learned.soonerThanUsual)
+  {
+    // Sooner than this pot's usual cadence: say how recent the watering was.
+    snprintf(text, sizeof(text), "Only %ld%c since water", whole, unit);
+    if (strlen(text) > maxChars) snprintf(text, sizeof(text), "Only %ld%c ago", whole, unit);
+  }
+  else
+  {
+    snprintf(text, sizeof(text), "Watered %ld%c ago", whole, unit);
+  }
   if (strlen(text) > maxChars) snprintf(text, sizeof(text), "%ld%c ago", whole, unit);
   if (strlen(text) <= maxChars) strlcpy(out, text, outSize);
 }
@@ -7026,7 +7047,7 @@ void drawPlantCard(
   int16_t moisturePct = stale || pending || uncertain ? BATTERY_UNKNOWN : moisturePercent(reading->moisture, dry, wet);
   uint8_t batteryPct = (reading == nullptr || reading->batteryPercent == BATTERY_UNKNOWN) ? BATTERY_UNKNOWN : reading->batteryPercent;
   uint16_t moistureColor = moistureHealthColor(moisturePct, accentColor, warningColor, dangerColor, mutedColor);
-  if (!stale)
+  if (!stale && !sensorSoonerThanUsual(sensorId))
   {
     moistureColor = applyLowMoistureBlink(moistureColor, dangerColor, mutedColor);
   }
@@ -7086,7 +7107,7 @@ void drawPlantCardDataOnly(PlantArtSlot& slot)
   int16_t moisturePct = stale || slot.pending || slot.uncertain ? BATTERY_UNKNOWN : moisturePercent(reading->moisture, slot.dry, slot.wet);
   uint8_t batteryPct = (reading == nullptr || reading->batteryPercent == BATTERY_UNKNOWN) ? BATTERY_UNKNOWN : reading->batteryPercent;
   uint16_t moistureColor = moistureHealthColor(moisturePct, slot.activeColor, slot.warningColor, slot.dangerColor, slot.mutedColor);
-  if (!stale)
+  if (!stale && !sensorSoonerThanUsual(slot.sensorId))
   {
     moistureColor = applyLowMoistureBlink(moistureColor, slot.dangerColor, slot.mutedColor);
   }
@@ -7306,7 +7327,7 @@ void computeDetailStats(PlantArtSlot& slot, PlantDetailStats& s)
   s.moisturePct = s.stale || slot.pending || slot.uncertain ? BATTERY_UNKNOWN : moisturePercent(s.rawMoisture, slot.dry, slot.wet);
   s.batteryPct = (reading == nullptr || reading->batteryPercent == BATTERY_UNKNOWN) ? BATTERY_UNKNOWN : reading->batteryPercent;
   s.moistureColor = moistureHealthColor(s.moisturePct, slot.activeColor, slot.warningColor, slot.dangerColor, slot.mutedColor);
-  if (!s.stale)
+  if (!s.stale && !sensorSoonerThanUsual(slot.sensorId))
   {
     s.moistureColor = applyLowMoistureBlink(s.moistureColor, slot.dangerColor, slot.mutedColor);
   }
@@ -7790,6 +7811,12 @@ bool slotNeedsBlink(PlantArtSlot& slot)
   }
   refreshSlotMoistureBounds(slot);
   if (slot.pending || slot.uncertain)
+  {
+    return false;
+  }
+  // The soft failsafe (2026-12-07): an overdue reading this soon after a watering is shown, but
+  // does not blink or buzz.
+  if (sensorSoonerThanUsual(slot.sensorId))
   {
     return false;
   }
@@ -8327,6 +8354,7 @@ String sensorDataJson()
     autoCalItem["dryBoundTrendingLower"] = learned.dryBoundTrendingLower;
     autoCalItem["region"] = learned.region;
     autoCalItem["uncertain"] = learned.uncertain;
+    autoCalItem["soonerThanUsual"] = learned.soonerThanUsual;
   }
 
   String output;
@@ -8963,6 +8991,7 @@ String snapshotJsonWithHistory(const PendingHistoryReading* historyBatch, size_t
     autoCalItem["dryBoundTrendingLower"] = learned.dryBoundTrendingLower;
     autoCalItem["region"] = learned.region;
     autoCalItem["uncertain"] = learned.uncertain;
+    autoCalItem["soonerThanUsual"] = learned.soonerThanUsual;
   }
 
   if (doc.overflowed())
@@ -9893,6 +9922,7 @@ void runCloudAutoCalPull(uint32_t now)
         learned.dryBoundTrendingLower = sensorRow["dryBoundTrendingLower"] | false;
         learned.region = sensorRow["region"] | false;
         learned.uncertain = sensorRow["uncertain"] | false;
+        learned.soonerThanUsual = sensorRow["soonerThanUsual"] | false;
         if (learned.ready &&
             (learned.dryBound < 0 || learned.wetBound <= learned.dryBound || learned.wetBound > 65535))
         {

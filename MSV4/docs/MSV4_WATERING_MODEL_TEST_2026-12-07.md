@@ -617,3 +617,147 @@ a watering 4 h after a hot hour must still be booked. With the fix taken out, th
 real record did (the splice took -900 of the -1,800).
 This was not specific to a pull: before the fix, a watering in the four to six hours after any
 heat-paused hour was never seen as a step.
+
+## One rule for every watering (late on 2026-12-07)
+
+The maintainer's question: why should a top-up change the estimate at all? The model should treat
+every watering the same way. Script: `MSV4/scripts/msv4_watering_balance_compare.py`, which
+patches `msv4_watering_model.py` in-process and does not change it.
+
+**The probe measures how much a watering adds correctly, top-ups included (measured).** Refill =
+the level 12-24 h after the watering minus the level before it, as a share of the taught step.
+For sensor 10 the weighed share is grams retained / 412 g, the mean of the two teaching waterings.
+
+| Sensor 10 watering | Weighed share | Soil capacitance | Stored number |
+|---|---|---|---|
+| 10-10, 461 g | 1.12 | 1.08 | 1.22 |
+| 10-19, 363 g retained | 0.88 | 0.92 | 0.78 |
+| 10-30, 192 g | 0.47 | 0.39 | 0.54 |
+| 11-10, 219.5 g | 0.53 | 0.58 | 0.76 |
+| 11-15, 337 g | 0.82 | 0.87 | 0.84 |
+
+The soil capacitance refill is within 0.08 of the weighed share for all five waterings. The
+stored number is within 0.10 except at 11-10, where it reads 0.23 high. What goes wrong after a
+top-up is the absolute LEVEL, not the size of the rise. Before the 11-10 top-up the pot weighed
+4424 g, 0.52 of a step below the 4640 g line. The stored number put it only 0.21 below and the
+capacitance 0.24 below: the excess left by the 10-30 top-up was still in the reading. Every
+level-reading rule inherits that.
+
+**So the rule that needs no top-up case is a water balance:** the water left at the last watering
+plus the refill this watering measured, dried down from there. The absolute level is never read
+after teaching. This is the model's existing `WINDOW = "balance"`; only the refill channel differs.
+
+| Window | Sensor 10 cycles 2 / 3 / 4 (h vs scale) | Sensor 11 cycle 2 |
+|---|---|---|
+| Live `region.ts` | +74 / +105 / +139 | −24 |
+| Hybrid (current default, top-up branch at half range) | +1 / −11 / +24 | −28 |
+| Balance, capacitance refill, exponential a = 1 | +5 / −12 / +19 | −70 |
+| Balance, larger of the two refills (current balance setting) | +5 / −12 / +55 | −23 |
+| Balance, mean of the two refills | +5 / −12 / +22 | −45 |
+
+Sensor 10's cycle 4 cannot score below about +10 h: the pot crossed 4640 g 1.5 h after the
+11-10 top-up, and no alert is given in the first 12 h after a watering.
+
+Sweep, 271 disturbed copies of the records (knocks every 26 h, watering-like rises):
+
+| | Sensor 10: never alerted / late h / early h / worst early | Sensor 11: never / early h / median / worst early |
+|---|---|---|
+| Hybrid | 24 / 16,874 / 1,143 / −23 h | 14 / 2,720 / −22 / −29 h |
+| Balance, capacitance refill | 6 / 8,372 / 1,486 / −23 h | 0 / 2,329 / −69 / −89 h |
+| Balance, larger refill | 20 / 19,829 / 144 / −23 h | 14 / 2,232 / −21 / −50 h |
+| Balance, mean refill | 11 / 12,473 / 170 / −23 h | 4 / 2,271 / −44 / −69 h |
+
+**Not settled (measured):**
+- Sensor 11 credits less on capacitance. Its 11-05 watering (279 g) read 0.67, against 0.99 for the
+  11-14 one (337 g): a ratio of 0.68 where the grams give 0.83 (stored number 0.89). Its teaching
+  waterings were not weighed, so the absolute error is unknown. Its −70 h alert (11-11) lies inside
+  the 11-09 12:00 to 11-14 17:00 bracket, so the scale cannot call it wrong.
+- The drydown curve shape `a` changes the answers as much as the refill channel does. From the scale
+  it is about 0.84 for sensor 10 and 0.26 for sensor 11, and no probe signal has been found that gives it.
+- Two top-ups in one pot. A weighed top-up on any other pot tests the one measurement this rule
+  rests on: whether the refill matches the grams. Where the water is poured does not need recording.
+
+### Working in both pots: weight each refill by how well it measured teaching (late 2026-12-07)
+
+The two pots disagree about which reading gets a watering's size right. On sensor 10 the
+capacitance does: the stored number reads the 11-10 top-up 0.23 high. On sensor 11 the stored
+number does: the capacitance credits the 279 g 11-05 watering 0.67, against 0.99 for 337 g on
+11-14.
+
+Each pot shows which one to trust in its own two teaching waterings. Both of those are full by
+definition, so the reading that measured them most alike is the consistent one:
+
+| | Capacitance teaching refills (spread) | Stored number (spread) | Capacitance weight, 1/spread² |
+|---|---|---|---|
+| Sensor 10 | 1.08, 0.92 (0.15) | 1.22, 0.78 (0.44) | 0.89 |
+| Sensor 11 | 1.15, 0.85 (0.31) | 1.05, 0.95 (0.09) | 0.09 (held to 0.10) |
+
+The weight comes from the probe alone, at teaching; no scale and no input. It is held to 0.1-0.9
+(`WEIGHT_RANGE`), because two teaching refills are a thin basis. That limit changes no score.
+
+**Now the default:** `WINDOW = "balance"`, `REFILL_COMBINE = "teach-weighted"`, `LINE_ABOVE_DRY = 1`.
+Self-tests pass.
+
+| Hours vs the scale | Sensor 10 cycles 2 / 3 / 4 | Sensor 11 cycle 2 |
+|---|---|---|
+| Live `region.ts` | +74 / +105 / +139 | −24 |
+| Hybrid (previous default) | +1 / −11 / +24 | −28 |
+| **Balance, teach-weighted (new default)** | **+5 / −12 / +20** | **−27** |
+
+Sweep, 271 records:
+
+| | Sensor 10: never alerted / late h / early h / worst early | Sensor 11: never / early h / median / worst early |
+|---|---|---|
+| Hybrid | 24 / 16,874 / 1,143 / −23 h | 14 / 2,720 / −22 / −29 h |
+| Balance, teach-weighted | 7 / 9,112 / 1,426 / −23 h | 10 / 2,241 / −26 / −85 h |
+
+The −85 h is one record of 113: a watering-like rise injected 2 h after sensor 11's second teaching
+watering. It merges into that watering and skews the teaching pair (spreads 0.03 / 0.27), so the
+weight goes to capacitance. This is the class already listed as unseparable: a disturbance with
+every watering signature, here landing inside teaching. Every other sensor 11 record is −10 to −27 h.
+A 0.25-0.75 limit only moves it to −79 h and costs the real record 7 h.
+
+**Still open:**
+- The rule fits 2 of 2 pots. It was found by looking at them, so it is a hypothesis until a third
+  pot is taught and weighed (the pothos).
+- The drydown shape: `a = 1` for both pots, where the scale says about 0.84 and 0.26. Sensor 11's
+  cycle 2 hardly moves with `a` (−26 h at 1.0 and at 2.0).
+- Sensor 11's crossing is not pinned: its weighings are 124 h apart. The drydown curve fitted to
+  them puts the crossing at 11-13 23:00 instead of the interpolated 11-14 06:17; on that curve the
+  new default is about 20 h early.
+
+## Ported to the cloud (night of 2026-12-07, built, not deployed)
+
+The default above now runs in the service, for MSV4 (moisture scale 4) probes only. Every other
+probe keeps `region.ts`.
+
+- **`cloud/supabase/functions/receiver-snapshot/water-balance.ts`:** a step-for-step port of
+  `run()` in balance mode, with the teach-weighted refill and exponential `a = 1`.
+- **Parity:** `water-balance.test.ts` replays 12 records exported by
+  `msv4_watering_model.py --export-parity`: sensors 10, 11 and 14, the stress record, and 8 sweep
+  copies with knocks and watering-like rises. State and balance match in every hour.
+  - Mutation checks caught: `a` 1.0 -> 1.1 (11 of 16 fail), a fixed 0.5 weight (10 fail),
+    air value +0.05 pF (3 fail), step floor 500 -> 1500 (1 fail).
+  - Step floor 500 -> 520 changes no record: the noise term sets the threshold there.
+- **Inputs (migration 046):** hourly medians of the open share, stored number, Cd, Cm, Rsoil and
+  tip temperature, decoded from `msv2_sensor_history` as `parse()` does. `cloud_hour_rows()` in the
+  script is the same aggregation from the raw cache, and the replay scores identically on it
+  (sensor 10 +5 / −12 / +20 h, sensor 11 −27 h).
+- **Air value:** taken from the air hours before the first insertion (`auto_air_cd()` /
+  `autoAirCd()`), or from `msv4_sensor_air_reference` when stored there by hand. Found
+  automatically: 12.97 pF (sensor 10; 13.72 entered by hand), 13.54 (sensor 11; 13.74) and
+  23.78 (sensor 14; 23.97). Scores are identical with either value.
+- **Display:** no receiver firmware change is needed. The service puts `dryBound`/`wetBound`
+  around the latest reading, so the receiver's percent equals the balance's:
+  - 0 % = water now (balance 0.075)
+  - −21 % = overdue (−0.12)
+  - between pulls the percent moves with the live reading
+- **Soft failsafe:** `soonerThanUsual` is set when the verdict is water now or overdue within a
+  third of the usual interval since the last watering. The advice is unchanged.
+  - Dashboard v24: "Water now · only N days since watering".
+  - Receiver build `water-balance-v1`: "Only Nd since water", with a steady colour and no blink
+    or buzzer. It compiles; not flashed.
+- **Measured, why it is not a block:** holding WATER NOW for 25 % of the usual interval moves
+  sensor 10's top-up cycles from −12 / +20 h to +14 / +49 h, and 50 % to +64 / +99 h.
+- **Limit:** the record is replayed from insertion, up to 400 days back. A probe left in one pot
+  for longer than that re-learns.

@@ -69,6 +69,10 @@ export type AutoCalRow = {
   daysSinceLastWatering: number | null;
   lastWateredAtMs: number | null;
   region: boolean;
+  // Set by the MSV4 water-balance rows (water-balance.ts); passed through when present.
+  uncertain?: boolean;
+  soonerThanUsual?: boolean;
+  usualIntervalDays?: number | null;
 };
 export function attachAutoCal<T extends { sensor?: unknown; autoCal?: unknown }>(
   plants: T[] | null | undefined,
@@ -88,6 +92,9 @@ export function attachAutoCal<T extends { sensor?: unknown; autoCal?: unknown }>
       lastWateredAtMs: row.lastWateredAtMs,
       dryBoundTrendingLower: false,
       region: row.region,
+      ...(row.uncertain !== undefined ? { uncertain: row.uncertain } : {}),
+      ...(row.soonerThanUsual !== undefined ? { soonerThanUsual: row.soonerThanUsual } : {}),
+      ...(row.usualIntervalDays !== undefined ? { usualIntervalDays: row.usualIntervalDays } : {}),
     };
     if (JSON.stringify(plant.autoCal) === JSON.stringify(autoCal)) return plant;
     changed = true;
