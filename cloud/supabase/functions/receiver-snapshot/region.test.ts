@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
-import { deriveRegion, REGION, REGION_OVERDUE_PERCENT, type RegionRawSensor } from "./region.ts";
+import { deriveRegion, REGION, REGION_OVERDUE_PERCENT, regionAutoCalRow, type RegionRawSensor } from "./region.ts";
 
 const HOUR_MS = 3600_000;
 
@@ -312,7 +312,7 @@ test("nothing is ready before a watering has settled", () => {
 test("the receiver's row carries the region in the names it has always read", async () => {
   const { regionAutoCalRow } = await import("./region.ts");
   const ready = regionAutoCalRow(at(alocasia, "2026-09-20T12:00:00Z"));
-  assert.deepEqual(Object.keys(ready), ["sensorId", "ready", "dryBound", "wetBound", "daysSinceLastWatering", "lastWateredAtMs", "region"]);
+  assert.deepEqual(Object.keys(ready), ["sensorId", "ready", "dryBound", "wetBound", "daysSinceLastWatering", "lastWateredAtMs", "region", "uncertain"]);
   assert.equal(ready.ready, true);
   assert.equal(ready.region, true);
   assert.ok(ready.dryBound! > 0 && ready.wetBound! > ready.dryBound!);
@@ -322,4 +322,20 @@ test("the receiver's row carries the region in the names it has always read", as
   assert.equal(unsettled.ready, false);
   assert.equal(unsettled.region, false);
   assert.equal(unsettled.dryBound, 0);
+});
+
+test("a disturbed probe is reported as uncertain, not as learning", () => {
+  // A drydown, a watering that settles, then a fall of a whole scale within an hour 40 h later.
+  const hours: [number, number][] = [];
+  let h = 480000;
+  for (let k = 0; k < 30; k++) hours.push([h++, 13000 - 10 * k]);
+  for (let k = 0; k < 60; k++) hours.push([h++, 16000 - 10 * k]);
+  for (let k = 0; k < 20; k++) hours.push([h++, 9000]);
+  const region = deriveRegion({ sensorId: 14, scale: 4, hours }, h * 3600_000);
+  assert.equal(region.disturbed, true);
+  const row = regionAutoCalRow(region);
+  assert.equal(row.ready, false);
+  assert.equal(row.uncertain, true);
+  const calm = regionAutoCalRow(deriveRegion({ sensorId: 14, scale: 4, hours: hours.slice(0, 90) }, (h - 20) * 3600_000));
+  assert.equal(calm.uncertain, false);
 });

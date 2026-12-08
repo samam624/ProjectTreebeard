@@ -12,6 +12,15 @@ There are now two receivers. Identify them by chip MAC (`esptool read-mac`), not
 the main receiver is `28:84:85:46:70:D8` (historically `COM16`); the build-two board is
 `28:84:85:27:9a:d8`.
 
+**Status 2026-12-07 ~19:50 PST: main receiver only** (COM16; identified by its sensor 1 traffic) runs
+`Treebeard runtime build 2026-12-07 window-states-v2`. A card advises only from a recent valid
+MEASUREMENT (`moistureStale()`; fault packets no longer keep an old blink alive), and says
+LEARNING until the cloud has learned the pot and UNCERTAIN after a disturbance (the cloud row's new
+`uncertain`); neither gives a percent, colour or blink. Below the learned line it says WATER NOW,
+with the warning colour and blink. (v1, flashed ~18:25, said WINDOW OPEN there; the maintainer read
+it as a physical window being open, so v2 went back to WATER NOW.) `/data` now carries `moistureAgeMs`, `sensorFault`, `moistureStale`
+and `autoCal.uncertain`; verified on the live page after the flash. Build two (parents) not flashed.
+
 **Status 2026-12-07 ~11:30 PST: main receiver only** (COM16; its page at 10.0.0.35 reported the
 new tag after the flash) runs `Treebeard runtime build 2026-12-07 msv4-battery-4080-v1`:
 `MSV4_BATTERY_FULL_MV` 3820 -> 4080 in the firmware and `MobileAppPage.h`, for the R13 4.42 M

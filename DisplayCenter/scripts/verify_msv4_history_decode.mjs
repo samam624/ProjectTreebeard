@@ -7,6 +7,7 @@
 //
 // The reference numbers are measurements from board 1 on 2026-10-06 where one exists.
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -22,7 +23,7 @@ assert.ok(start > 0 && end > start, "Could not find the battery/MSV4 helper bloc
 const api = new Function(`${page.slice(start, end)};
   return { batteryMvToPercent, msv4BatteryMvToPercent, msv4Diagnostics, msv4RsoilOhm,
            msv4Rsoil25Ohm, msv4DieTempC, msv4IsOpen, isMsv4Row, msv4SoilCoupledPf,
-           msv4RelativeResidualPercent, MSV4_AIR_BASELINES, MSV4_SWEEP_RS_OHM, MSV4_SWEEP_CLOCK_HZ,
+           msv4RelativeResidualPercent, MSV4_AIR_BASELINES, MSV4_FITTED_RS_OHM, MSV4_SWEEP_CLOCK_HZ,
            MSV4_SWEEP_DIVISORS };`)();
 const row = (fields) => ({ moisture_scale: 4, ...fields });
 
@@ -118,8 +119,19 @@ assert.match(page, /lastHistoryRows = rows;\s*lastHistorySensor = Number\(sensor
 const script = await readFile(join(
   displayCenterRoot, "..", "MSV4", "scripts", "msv4_experimental_moisture.py",
 ), "utf8");
-const scriptBaselines = [...script.matchAll(/^\s*\((\d+), "([^"]+)", ([\d.]+), ([\d.]+),$/gm)]
-  .map((m) => ({ sensor: Number(m[1]), boot: m[2], cdAirPf: Number(m[3]), cpPf: Number(m[4]) }));
+// The script is the reference: it states each boot's Cd in air, Cp, R15 and wake period.
+const scriptBaselines = JSON.parse(execFileSync(process.env.PYTHON ?? "python", ["-c", `
+import json, sys
+sys.path.insert(0, sys.argv[1])
+import msv4_experimental_moisture as m
+out = []
+for s, start, cd, cp, _ in m.AIR_BASELINES:
+    e = {"sensor": s, "boot": start, "cdAirPf": cd, "cpPf": cp, "rsOhm": int(m.BOOT_RS_OHM.get((s, start), m.FITTED_RS_OHM))}
+    if (s, start) in m.BOOT_WAKE_PERIOD_S:
+        e["wakePeriodMs"] = int(m.BOOT_WAKE_PERIOD_S[(s, start)] * 1000)
+    out.append(e)
+print(json.dumps(out))
+`, join(displayCenterRoot, "..", "MSV4", "scripts")], { encoding: "utf8" }));
 const scriptNumber = (name) => Number(script.match(new RegExp(`^${name} = ([\\d.]+)$`, "m"))?.[1]);
 assert.equal(scriptNumber("WAKE_PERIOD_S") * 1000, Number(page.match(/const MSV4_WAKE_PERIOD_MS = (\d+);/)?.[1]));
 assert.equal(scriptNumber("BOOT_MATCH_S") * 1000, Number(page.match(/const MSV4_BOOT_MATCH_MS = (\d+);/)?.[1]));
@@ -127,6 +139,14 @@ assert.equal(scriptNumber("BOOT_MATCH_PER_UPTIME"), Number(page.match(/const MSV
 assert.ok(scriptBaselines.length > 0, "Could not find AIR_BASELINES in msv4_experimental_moisture.py");
 assert.deepEqual(api.MSV4_AIR_BASELINES, scriptBaselines,
   "MSV4_AIR_BASELINES in MobileAppPage.h and AIR_BASELINES in msv4_experimental_moisture.py differ.");
+
+// Board 5's 10-minute boot: wake 433 is 72 h in, not 7 h, and its air value applies.
+const b5At = "2026-12-07T15:06:51-08:00";
+assert.equal(api.MSV4_AIR_BASELINES.find((e) => e.sensor === 14).rsOhm, 5600);
+assert.equal(api.msv4SoilCoupledPf(row({ received_at: b5At, wake: 433, bare_tank_fdc_counts: word(279, 3056) }), 14),
+  Math.round((27.9 + 30.56 - 23.97) * 100) / 100);
+assert.equal(api.msv4RelativeResidualPercent(row({ received_at: b5At, wake: 433, raw_fdc_counts: 203740,
+  bare_tank_fdc_counts: word(279, 3056) }), 14), null);   // no Cp on record for that boot
 
 // ---- Fit residual as a share of the electrode signal ----
 // Board 1's own readings of 2026-10-10, the same cases and answers as the script's self-test:
@@ -150,11 +170,12 @@ assert.doesNotMatch(page, /historyMsv4ResidualSection|"Msv4Residual"/,
 const sketch = await readFile(join(
   displayCenterRoot, "..", "MSV4", "arduino", "MSV4_Moisture_BLE_Sleep", "MSV4_Moisture_BLE_Sleep.ino",
 ), "utf8");
-assert.equal(api.MSV4_SWEEP_RS_OHM, Number(sketch.match(/constexpr double SPEC_RS = ([\d.]+);/)?.[1]));
+// The sketch's default R15 is the final configuration's, and so are the page's and the script's.
+assert.equal(api.MSV4_FITTED_RS_OHM, Number(sketch.match(/#define MSV4_RS_OHMS (\d+)/)?.[1]));
 assert.equal(api.MSV4_SWEEP_CLOCK_HZ, Number(sketch.match(/constexpr uint32_t FE_CLOCK_HZ = (\d+)UL;/)?.[1]));
 assert.deepEqual(api.MSV4_SWEEP_DIVISORS,
   sketch.match(/static const uint16_t SPEC_N\[\] = \{([^}]+)\};/)?.[1].split(",").map(Number));
-assert.equal(api.MSV4_SWEEP_RS_OHM, scriptNumber("SWEEP_RS_OHM"));
+assert.equal(api.MSV4_FITTED_RS_OHM, scriptNumber("FITTED_RS_OHM"));
 assert.equal(api.MSV4_SWEEP_CLOCK_HZ, scriptNumber("SWEEP_CLOCK_HZ"));
 assert.deepEqual(api.MSV4_SWEEP_DIVISORS,
   script.match(/^SWEEP_DIVISORS = \(([^)]+)\)$/m)?.[1].split(",").map(Number));

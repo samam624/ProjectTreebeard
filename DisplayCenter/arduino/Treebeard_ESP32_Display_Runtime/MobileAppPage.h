@@ -1638,11 +1638,19 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         // "calibration done" signal (mirrors the physical display - see
         // docs/STATUS_HANDOFF.md's redesign item 5). moistPct is already signed (pct() is
         // unclamped below zero) - metric()/barPercent() handle turning it into bar width.
-        const moistPct = pct(reading.moisture, dry, wet);
+        // No percent, colour or advice from a reading too old to act on, as on the physical display:
+        // the receiver decides (moistureStale(), which ignores failed measurements); older firmware
+        // does not send it.
+        const moistureStale = reading.moistureStale === true;
+        // Not learned yet, or disturbed after learning (autoCal.uncertain): no percent, colour or
+        // advice, as on the physical display; a manual range is not this pot's.
+        const uncertain = autoEnabled && !autoReady && autoCal?.uncertain === true;
+        const moistPct = moistureStale || learning ? null : pct(reading.moisture, dry, wet);
         // A region-calibrated sensor (autoCal.region, the cloud's water-now region) says so below
         // its watering line, as the physical display does (formatMoistureText() in the sketch).
         const waterNow = autoReady && autoCal.region === true && moistPct != null && moistPct < MOISTURE_WATER_LINE_PCT;
-        const moistValueText = reading.moisture == null ? "--" : waterNow ? "Water now" : (autoReady && moistPct != null ? moistPct + "%" : String(reading.moisture));
+        const moistValueText = reading.moisture == null ? "--" : moistureStale ? "No recent reading" :
+          uncertain ? "Timing uncertain" : learning ? "Learning this pot" : waterNow ? "Water now" : (autoReady && moistPct != null ? moistPct + "%" : String(reading.moisture));
         const moistureMetric = metric(learning ? "Moisture (learning)" : "Moisture", moistValueText, moistPct, false, true, autoReady && autoCal.region === true);
         const wateredNote = autoReady ? wateredAgoText(autoCal.lastWateredAtMs) : null;
         const trendNote = autoReady && autoCal.dryBoundTrendingLower;
@@ -2165,17 +2173,21 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     // gets no value. The same table is AIR_BASELINES in
     // MSV4/scripts/msv4_experimental_moisture.py; verify_msv4_history_decode.mjs compares them.
     const MSV4_AIR_BASELINES = [
-      { sensor: 10, boot: "2026-10-08T21:47:10-07:00", cdAirPf: 13.72, cpPf: 8.69 },
-      { sensor: 10, boot: "2026-10-08T22:07:55-07:00", cdAirPf: 13.72, cpPf: 8.69 },
-      { sensor: 10, boot: "2026-10-11T11:52:48-07:00", cdAirPf: 13.72, cpPf: 8.69 },
-      { sensor: 10, boot: "2026-10-11T13:03:43-07:00", cdAirPf: 13.72, cpPf: 8.69 },
-      { sensor: 10, boot: "2026-10-11T20:39:37-07:00", cdAirPf: 13.72, cpPf: 8.69 },
-      { sensor: 11, boot: "2026-10-13T22:47:17-07:00", cdAirPf: 13.52, cpPf: 8.74 },
-      { sensor: 11, boot: "2026-10-14T11:38:16-07:00", cdAirPf: 13.52, cpPf: 8.74 },
-      { sensor: 11, boot: "2026-10-14T23:28:49-07:00", cdAirPf: 13.74, cpPf: 8.74 },
-      { sensor: 11, boot: "2026-10-15T17:35:51-07:00", cdAirPf: 13.74, cpPf: 8.74 },
-      { sensor: 11, boot: "2026-10-15T20:16:38-07:00", cdAirPf: 13.74, cpPf: 8.74 },
+      { sensor: 10, boot: "2026-10-08T21:47:10-07:00", cdAirPf: 13.72, cpPf: 8.69, rsOhm: 1000 },
+      { sensor: 10, boot: "2026-10-08T22:07:55-07:00", cdAirPf: 13.72, cpPf: 8.69, rsOhm: 1000 },
+      { sensor: 10, boot: "2026-10-11T11:52:48-07:00", cdAirPf: 13.72, cpPf: 8.69, rsOhm: 1000 },
+      { sensor: 10, boot: "2026-10-11T13:03:43-07:00", cdAirPf: 13.72, cpPf: 8.69, rsOhm: 1000 },
+      { sensor: 10, boot: "2026-10-11T20:39:37-07:00", cdAirPf: 13.72, cpPf: 8.69, rsOhm: 1000 },
+      { sensor: 11, boot: "2026-10-13T22:47:17-07:00", cdAirPf: 13.52, cpPf: 8.74, rsOhm: 3300 },
+      { sensor: 11, boot: "2026-10-14T11:38:16-07:00", cdAirPf: 13.52, cpPf: 8.74, rsOhm: 3300 },
+      { sensor: 11, boot: "2026-10-14T23:28:49-07:00", cdAirPf: 13.74, cpPf: 8.74, rsOhm: 3300 },
+      { sensor: 11, boot: "2026-10-15T17:35:51-07:00", cdAirPf: 13.74, cpPf: 8.74, rsOhm: 3300 },
+      { sensor: 11, boot: "2026-10-15T20:16:38-07:00", cdAirPf: 13.74, cpPf: 8.74, rsOhm: 3300 },
+      // Board 5 at the final R15 5.6 kohm, a 10-minute build (one wake per reading); Cp not read.
+      { sensor: 14, boot: "2026-12-04T15:06:51-08:00", cdAirPf: 23.97, cpPf: null, rsOhm: 5600, wakePeriodMs: 600000 },
     ];
+    // rsOhm is R15 for that boot: board 1's 1 kohm and board 2's 3.3 kohm periods; every board has
+    // had 5.6 kohm since 2026-11-21 (the final configuration), MSV4_FITTED_RS_OHM below.
     // Which boot a reading belongs to comes from the reading: the probe counts one wake a minute
     // from 1 at boot, so its boot began (wake - 1) minutes earlier. An entry is that boot's when
     // it starts within two minutes of that, plus 0.2 % of the time since (the probe's clock is
@@ -2188,13 +2200,14 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     function msv4BootEntry(row, sensor) {
       const wake = Number(row?.wake);
       if (row == null || row.received_at == null || !Number.isInteger(wake) || wake < 1) return null;
-      const uptimeMs = (wake - 1) * MSV4_WAKE_PERIOD_MS;
-      const bootMs = new Date(row.received_at).getTime() - uptimeMs;
-      const slackMs = MSV4_BOOT_MATCH_MS + MSV4_BOOT_MATCH_PER_UPTIME * uptimeMs;
+      const receivedMs = new Date(row.received_at).getTime();
       let baseline = null;
       let nearestMs = Infinity;
       for (const entry of MSV4_AIR_BASELINES) {
-        const offMs = Math.abs(Date.parse(entry.boot) - bootMs);
+        // A 10-minute build counts one wake per reading, so its boot lies further back.
+        const uptimeMs = (wake - 1) * (entry.wakePeriodMs ?? MSV4_WAKE_PERIOD_MS);
+        const slackMs = MSV4_BOOT_MATCH_MS + MSV4_BOOT_MATCH_PER_UPTIME * uptimeMs;
+        const offMs = Math.abs(Date.parse(entry.boot) - (receivedMs - uptimeMs));
         if (entry.sensor === Number(sensor) && offMs <= slackMs && offMs < nearestMs) {
           baseline = entry;
           nearestMs = offMs;
@@ -2217,9 +2230,10 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     // the response being fitted is larger and the same proportional misfit is a larger number.
     // This divides by the size of that response: the rms, over the sweep's eight frequencies, of
     // the fitted transfer minus the transfer with the electrodes switched out (Cp alone).
-    // Rs, the clock and the divisors are the probe sketch's SPEC_RS, FE_CLOCK_HZ and SPEC_N;
-    // relative_residual_percent() in MSV4/scripts/msv4_experimental_moisture.py is the same sum.
-    const MSV4_SWEEP_RS_OHM = 1000;
+    // Rs is the boot's R15 (the probe sketch's SPEC_RS, default MSV4_FITTED_RS_OHM); the clock and
+    // divisors are its FE_CLOCK_HZ and SPEC_N; relative_residual_percent() in
+    // MSV4/scripts/msv4_experimental_moisture.py is the same sum.
+    const MSV4_FITTED_RS_OHM = 5600;
     const MSV4_SWEEP_CLOCK_HZ = 16000000;
     const MSV4_SWEEP_DIVISORS = [64, 48, 32, 24, 16, 12, 8, 6];
     // Of the drive: below this the electrodes add nothing to take a share of.
@@ -2228,8 +2242,9 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     function msv4RelativeResidualPercent(row, sensor) {
       const fitted = msv4Diagnostics(row);
       const baseline = msv4BootEntry(row, sensor);
-      if (fitted == null || fitted.cdPf == null || baseline == null) return null;
+      if (fitted == null || fitted.cdPf == null || baseline == null || baseline.cpPf == null) return null;
       const rsoil = msv4IsOpen(row) ? null : msv4RsoilOhm(row);
+      const rs = baseline.rsOhm ?? MSV4_FITTED_RS_OHM;
       const cpF = baseline.cpPf * 1e-12;
       let total = 0;
       for (const divisor of MSV4_SWEEP_DIVISORS) {
@@ -2242,9 +2257,9 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
           b += x / (rsoil * rsoil + x * x);
         }
         // H = 1 / (dr + j di), with the electrodes; 1 / (1 + j d0) without.
-        const dr = 1 + MSV4_SWEEP_RS_OHM * g;
-        const di = MSV4_SWEEP_RS_OHM * b;
-        const d0 = MSV4_SWEEP_RS_OHM * w * cpF;
+        const dr = 1 + rs * g;
+        const di = rs * b;
+        const d0 = rs * w * cpF;
         const m = dr * dr + di * di;
         const m0 = 1 + d0 * d0;
         const re = dr / m - 1 / m0;

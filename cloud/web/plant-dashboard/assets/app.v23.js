@@ -488,7 +488,7 @@ function renderSummary(rows) {
     plantCount += plants.length;
     for (const plant of plants) {
       if (!plant.reading) continue;
-      const { healthCls } = resolveMoisture(plant.card, plant.reading);
+      const { healthCls } = resolveMoisture(plant.card, plant.reading, moistureStale(row, plant.reading));
       if (healthCls === "danger") dryCount += 1;
       if (typeof plant.reading.batteryPercent === "number" && plant.reading.batteryPercent < 20) lowBatteryCount += 1;
     }
@@ -510,7 +510,7 @@ function renderReceiver(row) {
   const config = snapshot.config || {};
   const title = config.title || row.household_name || "Display Center";
   const plants = displayPlants(snapshot);
-  const plantCards = plants.length ? plants.map(renderPlant).join("") : "<p>No plant setup in this snapshot.</p>";
+  const plantCards = plants.length ? plants.map((plant) => renderPlant({ ...plant, row })).join("") : "<p>No plant setup in this snapshot.</p>";
   return '<section class="receiver"><h2>' + escapeHtml(title) + '</h2><div class="meta">' +
     '<span>Household: ' + escapeHtml(row.household_name || "My Plants") + '</span>' +
     '<span>Receiver: <code>' + escapeHtml(row.receiver_id) + '</code></span>' +
@@ -523,12 +523,14 @@ function renderPlant(plant) {
   const card = plant.card || {};
   const reading = plant.reading || {};
   const name = card.plant || "Probe " + (plant.sensor ?? "--");
-  const { pct, healthCls: moistureClass, waterNow, region } = resolveMoisture(card, reading);
+  const stale = moistureStale(plant.row, reading);
+  const { pct, healthCls: moistureClass, waterNow, learning, uncertain, region } = resolveMoisture(card, reading, stale);
   const battery = reading.batteryPercent;
   const batteryClass = typeof battery === "number" && battery < 20 ? "danger" : typeof battery === "number" && battery < 50 ? "warn" : "ok";
   const art = card.art || "sprout_pot";
   return '<article class="plant"><div class="plant-head"><div class="plant-title"><h3 class="plant-name">' + escapeHtml(name) + '</h3><div class="meta">Probe ' + escapeHtml(plant.sensor ?? "--") + '</div></div><img class="plant-art" src="' + escapeHtml(artSrc(art)) + '" alt=""></div>' +
-    metric("Moisture", String(reading.moisture ?? "--") + " display / " + (waterNow ? "Water now" : String(pct ?? "--") + "%"), moistureClass) +
+    metric("Moisture", stale ? "No recent reading" : uncertain ? "Timing uncertain" : learning ? "Learning this pot" :
+      String(reading.moisture ?? "--") + " display / " + (waterNow ? "Water now" : String(pct ?? "--") + "%"), moistureClass) +
     bar(pct, moistureClass, region) +
     metric("Battery", battery == null ? "--" : String(battery) + "%", batteryClass) +
     metric("RSSI", String(reading.rssi ?? "--") + " dBm") +
@@ -634,18 +636,38 @@ function barPercent(pct) {
 // learned dry/wet bounds replace the static manual/preset ones. (This used to also force
 // red on a calendar-based "overdue" watering-schedule prediction - removed 2026-08-17,
 // see docs/STATUS_HANDOFF.md - so color now comes from the live reading alone.)
-function resolveMoisture(card, reading) {
+// A reading too old to advise from (2026-12-07): the receiver's ageMs is counted at the snapshot,
+// so the snapshot's own age is added. moistureAgeMs (receivers from 2026-12-07) is the age of the
+// last MEASUREMENT; ageMs also moves on a failed measurement, so a probe reporting only faults
+// would otherwise keep an old "Water now" alive. Same limit as the physical display's
+// moistureStale(): the receiver's staleSeconds, 3900 s by default.
+const DEFAULT_STALE_SECONDS = 3900;
+function moistureStale(row, reading, nowMs = Date.now()) {
+  if (!reading || reading.moistureStale === true) return true;
+  const readingAgeMs = Number(reading.moistureAgeMs ?? reading.ageMs);
+  if (!Number.isFinite(readingAgeMs)) return true;
+  const snapshotMs = Date.parse(row?.received_at ?? "");
+  const snapshotAgeMs = Number.isFinite(snapshotMs) ? Math.max(0, nowMs - snapshotMs) : 0;
+  const staleSeconds = Number(row?.snapshot?.config?.staleSeconds ?? DEFAULT_STALE_SECONDS);
+  return readingAgeMs + snapshotAgeMs > (Number.isFinite(staleSeconds) && staleSeconds > 0 ? staleSeconds : DEFAULT_STALE_SECONDS) * 1000;
+}
+
+function resolveMoisture(card, reading, stale = false) {
   const autoEnabled = Boolean(card?.moisture?.auto);
   const autoCal = reading?.autoCal || null;
   const autoReady = Boolean(autoEnabled && autoCal && autoCal.ready);
   const dry = autoReady ? autoCal.dryBound : Number(card?.moisture?.dry ?? 120);
   const wet = autoReady ? autoCal.wetBound : Number(card?.moisture?.wet ?? 175);
   // pct is already signed (percent() is unclamped below zero).
-  const pct = percent(reading?.moisture, dry, wet);
+  // A stale reading, or a sensor not learned yet (or disturbed after learning), has no percent,
+  // colour or advice, as on the physical display: a manual range is not this pot's.
+  const learning = autoEnabled && !autoReady;
+  const uncertain = learning && autoCal?.uncertain === true;
+  const pct = stale || learning ? null : percent(reading?.moisture, dry, wet);
   // A region-calibrated sensor (autoCal.region, the cloud's water-now region) says so below its
   // watering line, as the physical display and the receiver's own page do.
   const waterNow = autoReady && autoCal.region === true && pct != null && pct < MOISTURE_WATER_LINE_PCT;
-  return { pct, healthCls: healthClass(pct), waterNow, region: autoReady && autoCal.region === true };
+  return { pct, healthCls: healthClass(pct), waterNow, learning, uncertain, region: autoReady && autoCal.region === true };
 }
 
 // pct is signed/unclamped-below-zero - route it through barPercent() for the bar's width,

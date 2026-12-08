@@ -37,7 +37,7 @@
 // own date/suffix rather than reusing the 2026-08-31 one, so the two prefixes never describe
 // the same tag - every historical record at or before 2026-08-31 legitimately reads
 // "MSV2 runtime build ..." because that is what those binaries actually reported.
-#define TREEBEARD_BUILD_TAG "Treebeard runtime build 2026-12-07 msv4-battery-4080-v1"
+#define TREEBEARD_BUILD_TAG "Treebeard runtime build 2026-12-07 window-states-v2"
 
 #ifndef TREEBEARD_FORCE_WIFI_SETUP
 #define TREEBEARD_FORCE_WIFI_SETUP 0
@@ -419,7 +419,8 @@ const uint8_t MSV3_CAPLESS_MOISTURE_SCALE_VERSION = 3;
 // startAdv() -- the packet is an ABI with this parser.
 const uint8_t MSV4_MOISTURE_SCALE_VERSION = 4;
 const uint8_t MSV4_ADV_FLAG = 0x80;
-// The probe saturates Rsoil here (400 kohm): with its 1 kohm source resistor it cannot tell
+// The probe saturates Rsoil here (400 kohm): with its source resistor (R15, 5.6 kohm on every
+// board since 2026-11-21; 1 kohm when this was written) it cannot tell
 // larger values apart, and in air the fit runs off to 1e14 ohm. Below 1 ohm is the fit collapsing
 // with nothing to conduct, which the probe already marks invalid.
 const uint32_t MSV4_RSOIL_DECIOHM_MIN = 10UL;
@@ -864,6 +865,10 @@ struct SensorReading
   uint8_t batteryPercent = BATTERY_UNKNOWN;
   int rssi = 0;
   uint32_t lastSeenMs = 0;
+  // When the probe last delivered a MEASUREMENT. lastSeenMs also moves on a failed measurement
+  // (the probe is reachable, its battery still updates), so it cannot say the moisture is fresh.
+  bool moistureSeen = false;
+  uint32_t lastMoistureMs = 0;
   uint32_t missed = 0;
   uint32_t received = 0;
   uint32_t missedTotal = 0;
@@ -1084,6 +1089,7 @@ void appendHistoryOutboxRowJson(String& output, const PendingHistoryReading& pen
                                 uint32_t serializedAtMs, bool prependComma);
 String snapshotJsonWithHistory(const PendingHistoryReading* historyBatch, size_t historyCount);
 bool copySensorReading(uint8_t sensorId, SensorReading& destination);
+bool moistureStale(const SensorReading* reading);
 void cacheTemperatureCompensationModes(JsonVariantConst config);
 bool loadTemperatureCompensationModes();
 bool loadTemperatureCompensationModels();
@@ -1124,6 +1130,9 @@ struct AutoCalState
   // Retained for compatibility with older cloud responses. Watering-cycle calibration
   // no longer uses the rolling-percentile floor clamp, so new responses leave this false.
   bool dryBoundTrendingLower = false;
+  // 2026-12-07: the cloud saw the probe disturbed after it had learned (region.ts rule 6). Not
+  // ready either way; the card says UNCERTAIN instead of LEARNING until the next watering.
+  bool uncertain = false;
   // 2026-10-11: dryBound/wetBound are the cloud's "water now" region (receiver-snapshot's
   // region.ts, asked for with region=1): wetBound is the level the pot settled at after its
   // last watering and dryBound the top of the region the user waters in. Only then does a card
@@ -1502,6 +1511,7 @@ bool loadAutoCalCache()
     restored[sensorId].wetBound = wet;
     restored[sensorId].dryBoundTrendingLower = row["trend"] | false;
     restored[sensorId].region = row["region"] | false;
+    restored[sensorId].uncertain = row["unc"] | false;
   }
 
   portENTER_CRITICAL(&autoCalMux);
@@ -1530,6 +1540,7 @@ bool saveAutoCalCache()
     row["wet"] = learned.wetBound;
     row["trend"] = learned.dryBoundTrendingLower;
     row["region"] = learned.region;
+    row["unc"] = learned.uncertain;
   }
 
   String nextJson;
@@ -2790,7 +2801,8 @@ struct PlantArtSlot
   bool calibrated = false; // bounds are auto-cal-derived (ready), not manual/preset
   bool region = false; // ...and they are the cloud's water-now region (AutoCalState::region)
   bool rangeTrendWarn = false; // dry bound has been trending lower across recent windows
-  bool pending = false; // auto mode on but not enough history yet - render like stale
+  bool pending = false; // auto mode on but not enough history yet: LEARNING, no percent or advice
+  bool uncertain = false; // auto mode on, disturbed after learning: UNCERTAIN, no percent or advice
   // Inputs to refreshSlotMoistureBounds(), cached once from ui.json since they can't
   // change without a full renderUi() rebuild anyway. autoCal[] itself (read using these)
   // is live, updated by a background cloud task - see refreshSlotMoistureBounds().
@@ -2812,6 +2824,8 @@ struct PlantArtSlot
   int16_t lastMoisturePct = 0;
   bool lastMoistureCalibrated = false;
   bool lastMoistureRegion = false;
+  bool lastMoisturePending = false;
+  bool lastMoistureUncertain = false;
   uint16_t lastMoistureColor = 0;
   uint8_t lastBatteryPct = 0;
   // MSV3-only, nullable - a probe without board-temp diagnostics (every MSV2 sensor, or an
@@ -2855,7 +2869,7 @@ struct PlantArtSlot
 // so the two can never drift out of sync on what a given row's "current value" is. Defined
 // up here (not next to computeDetailStats()/drawPlantCardDetail() where it's actually used)
 // for the same reason as the DashboardGrid/PlantArtSlot prototypes below - see that comment.
-// Room for a card's moisture text: "WATER NOW" (formatMoistureText()) is the longest.
+// Room for a card's moisture text: "UNCERTAIN" and "WATER NOW" (formatMoistureText()) are the longest.
 const size_t MOISTURE_TEXT_SIZE = 12;
 
 struct PlantDetailStats
@@ -6165,7 +6179,8 @@ void resolveMoistureBounds(
   int& outWet,
   bool& outCalibrated,
   bool& outPending,
-  bool& outRegion
+  bool& outRegion,
+  bool& outUncertain
 )
 {
   bool autoEnabled = moistureConfig["auto"] | false;
@@ -6180,6 +6195,7 @@ void resolveMoistureBounds(
     outCalibrated = true;
     outPending = false;
     outRegion = learned.region;
+    outUncertain = false;
     return;
   }
 
@@ -6188,9 +6204,9 @@ void resolveMoistureBounds(
   // way, use the manually-configured (or preset-default) range as the working estimate
   // - unlike the stale-scale bug this replaced, this range is on the CURRENT sensing
   // scale (the user set it, or picked a preset, after today's oscillator/inversion
-  // changes), so it's a reasonable number to show rather than nothing. "pending" just
-  // flags "not auto-calibrated yet" for callers that want to note it - it doesn't
-  // block or invalidate the percentage anymore.
+  // changes). Since 2026-12-07 an auto sensor that has not learned shows no percent and
+  // gives no advice (LEARNING, or UNCERTAIN after a disturbance): a manual range is not
+  // this pot's, and an MSV4 number against the 120-175 preset read tens of thousands of %.
   // Clamped to the domain of the raw moisture value itself (uint16_t) - moisturePercent()'s
   // ((long)moisture - dry) * 100L intermediate can overflow a 32-bit long (signed-overflow
   // UB) for a pathological dry/wet value, which requires an already-authenticated admin
@@ -6198,7 +6214,8 @@ void resolveMoistureBounds(
   outDry = clampInt(moistureConfig["dry"] | card["dry"] | defaultDry, 0, 65535);
   outWet = clampInt(moistureConfig["wet"] | card["wet"] | defaultWet, 0, 65535);
   outCalibrated = false;
-  outPending = autoEnabled;
+  outUncertain = autoEnabled && hasLearnedState && learned.uncertain;
+  outPending = autoEnabled && !outUncertain;
   outRegion = false;
 }
 
@@ -6229,6 +6246,7 @@ void refreshSlotMoistureBounds(PlantArtSlot& slot)
     slot.region = learned.region;
     slot.rangeTrendWarn = learned.dryBoundTrendingLower;
     slot.pending = false;
+    slot.uncertain = false;
     return;
   }
   slot.dry = slot.manualDry;
@@ -6236,7 +6254,8 @@ void refreshSlotMoistureBounds(PlantArtSlot& slot)
   slot.calibrated = false;
   slot.region = false;
   slot.rangeTrendWarn = false;
-  slot.pending = slot.autoEnabled;
+  slot.uncertain = slot.autoEnabled && hasLearnedState && learned.uncertain;
+  slot.pending = slot.autoEnabled && !slot.uncertain;
 }
 
 // 0-100 is exactly the historical dry-to-wet range, same as it has always been - 0 at the
@@ -6287,17 +6306,41 @@ const int16_t MOISTURE_WATER_LINE_PERCENT = 0;
 const int16_t MOISTURE_DANGER_PERCENT = -21;
 const uint8_t MOISTURE_BAR_NEGATIVE_WIDTH_PERCENT = 30;
 
-// What a card's moisture row reads. Below its watering line a region-calibrated sensor says
-// WATER NOW in place of a negative percent; every other state is as it was ("--" stale, a
-// percent once calibrated, the raw number otherwise). The same condition as the warning colour,
-// so the words and the yellow arrive together.
+// What a card's moisture row reads (2026-12-07 wording: the probe learns the owner's own watering
+// routine, so it promises a window, not "the best time for the plant"):
+//   "--"           no recent measurement
+//   LEARNING       auto on, the cloud has not learned this pot yet
+//   UNCERTAIN      auto on, the probe was disturbed after learning; until the next watering
+//   WATER NOW      below the learned watering line (the warning colour arrives with it)
+//   a percent      once learned; the raw number when auto is off
 const char MOISTURE_WATER_NOW_TEXT[] = "WATER NOW";
+const char MOISTURE_LEARNING_TEXT[] = "LEARNING";
+const char MOISTURE_UNCERTAIN_TEXT[] = "UNCERTAIN";
 
-void formatMoistureText(char* out, size_t outSize, bool stale, bool calibrated, bool region, int16_t percent, uint16_t rawMoisture)
+// Whether a card's moisture (its number, its colour, its water-now range and its blink) is too old
+// to show. A probe that keeps advertising only FAILED measurements is reachable, but its last
+// moisture ages out exactly like a silent probe's: until 2026-12-07 every fault packet refreshed
+// lastSeenMs, so a probe whose last good reading was overdue kept its card blinking while it
+// reported nothing but faults.
+bool moistureStale(const SensorReading* reading)
+{
+  return reading == nullptr || !reading->moistureSeen || (millis() - reading->lastMoistureMs > staleSeconds * 1000UL);
+}
+
+void formatMoistureText(char* out, size_t outSize, bool stale, bool calibrated, bool region, bool pending, bool uncertain,
+                        int16_t percent, uint16_t rawMoisture)
 {
   if (stale)
   {
     strlcpy(out, "--", outSize);
+  }
+  else if (uncertain)
+  {
+    strlcpy(out, MOISTURE_UNCERTAIN_TEXT, outSize);
+  }
+  else if (pending)
+  {
+    strlcpy(out, MOISTURE_LEARNING_TEXT, outSize);
   }
   else if (calibrated && region && percent < MOISTURE_WATER_LINE_PERCENT)
   {
@@ -6314,11 +6357,12 @@ void formatMoistureText(char* out, size_t outSize, bool stale, bool calibrated, 
   }
 }
 
-// WATER NOW and the row's "Moisture" label do not fit side by side on a four-column card
-// (98 px inside, 102 px of text), so the label gives way to it.
+// A word state and the row's "Moisture" label do not fit side by side on a four-column card
+// (98 px inside; "WATER NOW" alone is 54 px), so the label gives way to any of them.
 bool moistureRowShowsLabel(const char* moistureText)
 {
-  return moistureText == nullptr || strcmp(moistureText, MOISTURE_WATER_NOW_TEXT) != 0;
+  return moistureText == nullptr || (strcmp(moistureText, MOISTURE_WATER_NOW_TEXT) != 0 &&
+    strcmp(moistureText, MOISTURE_LEARNING_TEXT) != 0 && strcmp(moistureText, MOISTURE_UNCERTAIN_TEXT) != 0);
 }
 
 // Moisture semantics: 0-100 (the full learned dry-to-wet range) is normal, exactly as it has
@@ -6972,13 +7016,14 @@ void drawPlantCard(
   bool calibrated;
   bool pending;
   bool region;
-  resolveMoistureBounds(moistureConfig, card, sensorId, 120, 175, dry, wet, calibrated, pending, region);
+  bool uncertain;
+  resolveMoistureBounds(moistureConfig, card, sensorId, 120, 175, dry, wet, calibrated, pending, region, uncertain);
 
   const bool validSensor = sensorId > 0 && sensorId <= MAX_SENSOR_ID;
   SensorReading readingSnapshot;
   const SensorReading* reading = validSensor && copySensorReading(sensorId, readingSnapshot) ? &readingSnapshot : nullptr;
-  const bool stale = reading == nullptr || !reading->seen || (millis() - reading->lastSeenMs > staleSeconds * 1000UL);
-  int16_t moisturePct = stale ? BATTERY_UNKNOWN : moisturePercent(reading->moisture, dry, wet);
+  const bool stale = moistureStale(reading);
+  int16_t moisturePct = stale || pending || uncertain ? BATTERY_UNKNOWN : moisturePercent(reading->moisture, dry, wet);
   uint8_t batteryPct = (reading == nullptr || reading->batteryPercent == BATTERY_UNKNOWN) ? BATTERY_UNKNOWN : reading->batteryPercent;
   uint16_t moistureColor = moistureHealthColor(moisturePct, accentColor, warningColor, dangerColor, mutedColor);
   if (!stale)
@@ -6995,7 +7040,7 @@ void drawPlantCard(
   // Auto-cal-derived bounds in use: show percent instead of the raw sensor value, as a
   // visual "calibration done" signal (see docs/STATUS_HANDOFF.md's redesign item 5).
   char moistureText[MOISTURE_TEXT_SIZE];
-  formatMoistureText(moistureText, sizeof(moistureText), stale, calibrated, region, moisturePct, stale ? 0 : reading->moisture);
+  formatMoistureText(moistureText, sizeof(moistureText), stale, calibrated, region, pending, uncertain, moisturePct, stale ? 0 : reading->moisture);
 
   if (h < 76)
   {
@@ -7037,8 +7082,8 @@ void drawPlantCardDataOnly(PlantArtSlot& slot)
   const bool validSensor = slot.sensorId > 0 && slot.sensorId <= MAX_SENSOR_ID;
   SensorReading readingSnapshot;
   const SensorReading* reading = validSensor && copySensorReading(slot.sensorId, readingSnapshot) ? &readingSnapshot : nullptr;
-  const bool stale = reading == nullptr || !reading->seen || (millis() - reading->lastSeenMs > staleSeconds * 1000UL);
-  int16_t moisturePct = stale ? BATTERY_UNKNOWN : moisturePercent(reading->moisture, slot.dry, slot.wet);
+  const bool stale = moistureStale(reading);
+  int16_t moisturePct = stale || slot.pending || slot.uncertain ? BATTERY_UNKNOWN : moisturePercent(reading->moisture, slot.dry, slot.wet);
   uint8_t batteryPct = (reading == nullptr || reading->batteryPercent == BATTERY_UNKNOWN) ? BATTERY_UNKNOWN : reading->batteryPercent;
   uint16_t moistureColor = moistureHealthColor(moisturePct, slot.activeColor, slot.warningColor, slot.dangerColor, slot.mutedColor);
   if (!stale)
@@ -7050,11 +7095,12 @@ void drawPlantCardDataOnly(PlantArtSlot& slot)
   tft.drawRoundRect(x, y, w, h, 5, stale ? slot.mutedColor : moistureColor);
 
   char moistureText[MOISTURE_TEXT_SIZE];
-  formatMoistureText(moistureText, sizeof(moistureText), stale, slot.calibrated, slot.region, moisturePct, stale ? 0 : reading->moisture);
+  formatMoistureText(moistureText, sizeof(moistureText), stale, slot.calibrated, slot.region, slot.pending, slot.uncertain, moisturePct, stale ? 0 : reading->moisture);
 
   const bool moistureValueChanged = !slot.metricsInitialized || stale != slot.lastMoistureStale ||
     slot.calibrated != slot.lastMoistureCalibrated ||
     slot.region != slot.lastMoistureRegion ||
+    slot.pending != slot.lastMoisturePending || slot.uncertain != slot.lastMoistureUncertain ||
     (!stale && (reading->moisture != slot.lastMoistureRaw || moisturePct != slot.lastMoisturePct));
   const bool moistureColorChanged = moistureColor != slot.lastMoistureColor;
   const bool batteryValueChanged = !slot.metricsInitialized || batteryPct != slot.lastBatteryPct;
@@ -7072,6 +7118,8 @@ void drawPlantCardDataOnly(PlantArtSlot& slot)
     slot.lastMoisturePct = moisturePct;
     slot.lastMoistureCalibrated = slot.calibrated;
     slot.lastMoistureRegion = slot.region;
+    slot.lastMoisturePending = slot.pending;
+    slot.lastMoistureUncertain = slot.uncertain;
     slot.lastMoistureColor = moistureColor;
     slot.lastBatteryPct = batteryPct;
     return;
@@ -7145,6 +7193,8 @@ void drawPlantCardDataOnly(PlantArtSlot& slot)
   slot.lastMoisturePct = moisturePct;
   slot.lastMoistureCalibrated = slot.calibrated;
   slot.lastMoistureRegion = slot.region;
+  slot.lastMoisturePending = slot.pending;
+  slot.lastMoistureUncertain = slot.uncertain;
   slot.lastMoistureColor = moistureColor;
   slot.lastBatteryPct = batteryPct;
 }
@@ -7251,9 +7301,9 @@ void computeDetailStats(PlantArtSlot& slot, PlantDetailStats& s)
   const bool validSensor = slot.sensorId > 0 && slot.sensorId <= MAX_SENSOR_ID;
   SensorReading readingSnapshot;
   const SensorReading* reading = validSensor && copySensorReading(slot.sensorId, readingSnapshot) ? &readingSnapshot : nullptr;
-  s.stale = reading == nullptr || !reading->seen || (millis() - reading->lastSeenMs > staleSeconds * 1000UL);
+  s.stale = moistureStale(reading);
   s.rawMoisture = reading != nullptr ? reading->moisture : 0;
-  s.moisturePct = s.stale ? BATTERY_UNKNOWN : moisturePercent(s.rawMoisture, slot.dry, slot.wet);
+  s.moisturePct = s.stale || slot.pending || slot.uncertain ? BATTERY_UNKNOWN : moisturePercent(s.rawMoisture, slot.dry, slot.wet);
   s.batteryPct = (reading == nullptr || reading->batteryPercent == BATTERY_UNKNOWN) ? BATTERY_UNKNOWN : reading->batteryPercent;
   s.moistureColor = moistureHealthColor(s.moisturePct, slot.activeColor, slot.warningColor, slot.dangerColor, slot.mutedColor);
   if (!s.stale)
@@ -7261,7 +7311,7 @@ void computeDetailStats(PlantArtSlot& slot, PlantDetailStats& s)
     s.moistureColor = applyLowMoistureBlink(s.moistureColor, slot.dangerColor, slot.mutedColor);
   }
   s.batteryColor = batteryHealthColor(s.batteryPct, slot.activeColor, slot.warningColor, slot.dangerColor, slot.mutedColor);
-  formatMoistureText(s.moistureText, sizeof(s.moistureText), s.stale, slot.calibrated, slot.region, s.moisturePct, s.rawMoisture);
+  formatMoistureText(s.moistureText, sizeof(s.moistureText), s.stale, slot.calibrated, slot.region, slot.pending, slot.uncertain, s.moisturePct, s.rawMoisture);
   s.hasSignal = reading != nullptr && reading->seen;
   const int rssi = s.hasSignal ? reading->rssi : 0;
   s.signalColor = !s.hasSignal ? slot.mutedColor : (rssi >= -75 ? slot.activeColor : (rssi >= -90 ? slot.warningColor : slot.dangerColor));
@@ -7351,6 +7401,8 @@ void seedDetailCache(PlantArtSlot& slot, const PlantDetailStats& s)
   slot.lastMoisturePct = s.moisturePct;
   slot.lastMoistureCalibrated = slot.calibrated;
   slot.lastMoistureRegion = slot.region;
+  slot.lastMoisturePending = slot.pending;
+  slot.lastMoistureUncertain = slot.uncertain;
   slot.lastMoistureColor = s.moistureColor;
   slot.lastBatteryPct = s.batteryPct;
   seedDetailDiagnosticCache(slot, s);
@@ -7578,6 +7630,7 @@ void drawPlantCardDetailDataOnly(PlantArtSlot& slot)
   const bool moistureValueChanged = !slot.metricsInitialized || s.stale != slot.lastMoistureStale ||
     slot.calibrated != slot.lastMoistureCalibrated ||
     slot.region != slot.lastMoistureRegion ||
+    slot.pending != slot.lastMoisturePending || slot.uncertain != slot.lastMoistureUncertain ||
     (!s.stale && (s.rawMoisture != slot.lastMoistureRaw || s.moisturePct != slot.lastMoisturePct));
   const bool moistureColorChanged = s.moistureColor != slot.lastMoistureColor;
   const bool batteryValueChanged = !slot.metricsInitialized || s.batteryPct != slot.lastBatteryPct;
@@ -7731,12 +7784,15 @@ bool slotNeedsBlink(PlantArtSlot& slot)
   {
     return false;
   }
-  bool stale = !reading.seen || (millis() - reading.lastSeenMs > staleSeconds * 1000UL);
-  if (stale)
+  if (moistureStale(&reading))
   {
     return false;
   }
   refreshSlotMoistureBounds(slot);
+  if (slot.pending || slot.uncertain)
+  {
+    return false;
+  }
   int16_t percent = moisturePercent(reading.moisture, slot.dry, slot.wet);
   return percent <= MOISTURE_DANGER_PERCENT;
 }
@@ -7819,7 +7875,7 @@ void drawLegacyRow(
   const bool validSensor = sensorId > 0 && sensorId <= MAX_SENSOR_ID;
   SensorReading readingSnapshot;
   const SensorReading* reading = validSensor && copySensorReading(sensorId, readingSnapshot) ? &readingSnapshot : nullptr;
-  const bool stale = reading == nullptr || !reading->seen || (millis() - reading->lastSeenMs > staleSeconds * 1000UL);
+  const bool stale = moistureStale(reading);
   const uint16_t valueColor = stale ? mutedColor : (reading->moisture < warnBelow ? warningColor : accentColor);
 
   tft.fillRect(0, y, tft.width(), 42, backgroundColor);
@@ -8180,6 +8236,13 @@ String sensorDataJson()
     }
     item["rssi"] = r.rssi;
     item["ageMs"] = millis() - r.lastSeenMs;
+    // The age of the last MEASUREMENT: ageMs also moves on a failed one (see moistureStale()).
+    if (r.moistureSeen)
+    {
+      item["moistureAgeMs"] = millis() - r.lastMoistureMs;
+    }
+    item["sensorFault"] = r.sensorFault;
+    item["moistureStale"] = moistureStale(&r);
     item["missed"] = r.missed;
     item["received"] = r.received;
     item["missedTotal"] = r.missedTotal;
@@ -8263,6 +8326,7 @@ String sensorDataJson()
     autoCalItem["lastWateredAtMs"] = learned.lastWateredAtMs;
     autoCalItem["dryBoundTrendingLower"] = learned.dryBoundTrendingLower;
     autoCalItem["region"] = learned.region;
+    autoCalItem["uncertain"] = learned.uncertain;
   }
 
   String output;
@@ -8808,6 +8872,13 @@ String snapshotJsonWithHistory(const PendingHistoryReading* historyBatch, size_t
     }
     item["rssi"] = r.rssi;
     item["ageMs"] = millis() - r.lastSeenMs;
+    // The age of the last MEASUREMENT: ageMs also moves on a failed one (see moistureStale()).
+    if (r.moistureSeen)
+    {
+      item["moistureAgeMs"] = millis() - r.lastMoistureMs;
+    }
+    item["sensorFault"] = r.sensorFault;
+    item["moistureStale"] = moistureStale(&r);
     item["received"] = r.received;
     item["missedTotal"] = r.missedTotal;
 
@@ -8891,6 +8962,7 @@ String snapshotJsonWithHistory(const PendingHistoryReading* historyBatch, size_t
     autoCalItem["lastWateredAtMs"] = learned.lastWateredAtMs;
     autoCalItem["dryBoundTrendingLower"] = learned.dryBoundTrendingLower;
     autoCalItem["region"] = learned.region;
+    autoCalItem["uncertain"] = learned.uncertain;
   }
 
   if (doc.overflowed())
@@ -9820,6 +9892,7 @@ void runCloudAutoCalPull(uint32_t now)
         learned.pulledAtMillis = max(1UL, (unsigned long)millis());
         learned.dryBoundTrendingLower = sensorRow["dryBoundTrendingLower"] | false;
         learned.region = sensorRow["region"] | false;
+        learned.uncertain = sensorRow["uncertain"] | false;
         if (learned.ready &&
             (learned.dryBound < 0 || learned.wetBound <= learned.dryBound || learned.wetBound > 65535))
         {
@@ -11482,6 +11555,8 @@ class Msv2AdvertisedDeviceCallbacks : public BLEAdvertisedDeviceCallbacks
     reading.temperatureCompensationEpoch = temperatureCompensationResult.epoch;
     reading.rssi = packetRssi;
     reading.lastSeenMs = receivedAtMs;
+    reading.moistureSeen = true;
+    reading.lastMoistureMs = receivedAtMs;
     publishedReading = reading;
     portEXIT_CRITICAL(&sensorsMux);
     sensorDataDirty = true;

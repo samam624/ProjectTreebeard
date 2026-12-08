@@ -395,6 +395,9 @@ export function regionAutoCalRow(region: RegionResult, verbose = false) {
     daysSinceLastWatering: region.daysSinceLastWatering,
     lastWateredAtMs: region.lastWateredAtMs,
     region: region.ready,
+    // 2026-12-07: the probe was disturbed after it had learned (rule 6), so the displays say the
+    // timing is uncertain instead of "learning" while they wait for the next watering.
+    uncertain: region.disturbed,
   };
   if (!verbose) return row;
   return {
