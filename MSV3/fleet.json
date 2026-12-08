@@ -1893,6 +1893,11 @@
         9
       ],
       "removal_observations_2026_09_30": "maintainer: probe 5 (hardwired MSV3 blade + FDC) had the tightest fit of all and was hard to pull out; many of the others came out very easily (not itemised). See probes[5].physical_state.last_soil_installation.",
+      "watering_history_interpretation": {
+        "verified": "2026-12-07",
+        "source": "Maintainer: My watering was not representative of \"good watering\" i noticed that the scale was making me overwater the plant so i reduced the watering amount and cadence so that it could recover.",
+        "interpretation": "The maintainer reports overwatering while following the scale and deliberately watered less and less often to allow recovery. The weighed cycles document water gained and lost. Neither the initial pre-watering weights nor the subsequent recovery waterings establish a healthy watering target or an optimal interval for this plant."
+      },
       "plant_condition": {
         "verified": "2026-10-21",
         "source": "maintainer stated 2026-10-21 ~23:35 PDT (session clock): 'I think the alocaisa might actually be dying and its def overwatering because the leaves are turning translucent with water fullness as they are trying to get rid of it as fast as possible'",

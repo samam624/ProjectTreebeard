@@ -4,6 +4,13 @@ An offline test of the "when to water" model discussed on 2026-12-07, run on the
 sensors 10 (Alocasia) and 11 (a Begonia) and scored against the scale. Nothing here runs on the
 receiver or in the cloud; `region.ts` is unchanged.
 
+**Alocasia interpretation, clarified by the maintainer on December 7.** Following the scale led
+to overwatering. The maintainer deliberately gave the plant less water and watered less often
+to allow it to recover. Use these cycles to test watering detection, retained water, and
+drydown forecasts. The healthy watering window for this plant is unknown. Throughout this
+study, “early” and “late” for the Alocasia describe timing against a historical weight crossing.
+Neither period supplies a target for a plant-care recommendation.
+
 ## Refill-aware replay, December 7
 
 The revised offline model detected all nine previously identified waterings. After the two
@@ -55,8 +62,8 @@ weighings from the same watering cycle. The Nov 10 crossing was already brackete
 scorer lost that first weighing and assigned the crossing to 17:59. Estimators with missing
 readings now abstain, and alerts remain paused through the return from a pull.
 
-The Alocasia target of 4639.5 g represents the original teaching preference. The later watering
-weights were deliberately lower. The Begonia target of 1059 g was chosen in hindsight, and the
+The Alocasia benchmark of 4639.5 g is the mean of two historical pre-watering weights.
+The later waterings were part of a recovery intervention. The Begonia target of 1059 g was chosen in hindsight, and the
 weighings bracketing its Nov 5 cycle crossing were over five days apart. In its earlier Oct 27
 cycle, the model alerted at about 1092 g and the last pre-watering weighing was 1068 g. Neither
 pot's final cycle had a measured crossing or a revised alert. New cycles with recorded waterings
