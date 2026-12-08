@@ -80,7 +80,7 @@ In Supabase Dashboard:
 37. Paste it into the SQL editor.
 38. Run it.
 39. Apply every remaining file in `supabase/migrations/` from `013` through the
-    highest-numbered migration present (currently `045`) in numerical order. In particular,
+    highest-numbered migration present (currently `046`) in numerical order. In particular,
     024-027 are one staged moisture-calibration rollout;
     030-032 add queued history/raw-battery support; 033 fixes receiver display-setting
     upserts; 034 locks down `msv2_reset_sensor_calibration` to `service_role` and
@@ -98,7 +98,10 @@ In Supabase Dashboard:
     041 adds the "water now" region (hourly medians, the stored drop); 042 stores MSV4 raw
     sweeps; 043 stores the fixed water-now region, which no later watering can raise; 044 drops
     the bulk history delete; and 045 reads an MSV4 hour in air (Rsoil >= 60 kohm at R15 5.6 kohm)
-    as "nothing conducting", so an insertion is not booked as a watering.
+    as "nothing conducting", so an insertion is not booked as a watering; 046 adds the MSV4
+    water-balance inputs (hourly Cd, Cm, Rsoil, tip temperature and open share decoded from the
+    history, `msv4_sensor_air_reference`, a 400-day read for scale-4 sensors), which
+    receiver-snapshot's `water-balance.ts` uses instead of region.ts for MSV4 probes.
     Do not skip directly to the latest file because the migration history and rollback trail are
     part of the deployment record.
 

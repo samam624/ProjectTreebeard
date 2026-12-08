@@ -12,7 +12,15 @@ There are now two receivers. Identify them by chip MAC (`esptool read-mac`), not
 the main receiver is `28:84:85:46:70:D8` (historically `COM16`); the build-two board is
 `28:84:85:27:9a:d8`.
 
-**Status 2026-12-07 ~19:50 PST: main receiver only** (COM16; identified by its sensor 1 traffic) runs
+**Status 2026-12-07 night: main receiver only** (COM16) runs `Treebeard runtime build 2026-12-07
+water-balance-v1`: window-states-v2 plus the cloud row's `soonerThanUsual` (the MSV4 water-balance
+model's soft failsafe, receiver-snapshot `water-balance.ts`). When set, the card's watered row reads
+"Only Nd since water" and an overdue card is shown in a steady colour with no blink or buzzer; the
+advice is unchanged. `/data` carries `autoCal.soonerThanUsual`. The MSV4 model itself needs no
+receiver change (the cloud places dryBound/wetBound around the latest reading), so build two runs it
+too. Build two (parents) not flashed with water-balance-v1.
+
+Before that, **2026-12-07 ~19:50 PST: main receiver only** (COM16; identified by its sensor 1 traffic) runs
 `Treebeard runtime build 2026-12-07 window-states-v2`. A card advises only from a recent valid
 MEASUREMENT (`moistureStale()`; fault packets no longer keep an old blink alive), and says
 LEARNING until the cloud has learned the pot and UNCERTAIN after a disturbance (the cloud row's new
