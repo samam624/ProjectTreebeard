@@ -12,7 +12,7 @@ There are now two receivers. Identify them by chip MAC (`esptool read-mac`), not
 the main receiver is `28:84:85:46:70:D8` (historically `COM16`); the build-two board is
 `28:84:85:27:9a:d8`.
 
-**Status 2026-12-07 night: main receiver only** (COM16) runs `Treebeard runtime build 2026-12-07
+**Status 2026-12-07 night: both receivers** (main on COM16) runs `Treebeard runtime build 2026-12-07
 water-balance-v1`: window-states-v2 plus the cloud row's `soonerThanUsual` (the MSV4 water-balance
 model's soft failsafe, receiver-snapshot `water-balance.ts`). When set, the card's watered row reads
 "Only Nd since water" and an overdue card is shown in a steady colour with no blink or buzzer; the
