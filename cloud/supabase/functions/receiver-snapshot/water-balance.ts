@@ -560,9 +560,9 @@ export function balanceStatus(rows: BalanceRow[], storedCdAir: number | null, no
   const seg = run.segments[run.segments.length - 1];
   if (!seg) return none("never in soil", { ...base, learning: true });
   const lastIdx = run.ctx.length - 1;
-  // the latest hour with readings says whether the probe is in the soil now
+  // Hot hours and missing readings cannot resolve a return or confirm a settled refill.
   let latest = lastIdx;
-  while (latest > 0 && run.ctx[latest] === "gap") latest--;
+  while (latest > 0 && (run.ctx[latest] === "gap" || run.ctx[latest] === "hot")) latest--;
   const outOfSoil = run.ctx[latest] === "air";
   const learnedBefore = run.segments.slice(0, -1).some((s) => s.taught !== null);
   if (seg.taught === null) {
@@ -575,6 +575,11 @@ export function balanceStatus(rows: BalanceRow[], storedCdAir: number | null, no
   const cur = seg.waterings[seg.waterings.length - 1];
   const lastWateredHour = run.first + cur.i;
   const since = nowHour - lastWateredHour;
+  const timing = { lastWateredHour, hoursSinceWatering: since, usualIntervalHours: T.intervalH };
+  const state = run.state[latest];
+  if (outOfSoil || state === "paused (return)" || state === "settling") {
+    return none(outOfSoil ? "out of the soil" : state, { ...base, ...timing, waterings, uncertain: true });
+  }
   // The balance needs only the time since the watering and that watering's refill, so it runs on
   // through hot or missing hours, where the hour-by-hour verdict above pauses. Its own value is
   // used when the last hour of the record has one and is the current hour.
@@ -592,17 +597,15 @@ export function balanceStatus(rows: BalanceRow[], storedCdAir: number | null, no
   const verdict = verdictOf(fraction);
   const percent = ((fraction - BALANCE.F_OPEN) / (1 - BALANCE.F_OPEN)) * 100;
   return {
-    ready: !outOfSoil,
-    reason: outOfSoil ? "out of the soil" : "ok",
+    ready: true,
+    reason: "ok",
     learning: false,
-    uncertain: outOfSoil,
+    uncertain: false,
     fraction,
     verdict,
     percent,
     step: T.step,
-    usualIntervalHours: T.intervalH,
-    lastWateredHour,
-    hoursSinceWatering: since,
+    ...timing,
     soonerThanUsual: verdict !== "ok" && since < BALANCE.SOONER_THAN_USUAL * T.intervalH,
     ...base,
     waterings,
@@ -615,15 +618,24 @@ export function balanceStatus(rows: BalanceRow[], storedCdAir: number | null, no
 // pulls it moves with the live reading at the taught scale.
 export function balanceBounds(status: BalanceStatus, latestReading: number | null): { dry: number; wet: number } | null {
   if (!status.ready || status.percent === null || status.step === null || latestReading === null) return null;
+  // Clients round to whole percentages. Keep WATER NOW in the displayed -20..-1 band:
+  // a small negative fraction would round to 0, and -20.9 would flash as overdue.
+  const percent = status.verdict === "water now" ? Math.max(-20, Math.min(-1, status.percent)) : status.percent;
   const span = Math.max(1, Math.round((1 - BALANCE.F_OPEN) * status.step));
-  let dry = Math.round(latestReading - (status.percent / 100) * span);
+  let dry = Math.round(latestReading - (percent / 100) * span);
   if (dry < 0) dry = 0;
   let wet = dry + span;
   if (wet > 65535) {
     wet = 65535;
     dry = Math.max(0, wet - span);
   }
-  return wet > dry ? { dry, wet } : null;
+  if (wet <= dry) return null;
+  const encoded = (latestReading - dry) * 100 / (wet - dry);
+  // The two clients round negative half-integers differently. With clipped bounds, only
+  // publish a range if both can display the verdict at the reading it was built for.
+  const displaysVerdict = (pct: number) =>
+    (pct <= -21 ? "overdue" : pct < 0 ? "water now" : "ok") === status.verdict;
+  return displaysVerdict(Math.round(encoded)) && displaysVerdict(-Math.round(-encoded)) ? { dry, wet } : null;
 }
 
 // One sensor as msv2_read_sensor_hourly_moisture serves it (migration 046).
@@ -668,7 +680,7 @@ export function balanceAutoCalRow(raw: BalanceRawSensor, nowMs: number, verbose 
     daysSinceLastWatering: lastWateredAtMs === null ? null : Math.max(0, (nowMs - lastWateredAtMs) / 86400000),
     lastWateredAtMs,
     region: ready,
-    uncertain: status.uncertain,
+    uncertain: status.uncertain || (status.ready && !bounds),
     soonerThanUsual: ready && status.soonerThanUsual,
     usualIntervalDays: status.usualIntervalHours === null ? null : status.usualIntervalHours / 24,
   };
@@ -676,9 +688,9 @@ export function balanceAutoCalRow(raw: BalanceRawSensor, nowMs: number, verbose 
   return {
     ...row,
     model: "water-balance",
-    balanceReason: status.reason,
+    balanceReason: status.ready && !bounds ? "no usable display range" : status.reason,
     balanceFraction: status.fraction,
-    balanceVerdict: status.verdict,
+    balanceVerdict: ready ? status.verdict : null,
     balancePercent: status.percent,
     balanceStep: status.step,
     balanceCdAir: status.cdAir,
