@@ -423,12 +423,12 @@ def self_test() -> int:
     check("adc.262169.edge.high", "OUT" in describe_adc_calibration("z+0 n2 r1 b0", 19, 262169), True)
     check("adc.262169.edge.low.in", "OUT" in describe_adc_calibration("z-15 n1 r0 b0", 19, 262169), False)
     check("adc.262169.edge.high.in", "OUT" in describe_adc_calibration("z-1 n1 r0 b0", 19, 262169), False)
-    check("mask.negative", "wrong way" in describe_mask_check("A-3.5 B-3.5 mV"), True)
-    check("mask.negative.small", "within the switch" in describe_mask_check("A-1.8 B-0.9 mV"), True)
+    check("mask.negative", "wrong way" in describe_mask_check("A-3.5 B-3.5 mV", 1000.0), True)
+    check("mask.negative.small", "within the switch" in describe_mask_check("A-1.8 B-0.9 mV", 1000.0), True)
     # 262165 counts the boot's checks after the reading; 262163's text has no count.
     check("mask.count", parse_mask_check("A-5.3 B-6.2 mV n2"), {"a_mv": -5.3, "b_mv": -6.2, "checks": 2})
-    check("mask.count.mark", "check 2 of this boot" in describe_mask_check("A-5.3 B-6.2 mV n2"), True)
-    check("mask.count.absent", "of this boot" in describe_mask_check("A+0.3 B-0.1 mV"), False)
+    check("mask.count.mark", "check 2 of this boot" in describe_mask_check("A-5.3 B-6.2 mV n2", 1000.0), True)
+    check("mask.count.absent", "of this boot" in describe_mask_check("A+0.3 B-0.1 mV", 1000.0), False)
     check("mask.count.loose", parse_mask_check("A+0.3 B-0.1 mV n"), None)
     # The calibration experiment's DIS text.
     check("exp.parse", parse_calibration_experiment("e5 0 6 2 4 w1440"), {"high": [5, 0, 6, 2, 4], "wakes": 1440})
@@ -444,11 +444,15 @@ def self_test() -> int:
     check("exp.uneven", "as built 1 of 289" in describe_calibration_experiment("e1 0 0 0 0 w1442")
           and "5 ms later 0 of 288" in describe_calibration_experiment("e1 0 0 0 0 w1442"), True)
     check("mask.passthrough", describe_mask_check("not checked"), "not checked")
-    check("mask.floor", "within the switch" in describe_mask_check("A+0.3 B-0.1 mV"), True)
-    check("mask.floor.no.path", "DC path" in describe_mask_check("A+2.0 B-0.1 mV"), False)
+    check("mask.floor", "within the switch" in describe_mask_check("A+0.3 B-0.1 mV", 1000.0), True)
+    check("mask.floor.no.path", "DC path" in describe_mask_check("A+2.0 B-0.1 mV", 1000.0), False)
     # 33 mV across R15 at 3.3 V is 99 kohm, 3.3 mV is 999 kohm.
-    check("mask.100k", "about 99 kohm" in describe_mask_check("A+33.0 B+0.0 mV"), True)
-    check("mask.1M", "about 999 kohm" in describe_mask_check("A+0.0 B+3.3 mV"), True)
+    check("mask.100k", "about 99 kohm" in describe_mask_check("A+33.0 B+0.0 mV", 1000.0), True)
+    check("mask.1M", "about 999 kohm" in describe_mask_check("A+0.0 B+3.3 mV", 1000.0), True)
+    # The final configuration, R15 5.6 kohm: the default, a 11.2 mV switch floor, the same 33 mV a 554 kohm path.
+    check("mask.5k6.default", describe_mask_check("A+33.0 B+0.0 mV") == describe_mask_check("A+33.0 B+0.0 mV", 5600.0), True)
+    check("mask.5k6.path", "about 554 kohm" in describe_mask_check("A+33.0 B+0.0 mV"), True)
+    check("mask.5k6.floor", "within the switch" in describe_mask_check("A+3.5 B-3.5 mV"), True)
 
     # The scan-response sweep, encoded here from the sketch's layout comment, not from decode_sweep().
     def encode_sweep(sensor, counter, values):
@@ -654,7 +658,7 @@ def describe_adc_calibration(text: str, wakes: int | None = None, version: int |
             f"needed more than one and {cal['bad_wakes']} ended out")
 
 
-def describe_mask_check(text: str, rs_ohms: float = 1000.0) -> str:
+def describe_mask_check(text: str, rs_ohms: float = 5600.0) -> str:
     drops = parse_mask_check(text)
     if drops is None:
         return text
@@ -703,7 +707,7 @@ def describe_calibration_experiment(text: str) -> str:
         for name, high, turn in zip(CAL_EXPERIMENT_ARMS, counts["high"], turns))
 
 
-async def read_build(address: str, timeout: float, rs_ohms: float = 1000.0) -> int:
+async def read_build(address: str, timeout: float, rs_ohms: float = 5600.0) -> int:
     """Connect during the probe's next advertising window and read what it says it is running.
 
     The probe drops an idle central after 30 s, so this connects, reads two strings and leaves.
@@ -785,8 +789,9 @@ def main() -> int:
                         help="Decode synthetic packets and exit; no radio")
     parser.add_argument("--seconds", type=float,
                         help="Scan duration (default 150; 0 = until Ctrl+C), or build-read timeout (default 3700)")
-    parser.add_argument("--rs-ohms", type=float, required=False,
-                        help="Fitted R15 for mask diagnostics with --read-build")
+    parser.add_argument("--rs-ohms", type=float, default=5600.0,
+                        help="Fitted R15 for mask diagnostics with --read-build (default 5600: every "
+                             "MSV4 board since 2026-11-21)")
     parser.add_argument("--sensor", type=int, help="Only report this sensor ID")
     parser.add_argument("--require-progress", action="store_true",
                         help="Exit 1 unless at least two advancing counters were seen")
@@ -800,8 +805,8 @@ def main() -> int:
     if args.self_test:
         return self_test()
     if args.read_build:
-        if args.rs_ohms is None or args.rs_ohms <= 0:
-            parser.error("--read-build requires --rs-ohms with the fitted R15 value")
+        if args.rs_ohms <= 0:
+            parser.error("--rs-ohms must be the fitted R15 value in ohms")
         return asyncio.run(read_build(args.read_build, args.seconds or 3700.0, args.rs_ohms))
     try:
         seconds = 150.0 if args.seconds is None else args.seconds

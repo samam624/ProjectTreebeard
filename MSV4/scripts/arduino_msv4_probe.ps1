@@ -39,12 +39,19 @@ param(
   # probe stays planted. 0 (the default) leaves it out. Never guess it or copy another board's.
   [ValidateRange(0, 2550)]
   [int]$CpCentiPf = 0,
-  # Both sketches (the bring-up console's spectrum fits use it too). This board's R15 in ohms when
-  # it is not the netlist's 1 kohm. The fit's admittances scale with it, so a wrong value reads every
-  # Cp, Cd and Cm off by the ratio and Rsoil by its inverse. 0 (the default) leaves 1000. Read
-  # the value from fleet.json msv4_boards (physical_state.mods), never from another board.
-  [ValidateRange(0, 20000)]
-  [int]$RsOhms = 0,
+  # arduino/MSV4_Moisture_BLE_Sleep only. Build an image with NO compiled-in Cp. At R15 above
+  # 1 kohm the boot calibration can never run (air reads ~120-135 kohm, under its 400 kohm open
+  # test), so such an image reports Cp 0 and every Cd reads high by the board's whole Cp
+  # (~8.9 pF). The sketch refuses that combination at compile time unless this switch is given.
+  # Bench/diagnostic images only; a field image takes -CpCentiPf.
+  [switch]$AllowUncalibratedCp,
+  # Both sketches (the bring-up console's spectrum fits use it too). This board's R15 in ohms.
+  # Every MSV4 board has 5.6 kohm fitted (the netlist says 1 kohm), which is the default here and
+  # in both sketches. The fit's admittances scale with it, so a wrong value reads every Cp, Cd and
+  # Cm off by the ratio and Rsoil by its inverse. Read it from fleet.json msv4_boards
+  # (physical_state.mods), never from another board.
+  [ValidateRange(500, 20000)]
+  [int]$RsOhms = 5600,
   # Also produce a signed BLE DFU package (needs the MSV3 signing key and DFU tools).
   [switch]$Package,
   # Required with -Package. The package is signed with the MSV3 key and tagged with MSV3's device
@@ -128,6 +135,12 @@ if (($BurnFloorMv -gt 0) -ne ($BuildTag -like "burn*")) {
 if (($FreshOnly -or $ReportBootOpenCp) -and $sketchName -ne 'MSV4_Moisture_BLE_Sleep') {
   throw "-FreshOnly and -ReportBootOpenCp require the MSV4 moisture sketch."
 }
+if ($AllowUncalibratedCp -and $sketchName -ne 'MSV4_Moisture_BLE_Sleep') {
+  throw "-AllowUncalibratedCp applies only to the MSV4 moisture sketch."
+}
+if ($sketchName -eq 'MSV4_Moisture_BLE_Sleep' -and $RsOhms -gt 1000 -and $CpCentiPf -eq 0 -and -not $AllowUncalibratedCp) {
+  throw "R15 is $RsOhms ohm: the moisture image cannot calibrate Cp at boot, so give -CpCentiPf (this board's Cp in 0.01 pF, from fleet.json msv4_boards or its DIS string), or -AllowUncalibratedCp for a bench image."
+}
 if ($FreshOnly -and $BurnFloorMv -gt 0) {
   throw "The discharge-burn experiment requires one-minute battery checks."
 }
@@ -155,7 +168,8 @@ if ($MoistureEveryNWakes -gt 0) {
   $defines += "-DMSV4_MOISTURE_EVERY_N_WAKES=$MoistureEveryNWakes"
 }
 if ($CpCentiPf -gt 0) { $defines += "-DMSV4_CP_CENTI_PF=$CpCentiPf" }
-if ($RsOhms -gt 0) { $defines += "-DMSV4_RS_OHMS=$RsOhms" }
+$defines += "-DMSV4_RS_OHMS=$RsOhms"
+if ($AllowUncalibratedCp) { $defines += "-DMSV4_ALLOW_UNCALIBRATED_CP=1" }
 $defineFlags = $defines -join " "
 
 # Forward slashes: these strings pass through arduino-cli property expansion into gcc/ld arguments.

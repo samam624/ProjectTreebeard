@@ -1,7 +1,8 @@
 # MSV4: raising VBAT_OV to ~4.1 V for a larger cell (2026-12-04)
 
 > **FITTED 2026-12-04 on all five boards (1-5).** The maintainer said "Ok all 5 resistors replaced,
-> all solders look clean". No board's new cap has been measured yet (section 4). Current
+> all solders look clean". **Board 5 (sensor 14) capped at 4108-4115 mV telemetry on 2026-12-05**, in direct sun
+> on 2 parallel cells: K = 1857-1860 mV, inside the predicted 4080-4125 mV. Boards 1-4 are not yet measured (section 4). Current
 > per-board state is in `MSV3/fleet.json` (`msv4_boards.boards[].physical_state.r13`).
 
 ## PLAN (maintainer chose 2026-12-04)

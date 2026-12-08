@@ -53,7 +53,7 @@ static_assert(MSV4_SENSOR_ID >= 1 && MSV4_SENSOR_ID <= 255,
 // ------------------------------------------------------------------------------------ pins ---
 // nRF52840 port 0 pin numbers (== Arduino pin numbers on this identity-mapped variant).
 constexpr uint8_t PIN_VBAT_DIV_EN = 6;   // Q1 N-gate, HIGH connects the 100k/100k divider to VBAT
-constexpr uint8_t PIN_DRV = 7;           // excitation square wave -> R15 (1k) -> SENSE
+constexpr uint8_t PIN_DRV = 7;           // excitation square wave -> R15 (5.6k fitted; 1k in the netlist) -> SENSE
 constexpr uint8_t PIN_TEMP_READ = 12;    // top of R16 (10k) / NTC divider
 constexpr uint8_t PIN_SWAP_CTRL = 13;    // U3 Sel: 0 = A hot, 1 = B hot (100k pulldown)
 constexpr uint8_t PIN_SWAP_NOE = 15;     // U3 /OE: HIGH = both electrodes float (100k pullup)
@@ -794,8 +794,9 @@ static bool frontEndStart(uint16_t n, uint16_t k)
   FE_TIMER->SHORTS = TIMER_SHORTS_COMPARE5_CLEAR_Msk;
   for (int i = 0; i < 6; i++) FE_TIMER->EVENTS_COMPARE[i] = 0;
 
-  // High drive on DRV before GPIOTE owns it: Rs is 1k and the electrode can be < 1k when wet, so
-  // standard drive (1 mA guaranteed) would put the pin's own impedance into the divider.
+  // High drive on DRV before GPIOTE owns it: the pin's own impedance must stay negligible against
+  // Rs. Chosen when Rs was 1k and the electrode could be < 1k wet; with the 5.6k fitted on every
+  // board since 2026-11-20/21 standard drive would also do, and high drive costs nothing here.
   pinOutput(PIN_DRV, true, true);
   pinOutput(PIN_READ_CNTL, chopInitHigh);
   NRF_GPIOTE->CONFIG[GPIOTE_CH_DRV] = gpioteTaskConfig(PIN_DRV, true);
@@ -1143,13 +1144,15 @@ static void checkMask()
 // Divider node: H(w) = 1 / (1 + Rs*(Ye + jw*Cp)), Rs = R15, Cp = SENSE-node parasitics.
 // Rs appears only in the product Rs*Y, so a wrong Rs scales every fitted admittance by the ratio:
 // board 2 (R15 = 3.3 kohm) read Cp 28.8 pF and Cd 44.8 pF through a 1 kohm fit, 3.3x its real
-// 8.7 / 13.6 pF. A board whose R15 is not the netlist's 1 kohm is built with -RsOhms.
-#ifdef MSV4_RS_OHMS
+// 8.7 / 13.6 pF.
+// The final MSV4 configuration fits R15 = 5.6 kohm on every board (boards 1-2 on 2026-11-20,
+// 3-5 by 2026-11-21; fleet.json msv4_boards), not the netlist's 1 kohm, so 5600 is the default.
+// -RsOhms still overrides it for a board that differs; read the value from fleet.json.
+#ifndef MSV4_RS_OHMS
+#define MSV4_RS_OHMS 5600
+#endif
 static_assert(MSV4_RS_OHMS >= 500 && MSV4_RS_OHMS <= 20000, "MSV4_RS_OHMS is this board's R15 in ohms: 500..20000");
 constexpr double SPEC_RS = MSV4_RS_OHMS;
-#else
-constexpr double SPEC_RS = 1000.0;       // R15 as in the netlist
-#endif
 // The value in use until calibrateCpAfterOpenReading() accepts a measured one (board 1 reads
 // 8.66-8.83 pF in air). ZERO, so that Cd until then is the whole node capacitance, Cp included.
 // Zero and not a typical value (it was 12 pF up to 262159) because the fit keeps Cd positive: a
@@ -1161,6 +1164,14 @@ constexpr double SPEC_RS = 1000.0;       // R15 as in the netlist
 // from its DIS string before the update (-CpCentiPf on arduino_msv4_probe.ps1). The update's
 // reboot happens in soil, so without it that boot would report the whole node capacitance for as
 // long as the probe stays planted. A later calibration in air still replaces it.
+// With R15 above 1 kohm a blade in air never reads open (every board at 5.6 kohm reads 120-135
+// kohm and Cm 17-23 pF in air; board 2 at 3.3 kohm read 78-106 kohm), so the boot calibration in
+// calibrateCpAfterOpenReading() can never run and a build without this board's Cp would report
+// the whole node capacitance as Cd for good (board 5 on 262176: 'Cp 0.00 pF default', Cd in air
+// 23.97 pF against 16.3 pF on boards 1-2). Such a build is refused unless it says so on purpose.
+#if !defined(MSV4_CP_CENTI_PF) && MSV4_RS_OHMS > 1000 && !defined(MSV4_ALLOW_UNCALIBRATED_CP)
+#error "R15 above 1 kohm: the boot Cp calibration cannot run, so build with -CpCentiPf (this board's Cp from the bring-up console's 'spectrum open', see fleet.json) or -AllowUncalibratedCp"
+#endif
 #ifdef MSV4_CP_CENTI_PF
 static_assert(MSV4_CP_CENTI_PF >= 200 && MSV4_CP_CENTI_PF <= 2550,
               "MSV4_CP_CENTI_PF is this board's last calibrated Cp in 0.01 pF: 200..2550");
@@ -1541,7 +1552,9 @@ static bool runSpectrumFit(double* best, double& bestRms, bool& warm)
 }
 
 // Wire limits. Rsoil saturates at 400 kohm: with a 1 kohm source resistor the divider cannot tell
-// larger values apart, and in air the fit returns 1e14 ohm or more. 4,000,000 also sits below the
+// larger values apart, and in air the fit returns 1e14 ohm or more. With the final 5.6 kohm R15
+// air reads 120-135 kohm instead (the switched R18 chopper load, inferred), below this ceiling, so
+// "open" no longer means "in air"; the ceiling stays as the wire format's limit. 4,000,000 also sits below the
 // 5,000,000-count floor the receiver applies to an MSV3 FDC count, so a receiver that does not yet
 // know this packet treats it as a failed reading instead of storing ohms as counts.
 constexpr uint32_t RSOIL_DECIOHM_MAX = 4000000UL;
@@ -1568,6 +1581,9 @@ constexpr double RSOIL_MIN_VALID_OHM = 1.0;
 // board's own, see SPEC_CP_DEFAULT) and flags2 bit6 says so. A probe that boots in conducting
 // soil therefore stays on it for that boot; with zero, its Cd is the whole node capacitance.
 // NOT COVERED: a medium too dry to conduct also reads open. Not yet measured in soil.
+// At R15 = 5.6 kohm (every board in the final configuration) air reads 120-135 kohm, below
+// FIT_OPEN_OHM, so this calibration never runs: Cp is the build's -CpCentiPf, which the build
+// now requires (see SPEC_CP_DEFAULT). The gate is kept for a board on 1 kohm.
 // Takes the Cd of an open reading and returns the Cd to report.
 static double calibrateCpAfterOpenReading(double cd)
 {

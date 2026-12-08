@@ -44,7 +44,7 @@
 // ------------------------------------------------------------------------------------ pins ---
 // nRF52840 port 0 pin numbers (== Arduino pin numbers on this identity-mapped variant).
 constexpr uint8_t PIN_VBAT_DIV_EN = 6;   // Q1 N-gate, HIGH connects the 100k/100k divider to VBAT
-constexpr uint8_t PIN_DRV = 7;           // excitation square wave -> R15 (1k) -> SENSE
+constexpr uint8_t PIN_DRV = 7;           // excitation square wave -> R15 (5.6k fitted; 1k in the netlist) -> SENSE
 constexpr uint8_t PIN_TEMP_READ = 12;    // top of R16 (10k) / NTC divider
 constexpr uint8_t PIN_SWAP_CTRL = 13;    // U3 Sel: 0 = A hot, 1 = B hot (100k pulldown)
 constexpr uint8_t PIN_SWAP_NOE = 15;     // U3 /OE: HIGH = both electrodes float (100k pullup)
@@ -573,8 +573,9 @@ static const char* frontEndStart(uint16_t n, uint16_t k)
   FE_TIMER->SHORTS = TIMER_SHORTS_COMPARE5_CLEAR_Msk;
   for (int i = 0; i < 6; i++) FE_TIMER->EVENTS_COMPARE[i] = 0;
 
-  // High drive on DRV before GPIOTE owns it: Rs is 1k and the electrode can be < 1k when wet, so
-  // standard drive (1 mA guaranteed) would put the pin's own impedance into the divider.
+  // High drive on DRV before GPIOTE owns it: the pin's own impedance must stay negligible against
+  // Rs. Chosen when Rs was 1k and the electrode could be < 1k wet; with the 5.6k fitted on every
+  // board since 2026-11-20/21 standard drive would also do, and high drive costs nothing here.
   pinOutput(PIN_DRV, true, true);
   pinOutput(PIN_READ_CNTL, chopInitHigh);
   NRF_GPIOTE->CONFIG[GPIOTE_CH_DRV] = gpioteTaskConfig(PIN_DRV, true);
@@ -782,13 +783,13 @@ static void runPhaseSet(uint16_t n, uint16_t m, bool withResidual)
 // DRV_OUT channel (same switch, H = 1) normalises amplitude and switch phase, and the fit below
 // models the aliasing exactly instead of pretending it is absent.
 // Rs appears only in the product Rs*Y, so a wrong Rs scales every fitted admittance by the ratio.
-// A board whose R15 is not the netlist's 1 kohm is built with -RsOhms, as the moisture sketch is.
-#ifdef MSV4_RS_OHMS
+// The final MSV4 configuration fits R15 = 5.6 kohm on every board (fleet.json msv4_boards), not
+// the netlist's 1 kohm, so 5600 is the default; -RsOhms overrides it, as in the moisture sketch.
+#ifndef MSV4_RS_OHMS
+#define MSV4_RS_OHMS 5600
+#endif
 static_assert(MSV4_RS_OHMS >= 500 && MSV4_RS_OHMS <= 20000, "MSV4_RS_OHMS is this board's R15 in ohms: 500..20000");
 constexpr double SPEC_RS = MSV4_RS_OHMS;
-#else
-constexpr double SPEC_RS = 1000.0;       // R15 as in the netlist
-#endif
 static double g_specCp = 12e-12;          // replaced by `spectrum open`
 // N = 4 (4 MHz) dropped 2026-09-23 with Cs. It existed to chase permittivity, and it is the
 // worst-conditioned point in the sweep: M = 4 is the fewest phases, so the aliasing correction

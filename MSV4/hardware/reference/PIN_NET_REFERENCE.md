@@ -30,7 +30,7 @@ from. Component roles: `U1` = E73 module, `U` = BQ25504 harvester, `U2` = TPS7A0
 | `NetQ1_3` | Q1-3, R5-2 | P-drain → top of the battery divider. |
 | `VBAT_DIV` | C9-2 **(DNP)**, R5-1, R9-2, U1-7 | Battery ADC midpoint (100k/100k) → P0.02/AIN0. C9 depopulated — pad kept, see finding 4. |
 | `DRV` | DRV-1, R15-1, U1-22, U4-4 | **Excitation node.** P0.07 square wave, tapped *before* Rs for the drift monitor (U4 HSD1−). |
-| `SENSE` | R15-2, SNS-1, U3-5, U3-6, U4-5 | **Sense node.** After Rs (R15 = 1 kΩ). Feeds U3 HSD1+/HSD2− (crossed swap) and U4 HSD1+ (chopper). |
+| `SENSE` | R15-2, SNS-1, U3-5, U3-6, U4-5 | **Sense node.** After Rs (R15 = 1 kΩ in the netlist; **5.6 kΩ fitted on every board** since 2026-11-21, see `MSV3/fleet.json` msv4_boards). Feeds U3 HSD1+/HSD2− (crossed swap) and U4 HSD1+ (chopper). |
 | `MS_A` | MS_A-1, U3-1 | Electrode A ← U3 `D+` common. |
 | `MS_B` | MS_B-1, U3-2 | Electrode B ← U3 `D−` common. |
 | `SWAP_CTRL` | R20-1, U1-33, U3-10 | U3 `Sel` ← P0.13. 100 k pulldown R20. |
@@ -138,7 +138,7 @@ reservoir.
 
 ### 5. The excitation pin (P0.07) must be set to high drive
 
-Rs = R15 = **1 kΩ**, against an electrode |Z| at the chosen 1.000 MHz of ~1990 Ω dry → ~795 Ω wet
+Rs = R15 = **1 kΩ** (the netlist design value this section was sized on; every board now has **5.6 kΩ** fitted, the final configuration, and the firmware default is 5600), against an electrode |Z| at the chosen 1.000 MHz of ~1990 Ω dry → ~795 Ω wet
 (architecture doc). That is a divider output of 0.44–0.66 of drive — a good choice of Rs — but it
 means the pin sources **~1.1–1.65 mA peak**, against nRF52840 standard drive's **1 mA guaranteed**
 (2 mA typ) at VDD − 0.4 V. In standard drive the GPIO's own output impedance becomes a

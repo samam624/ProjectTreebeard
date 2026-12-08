@@ -91,7 +91,16 @@ AIR_BASELINES = (
     (11, "2026-10-15T20:16:38-07:00", 13.74, 8.74,
      "application 262172 (raw sweep in the scan response) on the same built-in Cp; booted in its own pot of "
      "moist soil, so the 262169 air value is carried"),
+    (14, "2026-12-04T15:06:51-08:00", 23.97, None,
+     "board 5 (R15 5.6 kohm like every board, epoxy-coated, R13 4.42 M) in air on the desk (maintainer 2026-12-07: 'it was sitting "
+     "on desk'), 2026-12-04 16:46-21:56 PST before it went into the pothos: median Cd of 32 readings, range "
+     "23.86-24.12 pF, tip 21.0-22.5 C, Rsoil 125-137 kohm; this boot's Cp was not read"),
 )
+# A boot that wakes other than once a minute (the 10-minute builds count one wake per reading).
+# Keyed like AIR_BASELINES; measured from the stored readings, not assumed from the build name.
+BOOT_WAKE_PERIOD_S = {
+    (14, "2026-12-04T15:06:51-08:00"): 600.0,   # median 600.0 s per wake over 433 wakes, 12-04 to 12-07
+}
 # Which boot a reading belongs to comes from the reading itself: the probe counts one wake a
 # minute from 1 at boot, so its boot began (wake - 1) minutes earlier. An entry is that boot's
 # when it starts within two minutes of that, plus 0.2 % of the time since (the probe's clock is an
@@ -100,8 +109,19 @@ WAKE_PERIOD_S = 60.0
 BOOT_MATCH_S = 120.0
 BOOT_MATCH_PER_UPTIME = 0.002
 
-# The sweep, as the probe sketch has it (SPEC_RS, FE_CLOCK_HZ, SPEC_N).
-SWEEP_RS_OHM = 1000.0
+# R15, the sweep's source resistor (the sketch's SPEC_RS), for the boot a reading was taken on.
+# Every fitted admittance scales with it. Every MSV4 board has had 5.6 kohm fitted since
+# 2026-11-21, the final configuration (boards 1 and 2 were reworked 2026-11-20). Older boots ran
+# other values, and their stored fields were fitted with whatever the image was built with:
+# board 1's entries are all from its 1 kohm period (images built without -RsOhms), board 2's from
+# its 3.3 kohm period (-RsOhms 3300). A boot not listed here is a 5.6 kohm one.
+FITTED_RS_OHM = 5600.0
+BOOT_RS_OHM = {
+    **{(s, start): 1000.0 for s, start, *_ in AIR_BASELINES if s == 10},
+    **{(s, start): 3300.0 for s, start, *_ in AIR_BASELINES if s == 11},
+}
+RS_FINAL_FROM = "2026-11-20T00:00:00-08:00"   # no boot from here on may carry an older R15
+# The sweep, as the probe sketch has it (FE_CLOCK_HZ, SPEC_N).
 SWEEP_CLOCK_HZ = 16000000
 SWEEP_DIVISORS = (64, 48, 32, 24, 16, 12, 8, 6)
 SIGNAL_FLOOR = 0.001   # of the drive: below this the electrodes add nothing to take a share of
@@ -116,26 +136,26 @@ WATER_SWING_MULTIPLE = 3.0       # times the range of the hourly medians over th
 MIN_READINGS_PER_HOUR = 3
 
 
-def boot_time(when: datetime, wake: int) -> datetime:
-    return when - timedelta(seconds=(wake - 1) * WAKE_PERIOD_S)
+def boot_time(when: datetime, wake: int, period_s: float = WAKE_PERIOD_S) -> datetime:
+    return when - timedelta(seconds=(wake - 1) * period_s)
 
 
-def boot_entry(sensor: int, when: datetime, wake: int) -> tuple[float, float] | None:
-    """(Cd in air, Cp) for the boot this reading was taken on, or None when that boot has no entry."""
+def boot_entry(sensor: int, when: datetime, wake: int) -> tuple[float, float | None, float] | None:
+    """(Cd in air, Cp, R15) for the boot this reading was taken on, or None when it has no entry."""
     if wake < 1:
         return None
-    uptime = (wake - 1) * WAKE_PERIOD_S
-    slack = BOOT_MATCH_S + BOOT_MATCH_PER_UPTIME * uptime
     best = None
     for entry_sensor, start, cd_air, cp, _ in AIR_BASELINES:
-        off = abs((datetime.fromisoformat(start) - boot_time(when, wake)).total_seconds())
+        period = BOOT_WAKE_PERIOD_S.get((entry_sensor, start), WAKE_PERIOD_S)
+        slack = BOOT_MATCH_S + BOOT_MATCH_PER_UPTIME * (wake - 1) * period
+        off = abs((datetime.fromisoformat(start) - boot_time(when, wake, period)).total_seconds())
         if entry_sensor == sensor and off <= slack and (best is None or off < best[0]):
-            best = (off, cd_air, cp)
+            best = (off, cd_air, cp, BOOT_RS_OHM.get((entry_sensor, start), FITTED_RS_OHM))
     return best[1:] if best else None
 
 
 def relative_residual_percent(rsoil: float | None, cm_pf: float, cd_pf: float | None, is_open: bool,
-                              residual_percent: float, cp_pf: float | None) -> float | None:
+                              residual_percent: float, cp_pf: float | None, rs_ohm: float) -> float | None:
     """The fit residual as a share of what the electrodes add to the sweep.
 
     The probe sends its residual as a share of the DRIVE. A wetter medium loads the node harder,
@@ -152,8 +172,8 @@ def relative_residual_percent(rsoil: float | None, cm_pf: float, cd_pf: float | 
         if not is_open and rsoil and cm_pf > 0.0:
             x = 1.0 / (w * cm_pf * 1e-12)          # the branch is rsoil - jx
             g, b = rsoil / (rsoil * rsoil + x * x), b + x / (rsoil * rsoil + x * x)
-        h = 1.0 / complex(1.0 + SWEEP_RS_OHM * g, SWEEP_RS_OHM * b)
-        h_open = 1.0 / complex(1.0, SWEEP_RS_OHM * w * cp_pf * 1e-12)
+        h = 1.0 / complex(1.0 + rs_ohm * g, rs_ohm * b)
+        h_open = 1.0 / complex(1.0, rs_ohm * w * cp_pf * 1e-12)
         total += abs(h - h_open) ** 2
     signal = math.sqrt(total / len(SWEEP_DIVISORS))
     return round(residual_percent / signal, 2) if signal > SIGNAL_FLOOR else None
@@ -186,6 +206,7 @@ def parse(record: dict, cd_air_override: float | None = None, cp_override: float
     entry = boot_entry(sensor, when, wake)
     cd_air = cd_air_override if cd_air_override is not None else (entry[0] if entry else None)
     cp = cp_override if cp_override is not None else (entry[1] if entry else None)
+    rs = entry[2] if entry else FITTED_RS_OHM
     rsoil = None if is_open else deci / 10.0
     residual = ((word >> 24) & 0xFF) / 100.0
 
@@ -195,7 +216,8 @@ def parse(record: dict, cd_air_override: float | None = None, cp_override: float
     return {
         "time": when, "sensor": sensor, "wake": wake, "open": is_open,
         "rsoil": rsoil, "cm": cm, "cd": cd, "cd_air": cd_air, "residual": residual,
-        "residual_of_signal": relative_residual_percent(rsoil, cm, cd, is_open, residual, cp),
+        "residual_of_signal": relative_residual_percent(rsoil, cm, cd, is_open, residual, cp, rs),
+        "cp": cp, "rs_ohm": rs,
         "cd_soil": None if cd is None or cd_air is None else cd - cd_air,
         "tip": quarter(record.get("board_temp_quarter_c")), "die": quarter(record.get("raw_moisture_khz")),
         "stored": int(record["moisture"]), "coupled": soil_coupled_pf(cm, cd, is_open, cd_air),
@@ -454,16 +476,23 @@ def self_test() -> None:
     # The residual as a share of the electrode signal, on board 1's own readings of 2026-10-10:
     # dry soil before the watering, the first reading with water on the blade, 40 minutes later,
     # and air. The probe's own number (share of the drive) is the fifth argument.
-    assert relative_residual_percent(15320.0, 30.1, 21.51, False, 1.29, 8.69) == 7.2
-    assert relative_residual_percent(1077.0, 321.6, 76.88, False, 2.01, 8.69) == 3.59
-    assert relative_residual_percent(2753.0, 124.3, 35.96, False, 1.41, 8.69) == 4.12
-    assert relative_residual_percent(None, 0.0, 13.72, True, 2.28, 8.69) == 20.5
+    assert relative_residual_percent(15320.0, 30.1, 21.51, False, 1.29, 8.69, 1000.0) == 7.2
+    assert relative_residual_percent(1077.0, 321.6, 76.88, False, 2.01, 8.69, 1000.0) == 3.59
+    assert relative_residual_percent(2753.0, 124.3, 35.96, False, 1.41, 8.69, 1000.0) == 4.12
+    assert relative_residual_percent(None, 0.0, 13.72, True, 2.28, 8.69, 1000.0) == 20.5
     # No Cp on record for the boot, or nothing the electrodes add: no value.
-    assert relative_residual_percent(2753.0, 124.3, 35.96, False, 1.41, None) is None
-    assert relative_residual_percent(None, 0.0, 0.0, True, 2.28, 8.69) is None
+    assert relative_residual_percent(2753.0, 124.3, 35.96, False, 1.41, None, 1000.0) is None
+    assert relative_residual_percent(None, 0.0, 0.0, True, 2.28, 8.69, 1000.0) is None
     # A row carries it too (record() sends a residual of 1.23 %).
-    assert soil(1243, 3596, 27530)["residual_of_signal"] == relative_residual_percent(2753.0, 124.3, 35.96, False, 1.23, 8.69)
+    assert soil(1243, 3596, 27530)["residual_of_signal"] == relative_residual_percent(2753.0, 124.3, 35.96, False, 1.23, 8.69, 1000.0)
     assert soil(1243, 3596, 27530, wake=10)["residual_of_signal"] is None
+    # R15 per boot: board 1's 1 kohm entries, board 2's 3.3 kohm ones, board 5 at the final 5.6 kohm,
+    # and no boot since the final configuration on an older value.
+    assert BOOT_RS_OHM[(10, "2026-10-08T21:47:10-07:00")] == 1000.0
+    assert BOOT_RS_OHM[(11, "2026-10-15T20:16:38-07:00")] == 3300.0
+    assert BOOT_RS_OHM.get((14, "2026-12-04T15:06:51-08:00"), FITTED_RS_OHM) == 5600.0
+    assert all(datetime.fromisoformat(start) < datetime.fromisoformat(RS_FINAL_FROM) for _, start in BOOT_RS_OHM)
+    assert soil(1243, 3596, 27530)["rs_ohm"] == 1000.0
     # A boot with no entry is reported, with how many readings it cost.
     assert [count for _, count in boots_without_entry([soil(286, 2153), soil(286, 2153, wake=10), soil(286, 2153, wake=10)])] == [2]
     assert boots_without_entry([soil(286, 2153)]) == []

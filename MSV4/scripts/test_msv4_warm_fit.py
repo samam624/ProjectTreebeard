@@ -47,7 +47,8 @@ def _require(text: str) -> None:
 
 
 FE_CLOCK_HZ = _number(r"constexpr uint32_t FE_CLOCK_HZ = (\d+)UL;")
-SPEC_RS = _number(r"constexpr double SPEC_RS = ([\d.]+);")
+_require("constexpr double SPEC_RS = MSV4_RS_OHMS;")
+SPEC_RS = _number(r"#define MSV4_RS_OHMS (\d+)")   # the default build: R15 5.6 kohm on every board
 FIT_WARM_ACCEPT = _number(r"constexpr double FIT_WARM_ACCEPT = ([\d.]+);")
 FIT_WARM_SLACK = _number(r"constexpr double FIT_WARM_SLACK = ([\de.-]+);")
 FIT_WARM_MAX_MOVE = _number(r"constexpr double FIT_WARM_MAX_MOVE = ([\d.]+);")

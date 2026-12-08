@@ -28,7 +28,7 @@ from pathlib import Path
 
 import msv4_experimental_moisture as reading
 
-RS_OHM = reading.SWEEP_RS_OHM
+RS_OHM = reading.FITTED_RS_OHM   # set from the plotted boot in main()
 SWEEP_HZ = [reading.SWEEP_CLOCK_HZ / n for n in reading.SWEEP_DIVISORS]
 
 
@@ -76,7 +76,12 @@ def main() -> None:
     rows = [row for row in reading.load(args.csv, None) if row["coupled"] is not None]
     if not rows:
         raise SystemExit("no MSV4 measurements with an air value in that file")
-    cp = next(cp for sensor, _, _, cp, _ in reading.AIR_BASELINES if sensor == rows[0]["sensor"])
+    global RS_OHM
+    boots = {(row["cp"], row["rs_ohm"]) for row in rows}
+    if len(boots) != 1 or rows[-1]["cp"] is None:
+        raise SystemExit(f"the file spans boots with different Cp/R15 {sorted(boots, key=str)}, or one with no Cp: "
+                         "give it one boot's readings")
+    cp, RS_OHM = rows[-1]["cp"], rows[-1]["rs_ohm"]
     local = lambda text: datetime.fromisoformat(text).astimezone()
 
     curves = []   # (name, rsoil or None, cm, cd, detail)

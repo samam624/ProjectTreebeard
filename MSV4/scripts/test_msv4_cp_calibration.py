@@ -33,6 +33,18 @@ import sys
 
 import test_msv4_warm_fit as fit
 
+# This rule can only run at R15 = 1 kohm: at the 5.6 kohm every board has fitted since 2026-11-21
+# (the final configuration) air reads ~120-135 kohm, under the 400 kohm open test, so no boot ever
+# calibrates and every field image carries its board's Cp (-CpCentiPf). The sketch refuses to
+# compile without one above 1 kohm (checked below). The rows here, and their 355 ohm soil, are
+# the 1 kohm design they were written for, so the replica runs at 1 kohm whatever the sketch's
+# default is.
+fit.SPEC_RS = 1000.0
+_CP_GUARD = "#if !defined(MSV4_CP_CENTI_PF) && MSV4_RS_OHMS > 1000 && !defined(MSV4_ALLOW_UNCALIBRATED_CP)"
+if _CP_GUARD not in fit.SKETCH:
+    raise SystemExit("sketch no longer refuses an uncalibrated-Cp build above 1 kohm; update this test with it")
+
+
 _number, _require = fit._number, fit._require
 
 SPEC_CP_DEFAULT = _number(r"#else\s+constexpr double SPEC_CP_DEFAULT = ([\de.-]+);")
