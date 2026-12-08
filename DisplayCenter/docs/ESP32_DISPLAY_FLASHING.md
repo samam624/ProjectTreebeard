@@ -18,7 +18,9 @@ model's soft failsafe, receiver-snapshot `water-balance.ts`). When set, the card
 "Only Nd since water" and an overdue card is shown in a steady colour with no blink or buzzer; the
 advice is unchanged. `/data` carries `autoCal.soonerThanUsual`. The MSV4 model itself needs no
 receiver change (the cloud places dryBound/wetBound around the latest reading), so build two runs it
-too. Build two (parents) not flashed with water-balance-v1.
+too. Build two (parents, MAC 28:84:85:27:9a:d8, on COM4 that night) was flashed with the same
+water-balance-v1 the same night, from the default build without `WiFiCredentials.h`; its serial boot
+log showed the build tag and first-time setup (open `Display-Center` AP), as it was left on 11-21.
 
 Before that, **2026-12-07 ~19:50 PST: main receiver only** (COM16; identified by its sensor 1 traffic) runs
 `Treebeard runtime build 2026-12-07 window-states-v2`. A card advises only from a recent valid
