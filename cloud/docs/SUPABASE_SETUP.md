@@ -168,6 +168,12 @@ https://lyemomfpzkawqecpfufm.supabase.co/functions/v1/plant-dashboard
 
 ### Adaptive moisture calibration
 
+On December 7, 2026 at 23:53 Pacific, Supabase activated `receiver-snapshot` version 41
+from commit `0ec2706`. For MSV4 sensors it withholds advice while a probe return or refill
+is settling and encodes the watering verdict in the receiver's whole-percent display range.
+Both receivers use this deployment on their regular calibration pull, normally every ten
+minutes while connected to the cloud. Cards with auto-calibration enabled use its advice.
+
 `receiver-snapshot?receiverId=...&autocal=1` returns per-sensor learned bounds to an
 authenticated receiver. Migrations 024-027 make that result time-weighted and adaptive:
 

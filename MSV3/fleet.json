@@ -42,6 +42,14 @@
     "guard2_validated is a DURABLE FACT and deliberately separate: this hardware has actually demonstrated the watchdog-loop -> BLE DFU escape. Having passed the test once does not make a coated probe recoverable today, so nothing gates on this field; it records what has been proven so a future session does not have to guess.",
     "mbr_params_page_verified is the date UICR.NRFFW[1] was READ ON THIS BOARD and found to hold the MBR params page address (0x000FE000 on nRF52840). Empty/absent means never read. It is the precondition for sending a BOOTLOADER over the air: the bootloader region is rewritten by the MBR via SD_MBR_COMMAND_COPY_BL, which journals into that page so an interrupted copy resumes on the next boot. With the word erased there is no journal and an interrupted copy leaves an unrecoverable board unless SWD can reach it. bootloader_settings.c writes it when blank so it is nearly always set -- 'nearly always' is not a basis for bricking a coated probe, so ble_ota_update.py --bootloader refuses any probe without a date here. Read it per board with the `uicr` command in MSV3_Probe_Bringup_Test; NEVER infer it from a sibling."
   ],
+  "display_center_receivers": {
+    "MSV2D89A27858428": {
+      "verified": "2026-12-07",
+      "source": "Maintainer: 'its plugged in'. During deployment verification on December 7, the host enumerated USB serial number 28:84:85:27:9A:D8 and observed its Display-Center access point.",
+      "power": "Plugged in; USB connected on COM4 at verification.",
+      "network_observed": "Broadcasting Display-Center, BSSID 2A:84:85:27:9A:D8. Last cloud snapshot at verification was 2026-11-21 19:58 PST."
+    }
+  },
   "component_reuse": {
     "verified": "2026-11-11",
     "source": "maintainer stated during BLE watering-pump parts search: 'I have 5 E73 modules from the MSV3s i can harvest them from.'",
