@@ -59,9 +59,10 @@ if ($result.sch_impls -ne $expectedImpls) {
 #   Vertical (2026-11-18): motor tabs 22.5 apart (scaled off the drawing;
 #   caliper-check), so tab radius 11.25 about the motor axis. Each tab sits in
 #   a ROUTED arc slot, 1.0 wide, centreline +/-40 deg about its nominal angle
-#   (pin 1 at 180, pin 2 at 0; +/-30 deg rotation + the 3.2 tab), round ends.
-#   Slot at 0 deg: x max = 11.25 + 0.5 = 11.75; end-cap centre
-#   (11.25 cos40, 11.25 sin40) = (8.618, 7.231), so x min = 8.12, |y| max = 7.73.
+#   (pin 1 at 90, pin 2 at 270 since 2026-12-05, turned 90 deg from 180/0 to
+#   match the delivered pumps; +/-30 deg rotation + the 3.2 tab), round ends.
+#   Slot at 90 deg: y max = 11.25 + 0.5 = 11.75; end-cap centre
+#   (11.25 cos130, 11.25 sin130) = (-7.231, 8.618), so y min = 8.12, |x| max = 7.73.
 #   Copper: PADS only, so all of it carries the pin's net (copper regions came
 #   out No Net on 11-18). Per pin per layer: band pads every 3 deg over +/-48 =
 #   33 positions x 2 bands + 2 bridge pads = 68. No copper regions; one
@@ -72,10 +73,10 @@ if ($result.sch_impls -ne $expectedImpls) {
 $p = 'KAMOER_NKP_STRAIGHT_PANEL'; $l = 'KAMOER_NKP_LPLATE_FLAT'; $v = 'KAMOER_NKP_VERTICAL_TABS'
 $expectedPads = @(
     "$v||-24.25|0.00|3.20|N", "$v||24.25|0.00|3.20|N",
-    "$v|1|-12.75|0.00|0.60|P", "$v|1|-11.56|5.39|0.60|P", "$v|1|-11.56|-5.39|0.60|P",
-    "$v|2|12.75|0.00|0.60|P", "$v|2|11.56|5.39|0.60|P", "$v|2|11.56|-5.39|0.60|P",
+    "$v|1|0.00|12.75|0.60|P", "$v|1|5.39|11.56|0.60|P", "$v|1|-5.39|11.56|0.60|P",
+    "$v|2|0.00|-12.75|0.60|P", "$v|2|5.39|-11.56|0.60|P", "$v|2|-5.39|-11.56|0.60|P",
     "$v|cutouts|3", "$v|cutout|-6.50|-6.50|6.50|6.50",
-    "$v|cutout|-11.75|-7.73|-8.12|7.73", "$v|cutout|8.12|-7.73|11.75|7.73",
+    "$v|cutout|-7.73|8.12|7.73|11.75", "$v|cutout|-7.73|-11.75|7.73|-8.12",
     "$v|regions|T0|B0|TM2|BM2|O0", "$v|smd|1T68|1B68|2T68|2B68|O0",
     "$p|smd|1T0|1B0|2T0|2B0|O0", "$l|smd|1T0|1B0|2T0|2B0|O0",
     "$p||-24.25|0.00|3.20|N", "$p||24.25|0.00|3.20|N",

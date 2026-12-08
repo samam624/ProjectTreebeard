@@ -1,5 +1,14 @@
 # PTB_Pump_Driver x2: stock pull and order checklist (2026-11-18)
 
+> **Update 2026-12-05.** The DigiKey order below and the JLCPCB PCB order have both been placed (the maintainer). The
+> PCBs were made from `PTB_Pump_Driver_fabrication_2026-12-05.zip`, with the pump tab slots at 90°/270°. The stock-pull
+> table is out of date. The final board, saved at 23:22 on 11-18, has 24 parts and no **C8, R4,
+> R5 or SW_GND**: the battery divider went with the battery holders. For two boards, pull
+> **2x** 100nF (C3 only), **2x** 100k (R2 only) and **no** 1M. The schematic also changed on
+> 11-18, contrary to the note below: the pump control signal moved from U1 pin 14 (P0.06) to pin
+> 35 (P0.24). The gerbers in the Altium project's outputs (18:11 on 11-18) predate all of this and
+> must be regenerated.
+
 **Upload only `PTB_Pump_Driver_DigiKey_order_2boards_2026-11-18.csv` to DigiKey.** This file lists what
 comes from stock and what comes from elsewhere. Do not upload it.
 

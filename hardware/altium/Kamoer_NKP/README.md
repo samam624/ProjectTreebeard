@@ -50,7 +50,9 @@ is no plated barrel, which is acceptable because the standoffs carry the load.
   Each centreline is the R 11.25 circle (tabs 22.5 apart), ±40° about the
   nominal tab angle, with round ends. That is ±30° of rotation, plus 8.2° for
   half of the 3.2 mm tab, plus spare. Geometrically the tab clears at up to
-  about ±33.8°. Pin 1 is centred at 180° (x = −11.25) and pin 2 at 0°.
+  about ±33.8°. Pin 1 is centred at 90° (y = +11.25, the tube side) and pin 2 at 270°.
+  **2026-12-05:** the slots were turned 90° from 180°/0°, where they sat on the standoff
+  line. On the delivered pumps the tabs are at right angles to that line.
   JLCPCB rules: non-plated slots are at least 1.0 mm wide (±0.2) and CNC
   routed; copper must be at least 0.2 mm from a routed edge. The pump board's
   Board Outline Clearance rule is 0.3 mm, so the copper is set back 0.32 mm and
@@ -100,7 +102,7 @@ catalogue drawing. They are not dimensioned on it:
 | Measure on your pump | Scaled value | Footprint assumes |
 |---|---|---|
 | Tab centre-to-centre | 22.5 mm | arc slots on R 11.25 |
-| Tabs in line with the plate's 2 holes? | **no** on delivered pumps (2026-11-18) | arc slots allow ±30° |
+| Tabs in line with the plate's 2 holes? | **no**, at right angles to them on delivered pumps (2026-12-05) | slots at 90°/270°, ±30° travel |
 | Tab width x thickness | ~3.2 x ~0.5 mm | 1.0 mm slot (0.8 at the −0.2 tolerance) |
 | Tab length past the can's end face | ~5.2 mm | ~2.3 mm out the board's bottom face with 40 mm standoffs |
 | Bearing boss diameter x height | ~10.7 x 2.2 mm | dia 13 hole |
@@ -147,7 +149,7 @@ two hole spacings with calipers against the pump in hand.
 ### Layers
 
 - Top Overlay: bracket outline, cutout edge or motor overhang, tube
-  direction, `+` at pin 1.
+  direction, `+` at pin 1 (and, on VERTICAL_TABS, `−` at pin 2 since 2026-12-05).
 - Mechanical 1: courtyard. On the straight plate it includes the two tube
   stubs, which stick out about 14 mm past the plate edge, flat in the
   board plane, 8 to 15 mm above the board.

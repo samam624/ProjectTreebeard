@@ -614,20 +614,25 @@ begin
         { Bearing boss clearance: dia ~10.7 boss -> dia 13 routed hole. }
         AddRoundCutout(Lib, Comp, 0, 0, 6.5);
         { Motor tabs (~0.5 x 3.2): arc slots centred on the nominal tab
-          positions, pin 1 at 180 deg, pin 2 at 0 deg.
+          positions, pin 1 at 90 deg (tube side), pin 2 at 270 deg.
+          2026-12-05: turned 90 deg from 180/0. On the delivered pumps the tabs
+          sit at right angles to the standoff line, not on it (maintainer).
           Pin 1 = + = tab beside the red dot on the motor end cap. }
-        AddTabArc(Lib, Comp, 180, '1', True);
-        AddTabArc(Lib, Comp,   0, '2', False);
+        AddTabArc(Lib, Comp,  90, '1', True);
+        AddTabArc(Lib, Comp, 270, '2', False);
 
         { Silk: motor can (dia 29), standoff hex (5.5 AF -> r 3.2), +, tubes.
           The + sits between the boss hole and pin 1's copper. }
         AddPcbArc(Lib, Comp, 0, 0, 14.9, 0, 360, SILK_W, eTopOverlay);
         AddPcbArc(Lib, Comp, -24.25, 0, 3.4, 0, 360, SILK_W, eTopOverlay);
         AddPcbArc(Lib, Comp,  24.25, 0, 3.4, 0, 360, SILK_W, eTopOverlay);
-        AddPcbText(Lib, Comp, -8.6, -0.75, 1.5, '+', eTopOverlay);
+        AddPcbText(Lib, Comp, -0.75, 7.1, 1.5, '+', eTopOverlay);
+        { '-' beside pin 2, mirrored from the '+': same radial gap between the boss hole and
+          the tab copper. }
+        AddPcbText(Lib, Comp, -0.75, -8.6, 1.5, '-', eTopOverlay);
         AddPcbText(Lib, Comp, -4.5, 16.2, 1.2, 'TUBES', eTopOverlay);
-        { Tube-direction tick, kept clear of the TUBES text (they touched: silk-to-silk DRC). }
-        AddPcbTrack(Lib, Comp, 0, 15.3, 0, 15.9, SILK_W, eTopOverlay);
+        { 2026-12-05: the short tube-direction tick at (0, 15.3..15.9) is gone. With pin 1 moved
+          to the tube side it sat just outside pin 1's arc and read as a '-' beside the '+'. }
 
         { Assembly: the plate's shadow, ~40 mm overhead. Parts may sit under
           it outside the can circle. Courtyard (Mech 1): can + standoffs. }
