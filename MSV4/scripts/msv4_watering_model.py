@@ -2,20 +2,31 @@
 
 The model, hour by hour, using only what was known at that hour (causal):
 
-1. Context gates. Each hour is IN SOIL, AIR (open verdict, or Cm < 8 pF with Rsoil above 30 kohm,
-   which is what the blade reads in air), HOT (tip more than 6 C above its 3-day in-soil median,
+1. Context gates. Each hour is IN SOIL, AIR (open verdict; Rsoil above 50 kohm with derived soil
+   capacitance under 2 pF or unknown, which is air at R15 = 5.6 kohm; or Cm < 8 pF with Rsoil above
+   30 kohm, which was air at R15 = 1 kohm), HOT (tip more than 6 C above its 3-day in-soil median,
    or above 32 C: sun, a hot bath, a charging trip), or a GAP (no readings). RSSI more than 12 dB
    off its 3-day median is flagged MOVED (informational only). Decisions are held through AIR, HOT
    and GAP hours; the timer keeps running.
 2. Events. A step in the stored moisture number is a change of more than max(10 x hourly noise,
    500 units) between the 4 hours before and the 3 hours from the step. Each step is classified:
      insertion  the hours before it were AIR or GAP (going into soil or a cup is not a watering)
-     heat       the step hours are HOT
-     watering   the number rose AND derived soil capacitance rose with it
+     watering   the number rose AND derived soil capacitance AND contact capacitance rose with it
+     unconfirmed rise  a rise without that agreement: taken as a watering (plant-safe), never teaches,
+                and switches the verdict to the level-free balance (see 5)
+     pour merged  any rise within 24 h of the last watering's last pour: part of that watering,
+                whose refill is then measured after the last pour; an unconfirmed one makes that
+                watering unconfirmed (it stops teaching)
      shift      anything else (a knock, a reseat): spliced out, so the record stays continuous
+   A hot hour pauses the advice, and a step is always measured on cool, in-soil hours either side; but
+   it was measured in the soil, so it is not an absence: the step test reaches back across it.
    A return to soil after an absence is spliced onto the level before it (less the drying a
    rate would have done meanwhile) when the probe had been in that soil 24 h or more and was out
-   48 h or less; otherwise it starts a new segment that must be taught again.
+   48 h or less; otherwise it starts a new segment that must be taught again. An absence nothing
+   measured as AIR (only GAP hours, or GAP and HOT) never starts a segment, and across it a rise of all three
+   channels, as at a watering step, is a WATERING (one during a receiver outage), not a splice.
+   Without a soil capacitance (a boot with no air value) the contact capacitance confirms alone,
+   and the window runs on the balance, whose refill then comes from the stored number.
 3. Teaching. The first two waterings of a segment teach: the level the user watered at (P), the
    level 12-24 h after (S, settled), the step S - P, the interval to the next watering, and the
    drying rate 24 h before the watering relative to the rate just after settling.
@@ -28,6 +39,11 @@ The model, hour by hour, using only what was known at that hour (causal):
    The original four estimators are retained as replay controls. The revised verdict uses the
    fixed line and timer. When settled capacitance is still in the dry half of the taught range,
    it estimates the shorter interval from the refill and the deficit carried into that watering.
+5. A level-free water balance runs alongside from teaching: each watering credits its refill (a
+   difference) onto the balance it carried, capped at full; between waterings the balance follows an
+   exponential drydown toward the pot's dry asymptote (fitted on the scale), whose constant comes from
+   the taught interval and LINE_ABOVE_DRY. After an unconfirmed rise (a possible knock taken as
+   water) the verdict comes from this balance for the rest of the segment (WINDOW = "hybrid").
 
 Scored against the scale: the true "water now" moment of a cycle is when the weighed pot crosses
 the mean weight the user watered at in the teaching waterings. Everything is offline; nothing
@@ -59,6 +75,14 @@ OUT_DIR = ROOT / "data" / "sensor_logs" / "studies" / "watering-model"
 
 AIR_CM_PF = 8.0
 AIR_RSOIL_OHM = 30000.0
+# With R15 at 5.6 kohm (every board since 2026-11-20/21) air no longer reads open or below 8 pF Cm:
+# boards 1-5 read 120-135 kohm and Cm 17-23 pF in air (fleet.json air checks). High resistance
+# alone cannot be trusted as air, because bone-dry soil has not been measured on 5.6 kohm and a
+# dry pot read as air would pause the alert exactly when water is due. So an hour is air on
+# resistance only when derived soil capacitance also says air (board 5: -0.09 pF in air, 8.1 pF
+# and up in its pot), or is unavailable.
+AIR_RSOIL_ANY_OHM = 50000.0
+AIR_CS_PF = 2.0
 HOT_ABOVE_C = 6.0
 HOT_ABS_C = 32.0
 MOVED_DB = 12.0
@@ -69,6 +93,9 @@ STEP_SIGMA = 10.0
 STEP_FLOOR = 500.0
 NOISE_FLOOR = 25.0
 SETTLE_H = (12, 24)
+# Where a watering is measured, in hours after it: the 12-24 h median by default; --step-at 24h
+# uses 22-26 h (the level a day later, after a top-up next to the blade has faded).
+STEP_AT = (12, 24)
 SPLICE_MIN_AGE_H = 24
 SPLICE_MAX_GAP_H = 48
 RETURN_SETTLE_H = 3
@@ -78,6 +105,16 @@ F_OVERDUE = -0.12
 PARTIAL_FILL = 0.5   # settled in the lower half of this pot's taught capacitance range
 ESTIMATORS = ("E1 fixed line", "E2 cycle-relative", "E3 timer", "E4 drying rate")
 REVISED = "Refill-aware"
+# Which reading measures how much a watering refilled: "cs" derived soil capacitance (salt x3.25
+# in the 10-14 cup test), "coupled" Cm + Cd - air (salt-flat in that test), "y" the stored number.
+REFILL_CHANNEL = "cs"
+# How the verdict is formed: "refill-aware" (fixed line + timer, refill rule below half range) or
+# "balance" (a running water balance; after teaching the absolute level is never read).
+WINDOW = "hybrid"       # refill-aware, switching to the balance after an unconfirmed rise
+BALANCE_CAP = 1.0
+PROVISIONAL_FROM_H = 6
+REFILL_WETTER = True
+LINE_ABOVE_DRY = 1.0    # the exponential drydown's line height above the dry asymptote, in steps (None: linear)
 
 
 def med(values, minimum=1):
@@ -116,6 +153,7 @@ def load_hours(sensor: int, path: Path | None = None, *, end: datetime | None = 
                     / len(rec) if rec else None,
             "y": med([r["stored"] for r in rows if not r["open"]]),
             "cs": med([s[0] for s in soil if s]),
+            "coupled": med([r["coupled"] for r in rows]),
             "cm": med([r["cm"] for r in rows]),
             "rsoil": med([r["rsoil"] for r in rows if r["rsoil"]]),
             "tip": med([int(x["board_temp_quarter_c"]) / 4 for x in rec if x.get("board_temp_quarter_c")]),
@@ -158,6 +196,16 @@ class Watering:
     pre_cs: float | None = None
     settled_cs: float | None = None
     dry_cs_rate: float | None = None
+    pre_rc: float | None = None          # the refill channel (REFILL_CHANNEL), spliced like cs
+    settled_rc: float | None = None
+    dry_rc_rate: float | None = None
+    confirmed: bool = True               # False: a rise without a contact-capacitance rise
+    carried: float | None = None         # the balance's own share remaining just before this watering
+    settle_from: int | None = None       # the last pour merged into this watering (None: i itself)
+
+    @property
+    def anchor(self) -> int:
+        return self.i if self.settle_from is None else self.settle_from
 
 
 @dataclass
@@ -178,7 +226,8 @@ def run(hours: list[dict], end_utc: datetime | None = None) -> dict:
             continue
         if not h["n"]:
             continue
-        air = (h["open"] or 0) >= 0.5 or h["y"] is None or (
+        air = (h["open"] or 0) >= 0.5 or h["y"] is None or (h["rsoil"] is not None and h["rsoil"] > AIR_RSOIL_ANY_OHM
+                and (h["cs"] is None or h["cs"] < AIR_CS_PF)) or (
             h["cm"] is not None and h["cm"] < AIR_CM_PF and (h["rsoil"] is None or h["rsoil"] > AIR_RSOIL_OHM))
         ctx[i] = "air" if air else "soil"
     for i, h in enumerate(hours):
@@ -196,12 +245,16 @@ def run(hours: list[dict], end_utc: datetime | None = None) -> dict:
     offset = 0.0
     cs_offset = 0.0
     cs = [None] * n
+    rc_offset = 0.0
+    rc = [None] * n
+    rcraw = [h.get(REFILL_CHANNEL) for h in hours]
     ys = [None] * n                       # spliced number
     events = []
     segments: list[Segment] = []
     seg: Segment | None = None
     last_soil = None                      # index of the last in-soil hour
     skip_until = -1
+    steady_from = -1                      # raw numbers from here on share one offset (a step may compare them)
     pending_return = None                 # (i_return, level_before, rate_before, i_last)
 
     def soil_window(a, b):
@@ -253,14 +306,46 @@ def run(hours: list[dict], end_utc: datetime | None = None) -> dict:
     fused = [None] * n
     fused2 = [None] * n
     revised = [None] * n
+    balance = [None] * n                  # the level-free water balance, run from teaching onward
     spread = [None] * n
     state = ["-"] * n
     level = [None] * n
 
+    def book_watering(k, dy, confirmed):
+        if not confirmed and seg.taught is None:
+            # The teaching interval can no longer span two confirmed waterings.
+            seg.waterings.clear()
+        pre_s = med(soil_window(k - 6, k))
+        if seg.waterings:
+            seg.waterings[-1].next_i = k
+            seg.waterings[-1].rate_before_next = rate24(k - 1)
+        pre_cs = med(cs[max(seg.start, k-6):k], minimum=3)
+        pre_rc = med(rc[max(seg.start, k-6):k], minimum=3)
+        dry_rate = dry_rc = None
+        if seg.waterings and k - 54 >= seg.waterings[-1].i + SETTLE_H[1]:
+            # Two same-clock windows reduce day/night bias at the dry end of the cycle.
+            earlier = med(cs[k-54:k-48], minimum=3)
+            if earlier is not None and pre_cs is not None:
+                dry_rate = (earlier - pre_cs) / 48
+            earlier = med(rc[k-54:k-48], minimum=3)
+            if earlier is not None and pre_rc is not None:
+                dry_rc = (earlier - pre_rc) / 48
+        carried = next((balance[j] for j in range(k - 1, max(seg.start, k - 72) - 1, -1)
+                        if balance[j] is not None), None) if seg.taught else None
+        seg.waterings.append(Watering(i=k, t=hours[k]["t"], pre=pre_s, step_raw=dy,
+                                      pre_cs=pre_cs, dry_cs_rate=dry_rate,
+                                      pre_rc=pre_rc, dry_rc_rate=dry_rc, confirmed=confirmed,
+                                      carried=carried))
+
     for i, h in enumerate(hours):
         c = ctx[i]
         if c == "soil":
-            if last_soil is not None and i - last_soil > 1 and seg is not None:
+            # Hours paused only for heat were measured WITH the probe in the soil: nothing to splice,
+            # and a step during or after them is found by the step test across them. Treating them as an
+            # absence (as before 2026-12-07 evening) shut the step test for 6 h after every warm noon and let the
+            # splice swallow a step in its settle hours: the 12-07 17:00 half-pull of sensor 14.
+            hot_only = last_soil is not None and all(ctx[j] == "hot" for j in range(last_soil + 1, i))
+            if last_soil is not None and i - last_soil > 1 and seg is not None and not hot_only:
                 gap = i - last_soil - 1
                 pending_return = (i, med(soil_window(last_soil - 2, last_soil + 1)), rate24(last_soil), last_soil, gap)
             if seg is None:
@@ -268,57 +353,105 @@ def run(hours: list[dict], end_utc: datetime | None = None) -> dict:
                 segments.append(seg)
                 events.append({"i": i, "kind": "insertion", "note": "first soil"})
                 skip_until = i + 24
+                steady_from = i
             if pending_return and i >= pending_return[0] + RETURN_SETTLE_H:
                 ir, before, r_before, il, gap = pending_return
                 age = il - seg.start
                 after = med([hours[j]["y"] for j in range(i - 1, i + 1) if ctx[j] == "soil" and hours[j]["y"] is not None])
-                if age >= SPLICE_MIN_AGE_H and gap <= SPLICE_MAX_GAP_H and before is not None and after is not None:
+                # Nothing measured the probe out of the soil: the hours between were too hot to use, or
+                # nothing reached the cloud. Such an absence is not handling, so it never starts a new
+                # segment however young this one is (a warm afternoon on day 1 is not a re-insertion).
+                unseen = all(ctx[j] in ("gap", "hot") for j in range(il + 1, ir))
+                if (age >= SPLICE_MIN_AGE_H or unseen) and gap <= SPLICE_MAX_GAP_H and before is not None and after is not None:
                     # Match the hours of day and the temperature change during this absence.
                     since = seg.waterings[-1].i + SETTLE_H[0] if seg.waterings else seg.start
                     change = return_change(il, i, since, ys)
                     expect = before + (change if change is not None else (r_before or 0.0) * (i - il))
                     delta = (after - offset) - expect
-                    offset += delta
                     before_cs = med(cs[max(seg.start, il-2):il+1])
                     after_cs = med([hours[j]["cs"] for j in (i-1, i)])
+                    new_cs_offset = new_rc_offset = None
                     if before_cs is not None and after_cs is not None:
-                        cs_offset = after_cs - before_cs - (return_change(il, i, since, cs) or 0.0)
+                        new_cs_offset = after_cs - before_cs - (return_change(il, i, since, cs) or 0.0)
+                    before_rc = med(rc[max(seg.start, il-2):il+1])
+                    after_rc = med([rcraw[j] for j in (i-1, i)])
+                    if before_rc is not None and after_rc is not None:
+                        new_rc_offset = after_rc - before_rc - (return_change(il, i, since, rc) or 0.0)
+                    # A watering while nothing was heard (a receiver outage): the stored number, the soil
+                    # capacitance and the contact capacitance all rose across the gap, as at a watering
+                    # step. Splicing that away would read a just-watered pot as dry for a whole cycle.
+                    # Only where nothing saw the probe out of the soil: a reseat is measured as air.
+                    pre_cm = [hours[j]["cm"] for j in range(max(seg.start, il - 3), il + 1)
+                              if ctx[j] == "soil" and hours[j]["cm"] is not None]
+                    post_cm = med([hours[j]["cm"] for j in (i - 1, i) if hours[j]["cm"] is not None])
+                    gap_dcs = None if new_cs_offset is None else new_cs_offset - cs_offset
+                    cap_floor = max(0.5, 0.1 * ((seg.taught or {}).get("cs_step") or 0))
+                    watered = (unseen and delta > max(STEP_SIGMA * noise(il + 1), STEP_FLOOR)
+                               and gap_dcs is not None and gap_dcs > cap_floor
+                               and bool(pre_cm) and post_cm is not None and post_cm > max(pre_cm))
+                    if not watered:
+                        offset += delta
+                        cs_offset = new_cs_offset if new_cs_offset is not None else cs_offset
+                        rc_offset = new_rc_offset if new_rc_offset is not None else rc_offset
                     for j in range(ir, i):
                         if hours[j]["y"] is not None and ctx[j] == "soil":
                             ys[j] = hours[j]["y"] - offset
-                    events.append({"i": ir, "kind": "return (spliced)", "delta": delta, "gap_h": gap})
+                    steady_from = ir
+                    if watered:
+                        last_w = seg.waterings[-1] if seg.waterings else None
+                        if last_w is not None and last_w.next_i is None and ir - last_w.anchor < SETTLE_H[1]:
+                            last_w.settle_from = ir
+                            last_w.step_raw += delta
+                            events.append({"i": ir, "kind": "pour merged", "dy": delta, "dcs": gap_dcs,
+                                           "gap_h": gap, "across_gap": True})
+                        else:
+                            book_watering(ir, delta, True)
+                            events.append({"i": ir, "kind": "watering", "dy": delta, "dcs": gap_dcs,
+                                           "gap_h": gap, "across_gap": True})
+                    else:
+                        events.append({"i": ir, "kind": "return (spliced)", "delta": delta, "gap_h": gap,
+                                       "unseen": unseen})
                 else:
                     seg = Segment(start=ir)
                     segments.append(seg)
                     offset = 0.0
                     cs_offset = 0.0
+                    rc_offset = 0.0
                     for j in range(ir, i):
                         if hours[j]["y"] is not None and ctx[j] == "soil":
                             ys[j] = hours[j]["y"]
                     events.append({"i": ir, "kind": "insertion", "note": f"new segment (in soil {age} h before, out {gap} h)"})
                     skip_until = ir + 24
+                    steady_from = ir
                 pending_return = None
                 # A window straddling the return cannot distinguish handling from a watering.
                 skip_until = max(skip_until, i + STEP_PRE_H)
                 for j in range(ir, i):
                     cs[j] = hours[j]["cs"] - cs_offset if hours[j]["cs"] is not None else None
+                    rc[j] = rcraw[j] - rc_offset if rcraw[j] is not None else None
             last_soil = i
             ys[i] = h["y"] - offset if h["y"] is not None else None
             cs[i] = h["cs"] - cs_offset if h["cs"] is not None else None
+            rc[i] = rcraw[i] - rc_offset if rcraw[i] is not None else None
 
         # step detection, confirmed STEP_POST_H - 1 hours after the step hour
         k = i - (STEP_POST_H - 1)
         if seg is not None and k > seg.start + STEP_PRE_H and k > skip_until and pending_return is None:
             post_idx = [j for j in range(k, i + 1) if ctx[j] == "soil" and hours[j]["y"] is not None]
-            pre_idx = [j for j in range(k - STEP_PRE_H, k) if ctx[j] == "soil" and hours[j]["y"] is not None]
+            # The last STEP_PRE_H in-soil hours before the step, reaching back across hot hours (12 h
+            # at most), never across a splice or a shift: raw numbers either side of one differ by its offset.
+            pre_idx = [j for j in range(k - 1, max(seg.start, steady_from, k - 12) - 1, -1)
+                       if ctx[j] == "soil" and hours[j]["y"] is not None][:STEP_PRE_H][::-1]
             if len(post_idx) == STEP_POST_H and len(pre_idx) >= 3:
                 pre = med([hours[j]["y"] for j in pre_idx])
                 post = med([hours[j]["y"] for j in post_idx])
-                # take out the drying trend: the window centres are 3.5 h apart
+                # take out the drying trend over the distance between the window centres (3.5 h unless
+                # hot hours separate them)
                 trend = [hours[j]["y"] - hours[j - 1]["y"] for j in range(k - 13, k)
                          if j > 0 and ctx[j] == "soil" and ctx[j - 1] == "soil"
                          and hours[j]["y"] is not None and hours[j - 1]["y"] is not None]
-                dy = post - pre - (statistics.median(trend) * 3.5 if len(trend) >= 6 else 0.0)
+                centres = statistics.mean(post_idx) - statistics.mean(pre_idx)
+                dy = post - pre - (statistics.median(trend) * centres if len(trend) >= 6 else 0.0)
                 if abs(dy) > max(STEP_SIGMA * noise(k), STEP_FLOOR):
                     pre_cs = med([hours[j]["cs"] for j in pre_idx])
                     post_cs = med([hours[j]["cs"] for j in post_idx])
@@ -334,57 +467,73 @@ def run(hours: list[dict], end_utc: datetime | None = None) -> dict:
                     post_cm = med([hours[j]["cm"] for j in post_idx])
                     # Require the contact capacitance to rise beyond its recent variation.
                     cm_rise = bool(pre_cm and post_cm is not None and post_cm > max(pre_cm))
-                    if hot:
-                        kind = "heat"
-                    elif dy > 0 and dcs is not None and dcs > cap_floor and cm_rise:
+                    # The step is measured on in-soil, normal-temperature hours either side, so a hot hour
+                    # at the jump itself does not make it a temperature effect: the change persisted into
+                    # cool hours. It is classified by its signals like any other step (once, a hot jump
+                    # hour booked even a FALL as a watering).
+                    # Without a soil capacitance this boot (no air value on record) the contact
+                    # capacitance, a raw fit field, confirms alone: otherwise such a boot never teaches.
+                    if dy > 0 and (dcs is None or dcs > cap_floor) and cm_rise:
                         kind = "watering"
                     elif dy > 0 and (dcs is None or dcs > 0.5 or cm_rise):
                         kind = "unconfirmed rise"
                     else:
                         kind = "shift"
-                    ev = {"i": k, "kind": kind, "dy": dy, "dcs": dcs}
+                    last_w = seg.waterings[-1] if seg.waterings else None
+                    raw_kind = kind
+                    if (kind in ("watering", "unconfirmed rise") and last_w is not None and last_w.next_i is None
+                            and k - last_w.anchor < SETTLE_H[1]):
+                        # A rise while the last watering is still settling is a second pour of it (or
+                        # handling during it): one watering, measured after the last pour. Booking it as
+                        # a new watering would end the first before its refill was ever measured.
+                        kind = "pour merged"
+                    ev = {"i": k, "kind": kind, "dy": dy, "dcs": dcs, "hot_hour": hot}
+                    if kind == "pour merged":
+                        ev["merged"] = raw_kind
                     events.append(ev)
                     skip_until = k + 6
                     if kind == "shift":
+                        steady_from = k
                         offset += dy
                         cs_offset += dcs or 0.0
+                        pre_rc_raw = med([rcraw[j] for j in pre_idx])
+                        post_rc_raw = med([rcraw[j] for j in post_idx])
+                        if pre_rc_raw is not None and post_rc_raw is not None:
+                            rc_offset += post_rc_raw - pre_rc_raw
                         for j in range(k, i + 1):
                             if hours[j]["y"] is not None:
                                 ys[j] = hours[j]["y"] - offset
                             if hours[j]["cs"] is not None:
                                 cs[j] = hours[j]["cs"] - cs_offset
-                    elif kind == "unconfirmed rise":
-                        seg.uncertain = True
-                        if seg.taught is None:
-                            # The teaching interval can no longer span two confirmed waterings.
-                            seg.waterings.clear()
-                    elif kind == "watering":
-                        seg.uncertain = False
-                        pre_s = med(soil_window(k - 6, k))
-                        if seg.waterings:
-                            seg.waterings[-1].next_i = k
-                            seg.waterings[-1].rate_before_next = rate24(k - 1)
-                        pre_cs = med(cs[max(seg.start, k-6):k], minimum=3)
-                        dry_rate = None
-                        if seg.waterings and k - 54 >= seg.waterings[-1].i + SETTLE_H[1]:
-                            # Two same-clock windows reduce day/night bias at the dry end of the cycle.
-                            earlier = med(cs[k-54:k-48], minimum=3)
-                            if earlier is not None and pre_cs is not None:
-                                dry_rate = (earlier - pre_cs) / 48
-                        seg.waterings.append(Watering(i=k, t=hours[k]["t"], pre=pre_s, step_raw=dy,
-                                                      pre_cs=pre_cs, dry_cs_rate=dry_rate))
+                            if rcraw[j] is not None:
+                                rc[j] = rcraw[j] - rc_offset
+                    elif kind == "pour merged":
+                        last_w.settle_from = k
+                        last_w.step_raw += dy
+                        if raw_kind == "unconfirmed rise":
+                            # Without the contact-capacitance rise this may be a knock, not a second pour:
+                            # the watering's settled level can no longer be trusted to teach, and after
+                            # teaching its refill is doubted like any unconfirmed rise.
+                            last_w.confirmed = False
+                    else:
+                        # An unconfirmed rise cannot be put to the user (display only), so it is
+                        # taken as a watering: the plant-safe guess, since calling a real watering a
+                        # knock would ask for water on a wet pot. It starts a cycle; it never teaches.
+                        book_watering(k, dy, kind == "watering")
 
         # settle bookkeeping
         if seg is not None:
             for w in seg.waterings:
-                if i == w.i + SETTLE_H[1] and w.next_i is None and pending_return is None:
-                    w.settled = med(soil_window(w.i + SETTLE_H[0], i + 1), minimum=7)
-                    w.settled_cs = med(cs[w.i + SETTLE_H[0]:i+1], minimum=7)
-                if i == w.i + SETTLE_H[1] + 24 and w.next_i is None:
+                if i == w.anchor + STEP_AT[1] and w.next_i is None and pending_return is None:
+                    least = min(7, STEP_AT[1] - STEP_AT[0])
+                    w.settled = med(soil_window(w.anchor + STEP_AT[0], i + 1), minimum=least)
+                    w.settled_cs = med(cs[w.anchor + STEP_AT[0]:i+1], minimum=least)
+                    w.settled_rc = med(rc[w.anchor + STEP_AT[0]:i+1], minimum=least)
+                if i == w.anchor + SETTLE_H[1] + 24 and w.next_i is None:
                     w.rate_settle = rate24(i)
             # teaching: fixed once TEACH waterings have settled (and the first interval is known)
             ws = seg.waterings[-TEACH:]
-            if (seg.taught is None and len(ws) == TEACH
+            if (seg.taught is None and len(ws) == TEACH and all(w.confirmed for w in ws)
                     and all(w.settled is not None and w.settled > w.pre for w in ws)):
                 for w in ws:
                     w.teaches = True
@@ -400,6 +549,10 @@ def run(hours: list[dict], end_utc: datetime | None = None) -> dict:
                     seg.taught.update(cs_line=statistics.mean(w.pre_cs for w in ws),
                                      cs_step=statistics.mean(w.settled_cs-w.pre_cs for w in ws),
                                      cs_rate=med([w.dry_cs_rate for w in ws if (w.dry_cs_rate or 0) > 0]))
+                if all(w.pre_rc is not None and w.settled_rc is not None for w in ws):
+                    seg.taught.update(rc_line=statistics.mean(w.pre_rc for w in ws),
+                                     rc_step=statistics.mean(w.settled_rc-w.pre_rc for w in ws),
+                                     rc_rate=med([w.dry_rc_rate for w in ws if (w.dry_rc_rate or 0) > 0]))
 
         # estimators
         lv = med(soil_window(i - 2, i + 1)) if c == "soil" else None
@@ -407,16 +560,13 @@ def run(hours: list[dict], end_utc: datetime | None = None) -> dict:
         if c != "soil" or pending_return:
             state[i] = f"paused ({c if c != 'soil' else 'return'})"
             continue
-        if seg is not None and seg.uncertain:
-            state[i] = "check pot (unconfirmed rise)"
-            continue
         if seg is None or seg.taught is None:
             state[i] = "-"
             continue
         T = seg.taught
         cur = seg.waterings[-1]
         since = i - cur.i
-        if since < SETTLE_H[0]:
+        if i - cur.anchor < SETTLE_H[0]:
             state[i] = "settling"
             continue
         e = {}
@@ -435,14 +585,30 @@ def run(hours: list[dict], end_utc: datetime | None = None) -> dict:
         vals = list(e.values())
         pair = [e[k] for k in ("E1 fixed line", "E3 timer") if k in e]
         fused2[i] = statistics.mean(pair)
-        revised[i] = refill_estimate(T, cur, since, fused2[i])
+        # After an unconfirmed rise the absolute level may carry an offset the model accepted as
+        # water, and the fixed line would read it as water for good; from then on in this segment
+        # the verdict comes from the level-free balance instead.
+        doubted = WINDOW == "hybrid" and any(not w.confirmed and w.i >= T["at"] for w in seg.waterings)
+        provisional = None
+        if cur.settled_rc is None:
+            provisional = med(rc[cur.i + PROVISIONAL_FROM_H:i + 1], minimum=1)
+        balance[i] = balance_estimate(T, cur, since, fused2[i], provisional)
+        if WINDOW == "balance":
+            revised[i] = balance[i]
+        elif doubted or cur.pre_rc is None or (cur.settled_rc is None and cur.settled is not None):
+            # No refill channel for this watering (a boot without an air value): the balance, which
+            # measures the refill on the stored number as a difference, so a level offset cannot
+            # enter it. The refill-aware level test read both sensor-10 top-ups as full (41, 133 h late).
+            revised[i] = balance[i]
+        else:
+            revised[i] = refill_estimate(T, cur, since, fused2[i])
         f = statistics.median(vals)
         fused[i] = f
         spread[i] = max(vals) - min(vals)
         state[i] = verdict(revised[i])
 
     return {"hours": hours, "ctx": ctx, "moved": moved, "ys": ys, "level": level, "events": events,
-            "segments": segments, "est": est, "fused": fused, "fused2": fused2, "revised": revised,
+            "segments": segments, "est": est, "fused": fused, "fused2": fused2, "revised": revised, "balance": balance, "cs": cs, "rc": rc,
             "spread": spread, "state": state}
 
 
@@ -453,19 +619,61 @@ def verdict(value):
 
 
 def refill_estimate(taught, watering, elapsed, full_estimate):
-    span = taught.get("cs_step")
-    rate = taught.get("cs_rate")
-    if not span or span <= 0 or not rate or watering.pre_cs is None or watering.settled_cs is None:
-        return full_estimate
-    dry = taught["cs_line"]
-    if watering.settled_cs >= dry + PARTIAL_FILL * span or watering.settled_cs <= watering.pre_cs:
+    span = taught.get("rc_step")
+    rate = taught.get("rc_rate")
+    if not span or span <= 0 or not rate or watering.pre_rc is None or watering.settled_rc is None:
+        return full_estimate     # run() hands a watering without the channel to the balance
+    dry = taught["rc_line"]
+    if watering.settled_rc >= dry + PARTIAL_FILL * span or watering.settled_rc <= watering.pre_rc:
         return full_estimate
     # Convert the refill to a fraction of a taught cycle. Carry the signed pre-watering
     # balance forward using the dry-end slope observed before teaching finished.
-    refill = (watering.settled_cs - watering.pre_cs) / span
-    balance_hours = (watering.pre_cs - dry) / rate
+    refill = (watering.settled_rc - watering.pre_rc) / span
+    balance_hours = (watering.pre_rc - dry) / rate
     interval = taught["interval_h"]
     return refill + max(-1.0, min(1.0, balance_hours / interval)) - elapsed / interval
+
+
+def balance_estimate(taught, watering, elapsed, full_estimate, provisional=None):
+    """Running water balance in shares of the taught usable drop, never reading the absolute level.
+
+    Credit: this watering's refill on the refill channel (a difference, so a level offset between
+    cycles cannot enter it), added to the balance the window itself carried into the watering and
+    capped at BALANCE_CAP (a pot cannot hold more than a full watering leaves). Debit: the taught
+    interval. Before the refill is measured (12-24 h) a provisional refill from the hours since
+    PROVISIONAL_FROM_H is used when given, else the watering is taken as full (late-biased)."""
+    span = taught.get("rc_step")
+    interval = taught["interval_h"]
+    rc_ok = bool(span and span > 0 and watering.pre_rc is not None)
+    if not rc_ok and not (taught.get("step") and watering.pre is not None):
+        return full_estimate
+    # No balance before this watering (a teaching watering, or a rise in the very hour teaching
+    # finished): take it as leaving the pot full, the late-biased reading.
+    carried = watering.carried if watering.carried is not None else BALANCE_CAP
+    if rc_ok:
+        settled = watering.settled_rc if watering.settled_rc is not None else provisional
+        refill = None if settled is None else max(0.0, settled - watering.pre_rc) / span
+    else:
+        # No refill channel this boot (no air value): the stored number alone measures the refill.
+        refill = None if watering.settled is None else max(0.0, watering.settled - watering.pre) / taught["step"]
+    if rc_ok and refill is not None and REFILL_WETTER and watering.settled is not None and taught.get("step"):
+        # The two pots disagree on which channel reads a refill truly (sensor 10: capacitance;
+        # sensor 11: the stored number). Credit the larger, so a disagreement can only make the
+        # verdict later, never early.
+        refill = max(refill, max(0.0, watering.settled - watering.pre) / taught["step"])
+    if LINE_ABOVE_DRY is None:
+        start = BALANCE_CAP if refill is None else min(BALANCE_CAP, carried + refill)
+        return start - elapsed / interval
+    # Drydown proportional to the water above the pot's dry asymptote (fitted on the scale: 16.5 g
+    # RMS on sensor 10, 4.5 g on sensor 11, against 32 g and 23 g for one linear rate). In shares of
+    # the usable drop the line sits LINE_ABOVE_DRY above that asymptote, and the taught interval fixes
+    # the decay: (1 + a) exp(-k T) = a. A pot left past the line therefore dries ever more slowly
+    # instead of running a deficit up without limit.
+    a = LINE_ABOVE_DRY
+    k = math.log((1.0 + a) / a) / interval
+    full = BALANCE_CAP + a
+    water = full if refill is None else min(full, max(0.0, carried + a) + refill)
+    return water * math.exp(-k * elapsed) - a
 
 
 # ----------------------------------------------------------------------------- scoring
@@ -575,7 +783,13 @@ def hours_to_buckets(hours, path: Path):
         w = csv.writer(f)
         w.writerow(["bucket_utc", "moisture", "n", "scale", "temp_c"])
         for h in hours:
-            if h["n"] and h["y"] is not None:
+            if not h["n"]:
+                continue
+            # As the cloud's hourly series has it (migration 045): an open reading, or Rsoil at or above
+            # 60 kohm (air at R15 5.6 kohm), is "nothing conducting", 0, so region.ts sees an insertion.
+            if (h["open"] or 0) >= 0.5 or (h["rsoil"] is not None and h["rsoil"] >= 60000.0):
+                w.writerow([h["t"].strftime("%Y-%m-%d %H:%M:%S+00"), 0, 1, 4, h["tip"]])
+            elif h["y"] is not None:
                 w.writerow([h["t"].strftime("%Y-%m-%d %H:%M:%S+00"), round(h["y"]), 1, 4, h["tip"]])
 
 
@@ -617,8 +831,117 @@ def self_test():
     for record in (ambiguous, missing):
         trial = run(record)
         assert [e["i"] for e in trial["events"] if e["kind"] == "watering"] == waters
-        assert trial["state"][345].startswith("check pot") and trial["state"][490] == "ok"
+        # taken as a watering: a new cycle starts (settling), and it does not re-teach
+        assert trial["state"][345] == "settling" and trial["state"][490] == "ok", (trial["state"][345], trial["state"][490])
         assert trial["segments"][-1].taught == m["segments"][-1].taught
+        # the cycle after the next real watering is not poisoned by the accepted offset
+        first = lambda states: next(i for i in range(470, len(states)) if states[i] in ("water now", "overdue"))
+        assert abs(first(trial["state"]) - first(m["state"])) <= 8, (first(trial["state"]), first(m["state"]))
+
+    # the balance: a full watering reaches the line at the taught interval, and a pot carried past
+    # the line dries ever more slowly instead of running its deficit up without limit
+    T = dict(rc_step=10, rc_line=15, rc_rate=0.05, interval_h=200, at=0)
+    full = Watering(0, t0, 1000, 800, pre_rc=15, settled_rc=25, carried=0.0)
+    assert math.isclose(balance_estimate(T, full, 0, None), 1.0)
+    assert math.isclose(balance_estimate(T, full, 200, None), 0.0, abs_tol=1e-12)
+    past = Watering(0, t0, 1000, 800, pre_rc=12, settled_rc=17, carried=-0.5)
+    assert math.isclose(balance_estimate(T, past, 0, None), 0.0, abs_tol=1e-12)
+    assert balance_estimate(T, full, 10_000, None) > -LINE_ABOVE_DRY
+    # no balance before the watering (a rise in the hour teaching finished): taken as full, not dry
+    unknown = Watering(0, t0, 1000, 800, pre_rc=15, settled_rc=16, carried=None)
+    assert math.isclose(balance_estimate(T, unknown, 0, None), 1.0)
+    # the channels disagree on the refill: the larger is credited, so disagreement only delays
+    T["step"] = 5000
+    split = Watering(0, t0, 1000, 800, pre_rc=12, settled_rc=17, carried=-0.5, settled=1000 + 0.9 * 5000)
+    assert math.isclose(balance_estimate(T, split, 0, None), 0.4, abs_tol=1e-9)
+
+    # a second pour 6 h into the 260 watering is one watering, measured after the last pour
+    second = copy.deepcopy(hours)
+    for h in second[266:]:
+        h["y"] += 2500.0
+        h["cs"] += 4.0
+        h["cm"] += 4.0
+    trial = run(second)
+    kinds = [(e["i"], e["kind"]) for e in trial["events"]]
+    assert [i for i, k in kinds if k == "watering"] == waters and any(k == "pour merged" for _, k in kinds), kinds
+    w260 = next(w for s in trial["segments"] for w in s.waterings if abs(w.i - 260) <= 1)
+    assert w260.anchor >= 265 and w260.settled_cs is not None and w260.settled_cs > w260.pre_cs + 12, w260   # first pour alone: ~9.1
+
+    # at R15 = 5.6 kohm: high resistance with soil capacitance is dry soil, not air
+    dry = copy.deepcopy(hours)
+    for h in dry[480:500]:
+        h["rsoil"] = 120000.0
+    assert all(c == "soil" for c in run(dry)["ctx"][480:500])
+    for h in dry[480:500]:
+        h["cs"], h["cm"] = 0.1, 20.0
+    assert all(c == "air" for c in run(dry)["ctx"][480:500])
+
+    # a lasting fall whose jump hour is hot is spliced as a shift, never booked as a watering
+    hot = copy.deepcopy(hours)
+    hot[380]["tip"] = 40.0
+    for h in hot[380:]:
+        h["y"] -= 1500.0
+    trial = run(hot)
+    ev380 = [e for e in trial["events"] if abs(e["i"] - 380) <= 1]
+    assert ev380 and ev380[0]["kind"] in ("shift", "return (spliced)") and abs(ev380[0].get("delta", ev380[0].get("dy")) + 1500) < 100, ev380
+    assert [e["i"] for e in trial["events"] if e["kind"] in ("watering", "unconfirmed rise")] == waters
+
+    # a watering during a receiver outage: all three channels rose across the gap, so it is a watering,
+    # not a return to splice away
+    outage = copy.deepcopy(hours)
+    for h in outage[560:]:
+        h["y"] += 5000.0
+        h["cs"] += 10.0
+        h["cm"] += 10.0
+    for h in outage[559:562]:
+        h.update(n=0, open=None, y=None, cs=None, cm=None, rsoil=None, tip=None, mv=None, rssi=None)
+    trial = run(outage)
+    gap_w = [e for e in trial["events"] if e.get("across_gap")]
+    assert len(gap_w) == 1 and gap_w[0]["kind"] == "watering" and abs(gap_w[0]["i"] - 562) <= 1, trial["events"][-4:]
+    assert not any(e["kind"] == "return (spliced)" and e["i"] >= 559 for e in trial["events"])
+    assert all(s not in ("water now", "overdue") for s in trial["state"][565:640]), sorted(set(trial["state"][565:640]))
+    # the same rise after the probe was SEEN out of the soil is a reseat: spliced, never a watering
+    reseat = copy.deepcopy(outage)
+    for h in reseat[559:562]:
+        h.update(n=60, open=1.0, y=None, cs=None, cm=0.0, rsoil=None, tip=22.0, mv=3800, rssi=-65)
+    trial = run(reseat)
+    assert not any(e.get("across_gap") for e in trial["events"])
+    assert any(e["kind"] == "return (spliced)" and abs(e["i"] - 562) <= 1 for e in trial["events"])
+    # a warm afternoon on the first day pauses the advice; it is not a second insertion
+    warm = copy.deepcopy(hours)
+    for h in warm[38:42]:
+        h["tip"] = 40.0
+    trial = run(warm)
+    assert [e["i"] for e in trial["events"] if e["kind"] == "insertion"] == [24], trial["events"][:4]
+    assert all(s.startswith("paused") for s in trial["state"][38:42])
+    # an hour paused for heat is not an absence: a half-pull 4 h after it (sensor 14, 12-07 17:00, an
+    # hour after the 13:00 pause) is found and spliced as a shift, and a watering 4 h after one is booked
+    half = copy.deepcopy(hours)
+    half[356]["tip"] = 40.0
+    for h in half[360:]:
+        h["y"] -= 1800.0
+        h["cs"] -= 3.0
+        h["cm"] -= 7.0
+    trial = run(half)
+    assert not any(e["kind"] == "return (spliced)" for e in trial["events"]), trial["events"]
+    pulled = [e for e in trial["events"] if abs(e["i"] - 360) <= 1]
+    assert pulled and pulled[0]["kind"] == "shift" and abs(pulled[0]["dy"] + 1800) < 150, pulled
+    late = copy.deepcopy(hours)
+    late[waters[2] - 4]["tip"] = 40.0
+    trial = run(late)
+    assert [e["i"] for e in trial["events"] if e["kind"] in ("watering", "unconfirmed rise")] == waters, trial["events"]
+    # a rise without contact capacitance 10 h into the first teaching watering may be a knock: it is
+    # merged, and that watering no longer teaches (the next two confirmed ones do)
+    knock = copy.deepcopy(hours)
+    for h in knock[70:]:
+        h["y"] += 1700.0
+        h["cs"] += 3.0
+    knock = [{**h, "cm": hours[j]["cm"]} for j, h in enumerate(knock)]
+    trial = run(knock)
+    merged = [e for e in trial["events"] if e["kind"] == "pour merged"]
+    assert merged and merged[0]["merged"] == "unconfirmed rise", trial["events"][:6]
+    taught_from = [w.i for s in trial["segments"] for w in s.waterings if w.teaches]
+    assert taught_from and min(taught_from) > 200, taught_from
 
     pulled = inject(hours, hours[400]["t"], "pull", 5, delta_y=600, delta_cs=1)
     trial = run(pulled)
@@ -627,12 +950,18 @@ def self_test():
         prefix = run(pulled[:stop])
         assert prefix["state"] == trial["state"][:stop] and prefix["revised"] == trial["revised"][:stop]
 
-    T = dict(cs_step=10, cs_line=15, cs_rate=0.05, interval_h=200)
-    partial = Watering(0, t0, 1000, 800, pre_cs=13, settled_cs=17)
+    T = dict(rc_step=10, rc_line=15, rc_rate=0.05, interval_h=200)
+    partial = Watering(0, t0, 1000, 800, pre_rc=13, settled_rc=17)
     assert math.isclose(refill_estimate(T, partial, 24, 0.9), 0.08)
     for pre, settled in ((13, 22), (None, 17), (13, None)):
-        partial.pre_cs, partial.settled_cs = pre, settled
+        partial.pre_rc, partial.settled_rc = pre, settled
         assert refill_estimate(T, partial, 24, 0.9) == 0.9
+    # with no refill channel (a boot without an air value) the balance measures the refill on the
+    # stored number, as a difference
+    T2 = dict(step=5000, interval_h=200, rc_step=10)
+    lost = Watering(0, t0, 900, 1500, pre_rc=None, settled=900 + 0.3 * 5000, carried=-0.2)
+    a = LINE_ABOVE_DRY
+    assert math.isclose(balance_estimate(T2, lost, 0, None), (a - 0.2 + 0.3) - a)
     assert estimator_states({"state": ["water now", "paused (gap)"]}, [None, -1]) == ["-", "paused (gap)"]
 
     masses = [{"time": t0 + timedelta(hours=i), "grams": g} for i, g in ((0, 90), (1, 110), (5, 90))]
@@ -663,9 +992,14 @@ def local(t):
     return t.astimezone()
 
 
+_REGION_CACHE: dict = {}
+
+
 def region_json(sensor, hours, scratch: Path, tag=""):
     """Run the production region (region.ts via node) over this record, hour by hour."""
     import subprocess
+    if (sensor, tag) in _REGION_CACHE:
+        return _REGION_CACHE[(sensor, tag)]
     csv_path = scratch / f"buckets_s{sensor}{tag}.csv"
     hours_to_buckets(hours, csv_path)
     out = scratch / f"region_s{sensor}{tag}.json"
@@ -673,6 +1007,7 @@ def region_json(sensor, hours, scratch: Path, tag=""):
     dump.write_text(REGION_DUMP, encoding="utf-8")
     subprocess.run(["node", str(dump), str(ROOT), str(csv_path), str(out), REGION_FROM[sensor]], check=True,
                    capture_output=True)
+    _REGION_CACHE[(sensor, tag)] = out
     return out
 
 
@@ -743,6 +1078,107 @@ def report(sensor, ev, title=""):
                              if r[k + " g"] else f"{(t - r['truth']).total_seconds() / 3600:+7.0f} h".rjust(14))
         truth = f"{local(r['truth']):%m-%d %H:%M}" if r["truth"] else "unobserved"
         print(f"  {r['cycle']:>5}  {local(r['watered']):%m-%d %H:%M}  {truth:>13}  " + "  ".join(cells))
+
+
+def truth_by_hour(ev):
+    """Per model hour: "water" / "ok" from the scale, or None where the weighings cannot say.
+
+    Within one cycle the pot only dries, so a stretch whose two bracketing weighings are both
+    below (above) the target is below (above) it throughout, however long; a stretch that
+    straddles the target is interpolated only when its weighings are at most 36 h apart. Hours
+    before teaching finished and in the first 12 h after a watering are not scored."""
+    m = ev["model"]
+    times = [h["t"] + timedelta(hours=1) for h in m["hours"]]
+    waterings = ev["waterings"]
+    target = ev["target"]
+    taught = next((times[s.taught["at"]] for s in m["segments"] if s.taught), None)
+    out = []
+    for t in times:
+        if taught is None or t < taught:
+            out.append(None)
+            continue
+        before = [w for w in waterings if w <= t]
+        if not before or t < before[-1] + timedelta(hours=SETTLE_H[0]):
+            out.append(None)
+            continue
+        c0 = before[-1]
+        c1 = next((w for w in waterings if w > t), None)
+        inside = sorted((w for w in ev["weighings"] if c0 <= w["time"] and (c1 is None or w["time"] < c1)),
+                        key=lambda w: w["time"])
+        a = [w for w in inside if w["time"] <= t]
+        b = [w for w in inside if w["time"] > t]
+        a = a[-1] if a else None
+        b = b[0] if b else None
+        state = None
+        if a and a["grams"] <= target:
+            state = "water"
+        elif b and b["grams"] > target:
+            state = "ok"
+        elif a and b and (b["time"] - a["time"]) <= timedelta(hours=36):
+            frac = (t - a["time"]) / (b["time"] - a["time"])
+            state = "water" if a["grams"] + (b["grams"] - a["grams"]) * frac <= target else "ok"
+        out.append(state)
+    return out
+
+
+# Weights the scale was watered at (sensor 10): the mean at the two teaching waterings, then the
+# later waterings at 4,520 / 4,485 / 4,424 g. NEITHER IS A HEALTHY TARGET (maintainer, 2026-12-07):
+# following the scale overwatered the plant, and the later waterings were smaller and rarer to let
+# it recover (fleet.json, the Alocasia pot's watering_history_interpretation). The scale says when
+# the pot reached a weight; these only test timing against such a crossing.
+TARGETS = {10: (4639.5, 4580.0, 4520.0), 11: (1059.0,)}
+
+
+def trust_report(sensor, ev, method=REVISED):
+    """What a person reading the display would need to trust it, per cycle and target:
+    where the first alert fell against the bracket of weighings around the scale's crossing
+    (inside / before it, i.e. the pot was still above target / after it), how wide that bracket
+    is, how many scored hours the scale can label each way, and how many hours after teaching the
+    display could give no advice (paused)."""
+    m = ev["model"]
+    times = [h["t"] + timedelta(hours=1) for h in m["hours"]]
+    taught = next((times[s.taught["at"]] for s in m["segments"] if s.taught), None)
+    lines = [f"  trust ({method}):"]
+    after = [s for t, s in zip(times, ev["methods"][method]) if taught and t >= taught]
+    paused = sum(s.startswith("paused") for s in after)
+    lines.append(f"    hours after teaching {len(after)}: no advice (paused) {paused} ({100 * paused / max(1, len(after)):.1f} %)")
+    for target in TARGETS.get(sensor, (ev["target"],)):
+        sub = {**ev, "target": target}
+        truth = truth_by_hour(sub)
+        lines.append(f"    target {target:.0f} g: scale labels {sum(t == 'water' for t in truth)} h dry, "
+                     f"{sum(t == 'ok' for t in truth)} h above target")
+        rows = score_cycles(m, {method: ev["methods"][method]}, ev["weighings"], ev["waterings"], target,
+                            SOIL_END[sensor])
+        for r in rows:
+            alert, bracket = r[method], r["bracket"]
+            if bracket is None:
+                where = "no crossing between weighings this cycle"
+            elif alert is None:
+                where = "never alerted"
+            else:
+                a, z = bracket
+                where = ("INSIDE the bracket" if a <= alert <= z else
+                         f"BEFORE it by {(a - alert).total_seconds() / 3600:.0f} h (pot still above target)" if alert < a else
+                         f"AFTER it by {(alert - z).total_seconds() / 3600:.0f} h")
+            width = "" if bracket is None else f" bracket {local(bracket[0]):%m-%d %H}-{local(bracket[1]):%m-%d %H} ({(bracket[1] - bracket[0]).total_seconds() / 3600:.0f} h)"
+            lines.append(f"      cycle {r['cycle']} watered {local(r['watered']):%m-%d %H}:{width}; first alert "
+                         f"{'-' if alert is None else local(alert).strftime('%m-%d %H')}: {where}")
+    print(chr(10).join(lines))
+
+
+def hour_score(ev, method):
+    """(hours late, hours early, hours scored) for one method against the scale."""
+    truth = truth_by_hour(ev)
+    late = early = scored = 0
+    for t, s in zip(truth, ev["methods"][method]):
+        s = "ok" if s == "not yet" else s          # region.ts spells "ok" as "not yet"
+        if t is None or s not in ("ok", "water now", "overdue"):
+            continue
+        scored += 1
+        says_water = s in ("water now", "overdue")
+        late += t == "water" and not says_water
+        early += t == "ok" and says_water
+    return late, early, scored
 
 
 def cycle_errors(ev):
@@ -930,24 +1366,195 @@ def plot_errors(results, path):
     plt.close(fig)
 
 
+def stress_record():
+    base = load_hours(10, end=SOIL_END[10])
+    utc = lambda s: datetime.fromisoformat(s).astimezone(timezone.utc)
+    stressed = inject(base, utc("2026-10-23T10:00:00-07:00"), "pull", 5, delta_y=+600, delta_cs=+0.8)
+    stressed = inject(stressed, utc("2026-10-26T08:00:00-07:00"), "shift", delta_y=-900, delta_cs=-0.3)
+    stressed = inject(stressed, utc("2026-11-01T11:00:00-07:00"), "sun", 4, delta_y=-700, delta_cs=-1.0)
+    return inject(stressed, utc("2026-11-12T08:00:00-08:00"), "shift", delta_y=+900, delta_cs=+0.6)
+
+
+def step_per_gram(ev):
+    """Units of the stored number per gram the scale gained, for each watering of sensor 10."""
+    gained = {"10-10": 461, "10-19": 363, "10-30": 192, "11-10": 219.5, "11-15": 337}
+    out = []
+    for seg in ev["model"]["segments"]:
+        for w in seg.waterings:
+            key = f"{local(w.t):%m-%d}"
+            if w.settled is not None and key in gained:
+                out.append((key, gained[key], (w.settled - w.pre) / gained[key]))
+    return out
+
+
+def compare_step(out_dir, scratch):
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    global STEP_AT
+    variants = {"12-24 h median (as before)": (12, 24), "level 24 h later (22-26 h)": (22, 26)}
+    records = {"Sensor 10 (real record)": (10, lambda: load_hours(10, end=SOIL_END[10]), ""),
+               "Sensor 11 (real record)": (11, lambda: load_hours(11, end=SOIL_END[11]), ""),
+               "Sensor 10, 4 injected disturbances": (10, stress_record, "_stress")}
+    results = {}
+    for vname, window in variants.items():
+        STEP_AT = window
+        for rname, (sensor, loader, tag) in records.items():
+            ev = evaluate(sensor, loader(), scratch, tag)
+            report(sensor, ev, f"{rname}, watering measured at {vname}")
+            results[(vname, rname)] = ev
+        print("  units per weighed gram (sensor 10): " + ", ".join(
+            f"{k} {g:g} g -> {u:.1f}" for k, g, u in step_per_gram(results[(vname, "Sensor 10 (real record)")])))
+    STEP_AT = (12, 24)
+
+    methods = [REVISED, "FUSED E1+E3", "E3 timer", "E2 cycle-relative"]
+    fig, axes = plt.subplots(1, len(records), figsize=(6.2 * len(records), 6.4), squeeze=False)
+    for ax, rname in zip(axes[0], records):
+        _style(ax)
+        base = results[(list(variants)[0], rname)]
+        cycles = [r["cycle"] for r in base["cycles"] if r["truth"] is not None]
+        reg = {c: e for c, e, _ in cycle_errors(base)["region.ts (production)"]}
+        for j, c in enumerate(cycles):
+            ax.plot([j - 0.4, j + 0.4], [reg[c] / 24] * 2, color=COLORS["region.ts (production)"], lw=2,
+                    label="region.ts (production)" if j == 0 else None)
+        for m_i, name in enumerate(methods):
+            x0 = (m_i - (len(methods) - 1) / 2) * 0.18
+            for v_i, vname in enumerate(variants):
+                errs = {c: (e, cen) for c, e, cen in cycle_errors(results[(vname, rname)])[name]}
+                xs = [cycles.index(c) + x0 + (v_i - 0.5) * 0.07 for c in cycles if c in errs]
+                ys = [errs[c][0] / 24 for c in cycles if c in errs]
+                cen = [errs[c][1] for c in cycles if c in errs]
+                filled = v_i == 1
+                for x, y, cn in zip(xs, ys, cen):
+                    ax.scatter(x, y, s=70, marker=MARKERS[name], linewidth=1.5, zorder=3,
+                               color=COLORS[name] if filled and not cn else "white", edgecolor=COLORS[name])
+                    if cn:
+                        ax.annotate("", xy=(x, y + 0.6), xytext=(x, y), arrowprops=dict(arrowstyle="->", color=COLORS[name], lw=1))
+                if v_i == 1:
+                    for c in cycles:
+                        a = {cc: e for cc, e, _ in cycle_errors(results[(list(variants)[0], rname)])[name]}.get(c)
+                        b = errs.get(c, (None,))[0]
+                        if a is not None and b is not None:
+                            j = cycles.index(c)
+                            ax.plot([j + x0 - 0.035, j + x0 + 0.035], [a / 24, b / 24], color=COLORS[name], lw=1, alpha=0.6)
+        ax.axhline(0, color=INK, lw=1)
+        ax.axhspan(-0.5, 0.5, color="#0aac23", alpha=0.08, lw=0)
+        rows = {r["cycle"]: r for r in base["cycles"]}
+        ax.set_xticks(range(len(cycles)))
+        ax.set_xticklabels([f"cycle {c}\nwatered {local(rows[c]['watered']):%m-%d}" for c in cycles], fontsize=8)
+        ax.set_ylabel("days late (+) / early (-) vs the scale", fontsize=9, color=INK)
+        ax.set_title(rname, loc="left", fontsize=10, color=INK)
+    from matplotlib.lines import Line2D
+    handles = [Line2D([], [], color=COLORS["region.ts (production)"], lw=2, label="region.ts (production)")]
+    handles += [Line2D([], [], marker=MARKERS[n], color=COLORS[n], ls="", ms=8, label=n) for n in methods]
+    handles += [Line2D([], [], marker="o", mfc="white", mec=INK2, ls="", ms=8, label="hollow: watering measured 12-24 h (as before)"),
+                Line2D([], [], marker="o", color=INK2, ls="", ms=8, label="filled: measured by the level 24 h later")]
+    fig.legend(handles=handles, loc="lower center", ncol=4, fontsize=8, frameon=False)
+    fig.suptitle("Does measuring each watering by its level 24 h later fix the late verdicts?\n"
+                 "Each pair: hollow = before, filled = 24 h level, joined by a line. Green band = within half a day. "
+                 "Arrow = never said water now before the next watering.", x=0.01, ha="left", fontsize=11, color=INK)
+    fig.tight_layout(rect=(0, 0.1, 1, 0.9))
+    path = out_dir / "watering_model_step24h_compare.png"
+    fig.savefig(path, dpi=120)
+    plt.close(fig)
+    print("\nplot:", path)
+
+
+def sweep_cases(step_h: int = 13):
+    """Disturbances written into the real records: knocks of five sizes every step_h hours, and a
+    second rise with contact capacitance 2-16 h after each real watering (a disturbance that looks
+    exactly like water). Returns (name, sensor, hours)."""
+    utc = timezone.utc
+    cases = []
+    for sensor, first in ((10, datetime(2026, 10, 20, 8, tzinfo=utc)), (11, datetime(2026, 10, 29, 8, tzinfo=utc))):
+        base = load_hours(sensor, end=SOIL_END[sensor])
+        cases.append((f"s{sensor} real", sensor, base))
+        if sensor == 10:
+            cases.append(("s10 stress", 10, stress_record()))
+        t = first
+        while t < datetime(2026, 11, 19, tzinfo=utc):
+            for dy, dcs in ((600, 1.0), (900, 1.5), (1700, 3), (3000, 5), (5000, 8)):
+                cases.append((f"s{sensor} knock {local(t):%m-%d %H} +{dy}", sensor, inject(base, t, "shift", delta_y=dy, delta_cs=dcs)))
+            t += timedelta(hours=step_h)
+        for w in pot_truth(sensor)[1]:
+            for lag in (2, 5, 9, 16):
+                at = w.astimezone(utc) + timedelta(hours=lag)
+                if at < first - timedelta(days=2) or at >= SOIL_END[sensor].astimezone(utc):
+                    continue
+                rec = copy.deepcopy(base)
+                i0 = next(i for i, h in enumerate(rec) if h["t"] >= at)
+                for h in rec[i0:]:
+                    if h["y"]:
+                        h["y"] += 2500 if sensor == 10 else 4000
+                    if h["cs"] is not None:
+                        h["cs"] += 4.0 if sensor == 10 else 10.0
+                    if h["cm"] is not None:
+                        h["cm"] += 3.0
+                cases.append((f"s{sensor} watering-like rise {local(at):%m-%d %H} (+{lag} h)", sensor, rec))
+    return cases
+
+
+def sweep(step_h: int = 13):
+    """Score the refill-aware window against the hybrid on every sweep case, by the scale."""
+    import numpy as np
+    global WINDOW
+    targets = {10: statistics.mean([4674.0, 4605.0]), 11: statistics.mean([1068.0, 1050.0])}
+    cases = sweep_cases(step_h)
+    keep = WINDOW
+    print(f"{len(cases)} records (real, stress, knocks every {step_h} h, watering-like rises); hours late (+) / early (-) vs the scale")
+    for mode in ("refill-aware", "hybrid"):
+        WINDOW = mode
+        for sensor in (10, 11):
+            errs, never, late_h, early_h, n = [], 0, 0, 0, 0
+            for name, s, rec in cases:
+                if s != sensor:
+                    continue
+                m = run(rec, SOIL_END[s].astimezone(timezone.utc))
+                weighings, waterings = pot_truth(s)
+                ev = {"model": m, "methods": {REVISED: m["state"]}, "weighings": weighings, "waterings": waterings, "target": targets[s]}
+                late, early, _ = hour_score(ev, REVISED)
+                rows = score_cycles(m, {REVISED: m["state"]}, weighings, waterings, targets[s], SOIL_END[s])
+                never += sum(1 for r in rows if r["truth"] and r[REVISED] is None)
+                errs += [(r[REVISED] - r["truth"]).total_seconds() / 3600 for r in rows if r["truth"] and r[REVISED]]
+                late_h += late
+                early_h += early
+                n += 1
+            e = np.array(errs)
+            print(f"  {mode:12s} sensor {sensor} ({n}): worst early {e.min():+.0f} h, 5th pct {np.percentile(e, 5):+.0f}, median {np.median(e):+.0f}, "
+                  f"95th {np.percentile(e, 95):+.0f}, worst late {e.max():+.0f} | cycles > 30 h early {int((e < -30).sum())} | "
+                  f"never alerted {never} | late h {late_h}, early h {early_h}")
+    WINDOW = keep
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--self-test", action="store_true")
     parser.add_argument("--out", type=Path, default=OUT_DIR)
     parser.add_argument("--scratch", type=Path, default=None, help="where region replay inputs go (default: the system temp folder)")
+    parser.add_argument("--sweep", action="store_true",
+                        help="score refill-aware against the hybrid on hundreds of disturbed copies of the records")
+    parser.add_argument("--compare-step", action="store_true",
+                        help="score the 12-24 h step against the level 22-26 h after each watering, and plot both")
     args = parser.parse_args()
     if args.self_test:
         self_test()
+        return
+    if args.sweep:
+        sweep()
         return
     args.out.mkdir(parents=True, exist_ok=True)
     import tempfile
     scratch = args.scratch or Path(tempfile.gettempdir()) / "msv4_watering_model"
     scratch.mkdir(parents=True, exist_ok=True)
+    if args.compare_step:
+        compare_step(args.out, scratch)
+        return
 
     results = {}
     for sensor in (10, 11):
         ev = evaluate(sensor, load_hours(sensor, end=SOIL_END[sensor]), scratch)
         report(sensor, ev, "(real record)")
+        trust_report(sensor, ev)
         results[f"Sensor {sensor} (real record)"] = ev
         plot_timeline(sensor, ev, args.out / f"watering_model_s{sensor}_timeline.png",
                       f"Sensor {sensor}: multi-signal watering model vs region.ts vs the scale (real record)")

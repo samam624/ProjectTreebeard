@@ -181,3 +181,439 @@ The disturbance signatures are my assumptions, not measurements.
 - Outdoor rain on MSV4.
 - A real (not injected) pull, knock or sun trip during a soil cycle.
 - Plant profiles other than "let the top dry".
+
+## Follow-up the same day: where the water lands, and a sign that needs no input
+
+**The maintainer's explanation.** Indoors, where in the pot the water goes matters. A small
+watering next to the probe reads like a large one, while the far side of the pot stays dry.
+Rain wets a pot evenly. Product constraint (maintainer): **no user input of any kind**; the
+display is the only interface.
+
+**How much wetter the probe reads than the scale, in grams of water.** Each weighing is compared
+against the reading-vs-weight line of cycles 1-2 (13.35 units/g):
+
+| Cycle | Watering | Excess over the first days | Later |
+|---|---|---|---|
+| 2 | 463 g | +27 g -> +5 g by day 3.6 | about 0 |
+| 3 | 192 g | +60 -> +44 -> +16 to +36 g (day 0.8-4.0) | +40 g on day 10.4 |
+| 4 | 219.5 g | +134 -> +108 -> +89 g (day 1.6-3.4) | (watered again on day 5.9) |
+| 5 | 337 g | +92 g on day 4.0 | |
+
+- **Measured:** after the top-ups the excess shrinks over several days but does not go to zero,
+  and it carries from one cycle into the next.
+- **Measured:** over days 1.3-3.4 the reading fell about 600 units a day in both cycle 2 and
+  cycle 4, while the pot lost 44 g a day in cycle 2 and 21 g a day in cycle 4.
+- **Not separable here:** the pour location for 10-30, 11-10 and 11-15 is not recorded. Water
+  staying on one side of the pot (the maintainer's explanation) and water staying near the
+  surface around the blade predict the same numbers.
+
+**A sign that needs no input: how fast the reading falls in the first day.** Each figure is the
+share of the watering's step lost in that window. The step is from the level before the watering
+to the peak.
+
+| Sensor | Watering | 0-24 h | 24-48 h | 48-72 h |
+|---|---|---|---|---|
+| 10 | 10-10, 461 g | 15 % | 8 % | 11 % |
+| 10 | 10-19, 463 g | 24 % | 14 % | 7 % |
+| 10 | **10-30, 192 g** | **43 %** | 16 % | 9 % |
+| 10 | **11-10, 219.5 g** | **39 %** | 13 % | 12 % |
+| 10 | 11-15, 337 g | 20 % | 14 % | 11 % |
+| 11 | 10-18, 10-27, 11-05, 11-14 (all 280-340 g in a small pot) | 6-22 % | 12-23 % | 13-20 % |
+
+- **The first-day fall separates the two top-ups (39-43 %) from all 7 full waterings (6-24 %).**
+  That is 2 top-ups against 7 full waterings: enough to see the effect, not enough to calibrate
+  a correction.
+- **Reading the step 24 h after the watering, instead of at its peak,** tightens units per
+  weighed gram from 15.0-29.2 to 11.4-17.8. The 11-10 top-up still reads high (17.8).
+
+## Measuring each watering by its level 24 h later (tested the same day)
+
+`msv4_watering_model.py --compare-step` measures each watering by the median 22-26 h after it,
+instead of 12-24 h, and scores both versions on the same records. Plot:
+[`watering_model_step24h_compare.png`](../../data/sensor_logs/studies/watering-model/watering_model_step24h_compare.png).
+
+**Units per weighed gram (sensor 10):**
+
+| Watering | 12-24 h median | 24 h level |
+|---|---|---|
+| 10-10, 461 g | 14.3 | 13.8 |
+| 10-19, 363 g | 11.6 | 11.3 |
+| 10-30, 192 g | 15.2 | 13.8 |
+| 11-10, 219.5 g | 18.7 | 18.0 |
+| 11-15, 337 g | 13.4 | 12.7 |
+
+The model already measured waterings at 12-24 h, not at the peak. The 15.0-29.2 spread quoted
+earlier was peak-based, so most of the gain from waiting had already been taken.
+
+**Verdict changes, hours late vs the scale, sensor 10 real record:**
+
+| Method | Cycle 2 | Cycle 3 | Cycle 4 |
+|---|---|---|---|
+| FUSED | +1 -> +3 | +70 -> +64 | +133 -> +132 |
+| Timer | -30 -> -29 | +64 -> +58 | +139 -> +138 |
+| Refill-aware | +1 -> +3 | -11 -> -9 | +24 -> +26 |
+
+Sensor 11 and the stress test moved by 4 h or less.
+
+**It does not fix the late verdicts.** The fixed line, the main vote, does not use the step at
+all. The level itself stays high for days after a top-up, and 11-10 still overreads at 18 units
+per gram. The verdicts that did move on the top-up cycles come from the refill-aware estimator,
+which was added to the script after the first run. That estimator is tuned on the same two top-ups.
+
+## Iteration, evening of 2026-12-07
+
+Constraint from the maintainer: no user input, and the display is the only interface. "Check
+pot" was therefore removed. A rise without a contact-capacitance rise is now taken as a watering
+(the plant-safe guess: it can only make the verdict late). It starts a cycle and never teaches.
+On the real records nothing changes, because that case never occurred.
+
+**A new score, hour by hour against the scale.** Every hour after teaching (and more than 12 h
+after a watering) where the weighings fix the pot's state is counted. When both bracketing
+weighings of a stretch are below the target, or both above it, the whole stretch is too; a
+stretch that crosses the target is interpolated only across gaps of 36 h or less. Late = the
+scale says water and the method says ok; early = the reverse.
+
+| Method | Sensor 10 late / early (of ~704 h) | Sensor 11 late / early (of ~292 h) | Stress late / early |
+|---|---|---|---|
+| region.ts (production) | 306 / 0 | 0 / 26 | 152 / 0 (of 533) |
+| Fixed line + timer | 191 / 0 | 0 / 31 | 193 / 0 |
+| Refill-aware (current) | **13 / 12** | 0 / 31 | 15 / 12 |
+
+**Variants tried (refill-aware, sensor 10 crossings for cycles 2 / 3 / 4, then hour score):**
+
+| Variant | s10 cycles | s10 late / early | s11 |
+|---|---|---|---|
+| As built: derived soil capacitance, partial below 50 % | +1 / -11 / +24 | 13 / 12 | -28 h |
+| Partial threshold 35 %, 45 %, 55 % or 65 % | identical | identical | identical |
+| Refill rule always on (no threshold) | +2 / -11 / +24 | 14 / 12 | **-87 h** (67 h early) |
+| Refill measured on Cm + Cd - air (salt-flat) | +1 / +34 / +133 | 155 / 0 | -28 h |
+| Refill measured on the stored number | +1 / +37 / +133 | 158 / 0 | -28 h |
+| Refill measured 6-12 h after the watering | +5 / -8 / +39 | 32 / 9 | -20 h |
+| Refill measured 12-18 h after | +0 / -17 / +31 | 19 / 18 | -27 h |
+| Refill measured 22-26 h after | +3 / -9 / +26 | 17 / 10 | -31 h |
+| Learned dry-end slope x0.5 | identical | 13 / 12 | |
+| Learned dry-end slope x2 | +1 / +4 / +62 | 54 / 0 | |
+| No dryness carried over from before the watering | +1 / +27 / +100 | 115 / 0 | |
+
+**What this establishes (measured on these records):**
+- **The salt-flat reading cannot replace derived soil capacitance.** Measured on it, or on the
+  stored number, the top-ups read as full waterings. Only derived soil capacitance sees them as
+  partial, so the fertilizer risk cannot be engineered away by a channel swap (see below).
+- **The capacitance refill agrees with the scale.** Refill as a share of the taught step, against
+  the scale's gain as a share of the mean full gain (412 g):
+
+  | Watering | Capacitance | Scale | Stored number |
+  |---|---|---|---|
+  | 10-10 | 1.08 | 1.12 | 1.22 |
+  | 10-19 | 0.92 | 0.88 | 0.78 |
+  | 10-30 | 0.39 | 0.47 | 0.54 |
+  | 11-10 | 0.58 | 0.53 | 0.76 |
+  | 11-15 | 0.87 | 0.82 | 0.84 |
+
+  The RMS error is 0.055 for capacitance and about 0.12 for the stored number. This is
+  independent of the crossing scores.
+- **Most of the gain on the top-ups comes from the dryness carried over from before the watering.**
+  The pot was 47 h and 76 h past the line when it was topped up. That term relies on a dry-end
+  slope learned at teaching: halving the slope changes nothing, doubling it costs +15 h and +38 h.
+  The per-watering slopes (0.014-0.035 pF/h) fall inside that safe range.
+- **The 219.5 g cycle's +24 h comes from waiting 24 h for the refill measurement;** measuring
+  earlier does not help. The pot crossed its target 1.5 h after that watering.
+
+**Inferred from the direction of the 10-14 cup test, not tested:** salt raises derived soil
+capacitance. So a fertilized full watering still reads as full, and a fertilized top-up may read
+as full, which brings back the old lateness. Neither produces an early, overwatering verdict.
+Dryness at the dry end would also be under-read, which is late-biased too.
+
+**A cost of the assumed-watering rule** (synthetic rises of +1700 or +3000 units and +3 or +5 pF
+with no contact-capacitance rise, written into sensor 10):
+
+| When the rise happened | Effect |
+|---|---|
+| During the 11-12 cycle | crossings unchanged; hour score 44-80 h late (from 13) |
+| During the 10-23 cycle | cycle 3 is +96 to +115 h late and cycle 4 never fires |
+
+Because the rise is accepted as water, it is never spliced out, and the fixed line reads it as
+water for good. Every error is late, never early. This is the next thing to fix: for example,
+re-teach the line from the next two confirmed waterings after an unconfirmed rise.
+
+## The watering window, late on 2026-12-07
+
+The maintainer's assessment: the detection is solid and the window is not. Everything below is
+offline, scored against the scale on the same records. The default verdict is now `WINDOW = "hybrid"`
+in the script. Its final form and the full test are under "Making the window solid" below.
+
+**1. The pot dries in proportion to the water it still holds (measured, scale only).** A drydown
+toward a dry asymptote, `m(t) = m_dry + A_c·exp(−k t)`, was fitted to every weighing taken at least
+12 h after a watering. It used one `m_dry` and one `k` per pot, and one amplitude per cycle:
+
+| Pot | Weighings | Exponential fit | One linear rate |
+|---|---|---|---|
+| Sensor 10 (Alocasia) | 49 in 4 cycles | m_dry 4295 g, k 0.098/day (half-life 7.1 d), **16.5 g RMS** | 39.7 g/day, 32.3 g RMS |
+| Sensor 11 (Begonia) | 14 in 2 cycles | m_dry 992 g, k ≥ 0.20/day (the grid's upper edge), **4.5 g RMS** | 32.2 g/day, 22.6 g RMS |
+
+The fit explains the slowdown that was read earlier as a change in the pot or the season:
+sensor 10 dried at 56, 39, 16 and 21 g/day in cycles 1-4 because each cycle started drier.
+The timer in every window so far debits a fixed amount per hour. A pot left past the line
+therefore ran up a deficit of 1.35-1.48 steps, where the scale shows 0.29-0.52 steps.
+
+**2. No channel holds its absolute level against the scale across cycles.** Each channel was fitted
+to the weight (with tip temperature), and the residuals were then averaged within each cycle. The
+figures are grams of water:
+
+| Channel | S10 cycle 1 | S10 cycle 2 | S10 cycle 3 | S10 cycle 4 | S11 cycle 1 | S11 cycle 2 |
+|---|---|---|---|---|---|---|
+| Stored number | −22 | −12 | −43 | **+169** | −52 | **+113** |
+| Derived soil capacitance | −26 | 0 | −25 | **+137** | −73 | **+138** |
+| Cm + Cd − air | −46 | +5 | −42 | **+201** | −60 | **+122** |
+
+A fixed line will therefore drift by days after any event that shifts the level. Differences are
+not affected by the shift: the refill agrees with the scale at 0.055 RMS (see above).
+
+**3. The probe does not yet recover the drydown constant.** The same exponential was fitted to
+daily medians within each cycle. Derived soil capacitance decays about 2× fast on both pots:
+0.11-0.21/day on sensor 10 and 0.45-0.55/day on sensor 11. The stored number decays about 2× slow on
+sensor 10 (0.054-0.059/day) but matches the scale on sensor 11 (0.18-0.25/day). The blade
+sees the top of the pot dry faster than the pot as a whole.
+
+**4. A level-free water balance.** After teaching, this window never reads the absolute level. Each
+watering adds its measured refill (a difference) to the balance carried into it, capped at full.
+Between waterings the balance follows the exponential drydown. The decay constant comes from the
+taught interval and the line's height above the dry asymptote, `a`, in steps:
+`(1 + a)·e^(−kT) = a`. The scale gives `a` of about 0.84 for sensor 10 (345 g above m_dry ÷ 412 g
+per full step) and about 0.26 for sensor 11. With 0.84, the formula reproduces sensor 10's 0.095/day.
+
+Each cell gives the hours late (+) or early (−) for each scored cycle, then late / early hours.
+The knock rows are the synthetic rises with no contact-capacitance rise described above:
+
+| Window | S10 real | S11 real | Knock 10-23 +1700/+3 pF | Knock 10-23 +3000/+5 pF | Knock 11-12 +1700/+3 pF | Knock 11-12 +3000/+5 pF |
+|---|---|---|---|---|---|---|
+| Refill-aware (previous default) | +1/−11/+24, 13 L / 12 E | −28, 0 / 31 | −8/+96/**never**, 224 / 8 | +61/+115/**never**, 304 / 0 | 44 / 12 | 80 / 12 |
+| Balance, linear debit | −4/−11/+24, 12 / 88 | −113, 0 / 52 | +25/−11/+24, 37 / 84 | 72 / 76 | 24 / 88 | 24 / 88 |
+| Balance, exponential, a = 1.0 | −6/−11/+24, 12 / 18 | **−85**, 0 / 50 | +24/−4/+24, 36 / 5 | 85 / 0 | 24 / 18 | 31 / 18 |
+| Hybrid, a = 1.0, first version (superseded below) | +1/−11/+24, 13 / 12 | −28, 0 / 31 | +24/−4/+21, 33 / 5 | +56/+18/+24, 85 / 0 | 13 / 12 | 32 / 12 |
+
+- **The balance is not a replacement.** On its own it fires 71-113 h early on sensor 11's one
+  scored cycle at any `a` from 0.25 to 3. That record wants `a` of about 0.25 where sensor 10 wants
+  about 0.84, so `a` is a property of the pot. One scored cycle, against a hindsight target, is
+  not enough to learn it.
+- **The hybrid.** Until an unconfirmed rise occurs, the hybrid is the refill-aware window. From an
+  unconfirmed rise onward in that segment, the verdict comes from the balance, which runs from
+  teaching as a shadow and carries its own state. That is exactly when the absolute level can no
+  longer be trusted. On the real records it changes nothing. In every knock test it fires every
+  cycle, where the refill-aware window never fired in cycle 4 after a 10-23 knock. Across `a` from
+  0.5 to 1.5 every knock cycle still fires. At 0.5 the 10-23 knocks are 74 and 126 h late; at 1.5
+  they are 24 and 73 h late, with up to 38 early hours.
+- **Still assumed:** the knock signatures are synthetic. A real knock has not been recorded.
+- **Not fixed:** sensor 11's −28 h, where the target is hindsight. Sensor 10's cycle 4 at +24 h: the
+  pot was already at the target 1.5 h after that top-up, and the refill is measured at 24 h.
+
+**Confirmation run (same evening, at the maintainer's request):**
+- **The real records are unchanged.** The hybrid's states and values are identical to the
+  refill-aware window, hour by hour, on sensor 10, sensor 11 and the four-disturbance stress record.
+  None of them contains an unconfirmed rise, so the fallback never engages on real data.
+- **Knock sweep.** Knocks of +900/+1.5 pF, +1700/+3 pF and +3000/+5 pF were injected into sensor
+  10 every 61 h from 10-21 to 11-15: 33 cases. In late plus early hours against the scale, the
+  hybrid was better in 21, the same in 10 and worse in 2. The 11-10 08:00 knock lands 7 h after the
+  small 11-10 watering, so the knock is the watering-shaped rise there. In those 2 cases (+900 and
+  +1700) the hybrid went from 41-45 late / 12 early to **1 late / 84 early**: early, which is the
+  overwatering direction. That has not been traced yet. In the 10 unchanged cases the knock passed as a
+  confirmed watering, which no window can catch. Two of those still never fire in cycle 4.
+  The knock signature remains an assumption.
+- **The drydown out of sample.** A curve fitted on sensor 10's cycles 1-2 only (m_dry 4345 g,
+  k 0.110/day) predicted cycles 3 and 4 from each cycle's first weighing. The errors were
+  **17.9 and 7.6 g RMS** (+35 and +4 g at the end). One linear rate from the same cycles gave
+  82.3 and 62.0 g RMS (−171 and −111 g at the end).
+
+### Making the window solid (night of 2026-12-07)
+
+The maintainer asked for this to be "super solid". The 33-case sweep above was too small. The
+script now carries the full test as `python MSV4/scripts/msv4_watering_model.py --sweep`. It covers
+501 records: the real and stress records, knocks of five sizes (+600 to +5000 units, +1 to +8 pF)
+every 13 h through both soil tests, and a watering-like rise (with contact capacitance) 2-16 h after
+every real watering. Each is scored against the scale. That sweep found four defects. Each is
+fixed, and each fix has a self-test that fails when the fix is removed (mutation-checked):
+
+1. **A rise during a watering's first 24 h ended that watering before its refill was measured.**
+   This was the cause of the two early cases above. A rise 7 h after the 11-10 top-up was booked as
+   a new watering, the real watering's refill was never measured, and the rise's own refill came
+   out negative and was floored to zero. A second pour does the same. Now any rise within 24 h of
+   the last pour is merged into that watering (`pour merged`), and its refill is measured after the
+   last pour.
+2. **A watering with no balance before it was taken as already dry.** A knock in the very hour
+   teaching finished fired 137 h early. It is now taken as leaving the pot full.
+3. **The two pots disagree on which channel reads a refill.** On sensor 10, derived soil
+   capacitance matches the scale (0.055 RMS) and the stored number over-reads top-ups. On sensor 11
+   it is the other way round: the 11-05 and 11-14 waterings added similar weight but read 19.6
+   against 28.9 pF of capacitance refill, while the stored-number steps were 10,760 and 10,628.
+   With capacitance alone, the fallback fired 62-84 h early on sensor 11 knocks. The balance now
+   credits the larger of the two refills. A disagreement can then only delay the verdict, in line
+   with this record's rule that errors go late, never early.
+4. **A step whose jump hour is hot was booked as a watering, even a fall.** This could not be
+   reached in practice: a hot hour is already a pause, and the return splice measured an injected
+   −1500 as −1500. The class is removed, and the docstring now says how hot hours are handled.
+
+**Result (`--sweep`, hours against the scale):**
+
+| | S10 refill-aware | S10 hybrid | S11 refill-aware | S11 hybrid |
+|---|---|---|---|---|
+| Worst early alert | −83 h | **−23 h** | −121 h | **−31 h** |
+| 5th percentile | −11 | −11 | −64 | −28 |
+| Median | +1 | +7 | −28 | −22 |
+| 95th percentile | +115 | +104 | −2 | −3 |
+| Worst late alert | +210 | +210 | +11 | +11 |
+| Cycles alerted > 30 h early | 13 | **0** | 22 | **2** |
+| Cycles never alerted | 151 | **51** | 45 | **27** |
+| Late hours / early hours | 40,136 / 2966 | 32,782 / 2103 | 0 / 6136 | 0 / 4986 |
+
+- **On the real and stress records the hybrid is identical, hour by hour, to the refill-aware
+  window:** sensor 10 +1/−11/+24 h, sensor 11 −28 h.
+- **The 4 knocks first reported above, now:**
+
+  | Knock | Refill-aware | Hybrid, final |
+  |---|---|---|
+  | 10-23, +1700/+3 pF | −8/+96/never, 224 late h | +46/+43/+65, 141 late h, 0 early h |
+  | 10-23, +3000/+5 pF | +61/+115/never, 304 late h | +86/+69/+77, 219 late h, 0 early h |
+  | 11-12, +1700/+3 pF | 44 late h | 44 late h (unchanged) |
+  | 11-12, +3000/+5 pF | 80 late h | 87 late h |
+
+  Crediting the larger refill made these later than the capacitance-only figures in the table
+  above, which it supersedes. That is the price of never being early.
+- **Rejected on the same sweep:**
+  - Never earlier than the taught interval after the last confirmed watering: 51,543 late hours,
+    210 cycles never alerted.
+  - A plain timer from the last rise: 59,605 late hours, 280 never alerted.
+  - A fixed line on derived soil capacitance: on sensor 11, 63-74 h early on the real record,
+    because its capacitance flattens toward its own floor at the dry end.
+  - The balance alone, without the fallback structure: sensor 10's real cycle 4 goes to +55 h,
+    and sensor 11's tail reaches −50 h.
+- **What no window here can handle:** a disturbance with every watering signature, where the stored
+  number, derived capacitance and contact capacitance all rise and stay up. It is taken as water
+  and the fixed line keeps it. These cases are most of the remaining never-alerted cycles and the
+  +210 h tail. Nothing in the signals separates them from a watering.
+- **Still synthetic:** every knock and watering-like rise in the sweep. No real one has been
+  recorded. The real-record verdicts rest on 4 scored cycles in 2 pots.
+
+**Where the window sits, against where the maintainer watered (measured):** in sensor 10's cycles
+2-4 the maintainer watered at 4520, 4424 and 4485 g. That was 2.9, 8.1 and 3.3 days after the window first
+said overdue, and 120-216 g below the 4640 g it is scored against. The window's timing against
+4640 g is now within a day in all three cycles. If the 4640 g point is itself too wet for the
+plant, that is a choice of target, which this replay cannot make.
+
+**Outdoor data for later (sensor 1, an MSV2;
+[`MSV2/docs/MSV2_SENSOR1_VS_WEATHER_2026-12-07.md`](../../MSV2/docs/MSV2_SENSOR1_VS_WEATHER_2026-12-07.md)):**
+- Every rain of about 3 mm or more since 10-21 caused a jump, and every jump came during rain.
+- The jump size does not follow the amount of rain: peaks of 350-375 whether 3 mm or 70 mm.
+- Temperature effect: -0.27 counts/°C.
+
+This is a different readout, so none of its numbers transfer. Once the sealed MSV4s are outdoors,
+the same weather-gauge comparison will test whether the capacitance refill can tell a light rain
+from a soaking, which the MSV2 cannot.
+
+### Review fixes (evening of 2026-12-07)
+
+A read-only review of the model, the cloud and both displays found these. Each was reproduced
+before it was changed; "measured" below means replayed on the real records.
+
+**A watering during a receiver outage was subtracted (fixed).** With three hours of telemetry
+hidden around each real watering, the old model spliced the rise away as handling and showed
+WATER NOW or OVERDUE for the next day. Now an absence that nothing measured as air (only missing
+hours or too-hot hours) is booked as a watering when the stored number rose more than a step, the
+derived soil capacitance more than the taught floor, and the contact capacitance above the
+highest of the hours before it. An absence measured as air is still spliced, because that is a
+reseat. Measured:
+
+| | Hidden waterings booked as waterings | Hours of WATER NOW in the 24 h after recovery | False across-gap waterings (3 h blanked away from waterings) |
+|---|---|---|---|
+| Sensor 10 | 5 of 5 | 0, 0, 1, 1, 0 | 0 of 104 |
+| Sensor 11 | 4 of 4 | 0 in every case | 0 of 89 |
+
+**Heat restarted calibration (fixed).** Board 5 (sensor 14) had four warm hours on 12-05, 16 h
+after its 12-04 22:00 insertion. Any absence in the first 24 h started a new segment, so the
+model recorded a second insertion. An absence of only hot or missing hours no longer starts a
+segment. Sensor 14 now has one insertion (12-04 22:00), with the 12-05 hours spliced (+235).
+
+**A knock merged into a teaching watering taught (fixed).** A rise without the contact
+capacitance, inside a watering's 24 h settling window, was merged as a second pour and the
+watering still taught. The merged watering is now marked unconfirmed: it does not teach, and
+after teaching the window treats it as doubted. Self-test: a +1700 rise 10 h after the first
+teaching watering, with Cm flat, leaves teaching to the next two confirmed waterings.
+
+**A boot without an air value (partly fixed).** Without the boot's Cd in air, the soil
+capacitance and refill channel are missing. Two changes:
+- The contact capacitance alone now confirms a watering when there is no soil capacitance.
+- A watering without the refill channel goes to the balance, which measures the refill on the
+  stored number as a difference.
+
+Measured, with the channel withheld:
+
+| | Sensor 10 cycles 2 / 3 / 4 | Sensor 11 cycle 2 |
+|---|---|---|
+| Intact | +1 / −11 / +24 h | −28 h |
+| Withheld after teaching, before | +1 / +70 / +133 h (review) | |
+| Withheld after teaching, now | +1 / +19 / +55 h | −23 h |
+| Withheld from the start, before | never taught | never taught |
+| Withheld from the start, now | +5 / +19 / +55 h | −23 h |
+
+The intact records are unchanged. 501-case sweep, before → after these fixes:
+- Sensor 10 hybrid: never alerted 51 → 37; late hours 32,782 → 31,429; early hours 2,103 → 2,105;
+  worst early −23 h both times.
+- Sensor 11 hybrid: never alerted 27 → 22; early hours 4,986 both times.
+
+**What the scores can and cannot say (measured, `trust_report()`).** Sensor 10, refill-aware
+window, first alert against the bracket of weighings around the scale's crossing:
+
+| Target | Cycle 2 | Cycle 3 | Cycle 4 | Hours the scale labels dry / above |
+|---|---|---|---|---|
+| 4640 g (mean before the two teaching waterings, scale-led overwatering) | inside (18 h bracket) | inside (34 h) | 8 h after (17 h) | 448 / 258 |
+| 4580 g | 39 h before | 71 h before (153 h bracket) | inside (21 h) | 170 / 383 |
+| 4520 g (a recovery watering) | 55 h before | 71 h before | 57 h before | 1 / 443 |
+
+The target moves the verdict more than any tuning here did. The scale shows when the pot reached a
+weight; whether that weight is the right time to water is a separate question the scale cannot
+answer. Neither row is a healthy target. The maintainer stated on 12-07 that following the scale
+overwatered this plant, and the later waterings were reduced to let it recover. Sensor 11 has 0 hours the scale can label dry, and its only crossing bracket is 124 h
+wide (11-09 12:00 to 11-14 17:00). Its alert falls inside it, so the reported −28 h has no
+knowable sign. Paused hours after teaching on the real records: 0 of 756 (sensor 10) and 0 of 552
+(sensor 11).
+
+**The pothos half-pull (real, sensor 14).** The maintainer pulled the blade about half-way out,
+with no water, between the 17:16:55 reading and the 17:21 message.
+
+| Reading | Stored number | Rsoil | Cm | Cd | Soil-coupled |
+|---|---|---|---|---|---|
+| 17:16:55 | 13,340 | 20.4 kohm | 27.9 pF | 30.56 pF | 34.5 pF |
+| 17:26:58 | 11,392 | 31.9 kohm | 21.2 pF | 28.39 pF | 25.6 pF |
+| 17:36:55 | 11,331 | 32.4 kohm | 20.0 pF | 28.16 pF | 24.2 pF |
+
+Every channel fell together and in the ratio drying gives. Same clock hour, one day apart: the stored
+number fell 709 and the derived soil capacitance 1.18 pF over the day before the pull; the pull took
+1,876 and 2.9 pF (hourly means 16:00 -> 17:00: 13,238 -> 11,362, 8.21 -> 5.31 pF). That is about
+2.5 days of this pot's drying on both channels at once, in one 10-minute reading. Direction and channel
+ratio cannot tell less blade in the soil from drier soil; only the speed can.
+
+After the step the number kept falling faster than drying: -125 in the next hour and -73 in the one after
+(hourly means 17:00 -> 18:00 -> 19:00), against about -30/h for the day before. The soil is still
+settling around the moved blade. The step test splices the jump; this tail is read as drying.
+
+**The model missed it at first: a fix (2026-12-07 evening).** The 13:00 hour before the pull was paused for heat.
+The model handled a heat-paused hour like an absence: it spliced the return after three in-soil hours
+and shut the step test for four more. Its three settle hours were 14:00, 16:00 and 17:00, so the splice
+took -1,014 of the pull into its offset and the step test never looked at it. The rest read as
+drying. But a heat-paused hour is measured with the probe IN the soil: nothing was absent. Heat-only
+pauses are no longer splices. The step test reaches back across them for its four before-hours (at most
+12 h, never across a splice or a shift) and corrects the drying trend over the real distance between the
+window centres. Now:
+
+| | Before the fix | After |
+|---|---|---|
+| Event at 13:00-14:00 | return (spliced), -1,014 | none |
+| Event at 17:00 | none | shift, dy -1,759, soil C -3.02 pF |
+| Level 16:00 / 17:00 / 19:00 | 12,964 / 13,978 / 12,016 | 13,198 / 13,198 / 12,996 |
+
+The fix changes nothing on the real records: the sensor 10 and 11 replay output is byte-for-byte
+identical, and the sweep is unchanged (hybrid never alerted 37 and 22, late hours 31,429 and 0).
+Two self-tests pin it: a -1,800 fall 4 h after a hot hour must be one shift within 150 of -1,800, and
+a watering 4 h after a hot hour must still be booked. With the fix taken out, the first fails as the
+real record did (the splice took -900 of the -1,800).
+This was not specific to a pull: before the fix, a watering in the four to six hours after any
+heat-paused hour was never seen as a step.
