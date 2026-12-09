@@ -96,8 +96,9 @@ local-only WiFi mode (which never pulls the cloud's answer) or one whose cloud a
   "Default air Cd"). Flashed to build two only, as the FORCED first-time setup build, at the
   maintainer's request to return it to setup mode. Boot log: `forced setup mode; no saved phone setup
   choice found`, BLE deferred. Its storage still holds sensor 14's test record (`1 stored
-  sensor(s)`). The main receiver is still on v3, and `receiver-snapshot` with the default is not
-  deployed.
+  sensor(s)`). Later on 12-09 (maintainer's go) `receiver-snapshot` with the default was deployed, and
+  the main receiver (COM16, MAC 28:84:85:46:70:d8) was flashed with the normal `default-air-v1`
+  build: `/device` reports it and uploads return HTTP 200.
 - **`slope-local-v4`, built 2026-12-08 ~23:40.** On build two (COM4, MAC 28:84:85:27:9a:d8, local-only
   mode) since ~23:50; the main receiver stays on v3, which already has the title it wants.
   - Local-only restart, measured 12-09 on build two:
