@@ -92,7 +92,19 @@ local-only WiFi mode (which never pulls the cloud's answer) or one whose cloud a
   "waiting for a watering". Then build two (COM4, MAC 28:84:85:27:9a:d8, default build without
   `WiFiCredentials.h`): boot log shows the v3 build, `0 stored sensor(s)`, still in first-time setup
   with BLE deferred, as it was left. Its local-only test needs setup finished in local-only mode.
-- **Built 2026-12-08 ~23:40, NOT yet flashed: `slope-local-v4`.**
+- **`slope-local-v4`, built 2026-12-08 ~23:40.** On build two (COM4, MAC 28:84:85:27:9a:d8, local-only
+  mode) since ~23:50; the main receiver stays on v3, which already has the title it wants.
+  - Local-only restart, measured 12-09 on build two:
+    - After boot the rule ran at once (no 30-minute wait).
+    - First try (reset after one sensor-14 reading, mid-hour): 0 stored sensors. As designed, only
+      finished hours are kept.
+    - Second try:
+      - Sensor 14 heard at 00:16:57 and 00:26:57; the hour closed at local 7,200,000 ms.
+      - Reset at 00:33. Boot: `1 stored sensor(s); clock waiting for a probe to measure the time off`.
+      - The rule ran 3 s after sensor 14's next wake (00:36:57), i.e. the clock was measured by the
+        stored probe.
+    - Not yet seen: an air reference learned and kept by a local-only unit. Sensor 14 went into soil
+      before this unit's record started, so this unit has no air hours for it.
   - Default title "Plant Monitoring Center" (maintainer). It replaces "Display Center", which stays the
     app's name on the setup screen and the phone manifest. On boot a saved title still at an earlier
     factory default ("MSV2 Garden" or "Display Center") is moved to the new default and the ui
