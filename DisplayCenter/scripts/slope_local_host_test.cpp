@@ -129,6 +129,7 @@ static void scenarioSilence();
 static void scenarioAirMedian();
 static void scenarioInterruptedSave(bool powerCut);
 static void scenarioClockWithoutProbe();
+static void scenarioDefaultAir();
 
 int main(int argc, char** argv)
 {
@@ -222,6 +223,7 @@ int main(int argc, char** argv)
   scenarioInterruptedSave(true);
   scenarioInterruptedSave(false);
   scenarioClockWithoutProbe();
+  scenarioDefaultAir();
 
   printf(failures ? "%d check(s) failed\n" : "SlopeLocal.h host test: all checks passed\n", failures);
   return failures ? 1 : 0;
@@ -340,4 +342,27 @@ static void scenarioClockWithoutProbe()
   CHECK(slopeClockResolved, "clock only: a saved clock with no stored probe starts at once");
   for (int k = 0; k < 3; k++) step(true);
   CHECK(slot() != nullptr && slot()->hasAnswer, "clock only: the rule answers within the first readings, not after 30 min");
+}
+
+// 2026-12-09 (maintainer): a probe that went into soil before this receiver saw it in air has no air
+// reference of its own. It uses the global default instead of "no air reference", never keeps the
+// default as its own, and takes the cloud's value when one arrives.
+static void scenarioDefaultAir()
+{
+  fresh();
+  w = 0.95;
+  for (int k = 0; k < 6 * 6; k++) step(false); // 6 h, in soil from the first reading
+  const SlopeSlot* sl = slot();
+  CHECK(sl != nullptr && sl->hasAnswer && sl->reason != slope_rule::REASON_NO_AIR, "default air: not 'no air reference' (%s)", verdictName());
+  CHECK(sl != nullptr && sl->cdAirDefault && std::fabs(sl->cdAirUsed - slope_rule::DEFAULT_AIR_CD_PF) < 1e-4,
+        "default air: uses the global %.4f pF (used %.4f)", slope_rule::DEFAULT_AIR_CD_PF, sl ? sl->cdAirUsed : NAN);
+  CHECK(sl != nullptr && !(sl->storedCdAir > 0) && !sl->cdAirLearned, "default air: never kept as the probe's own");
+  restart(0.2);
+  for (int k = 0; k < 6; k++) step(false);
+  sl = slot();
+  CHECK(sl != nullptr && !(sl->storedCdAir > 0) && sl->cdAirDefault, "default air: still the default after a restart");
+  slopeLocalSetStoredCdAir(SENSOR, 13.50f);
+  for (int k = 0; k < 6; k++) step(false);
+  sl = slot();
+  CHECK(sl != nullptr && !sl->cdAirDefault && std::fabs(sl->cdAirUsed - 13.50) < 1e-4, "default air: the cloud's value replaces it");
 }

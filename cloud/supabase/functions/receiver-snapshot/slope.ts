@@ -117,8 +117,13 @@ export type SlopeStatus = {
   lastWateredHour: number | null;
   hoursSinceWatering: number | null;
   cdAir: number | null;
-  cdAirSource: "stored" | "auto" | "none";
+  cdAirSource: "stored" | "auto" | "default" | "none";
 };
+
+// 2026-12-09 (maintainer): the air Cd every MSV4 probe falls back to when it has none of its own (no
+// stored value, no air hours in its record or before a reset). Sensor 14's (pothos), taken as global
+// for now, to be refined. The receiver's copy is SlopeRule.h DEFAULT_AIR_CD_PF; keep them equal.
+export const DEFAULT_AIR_CD_PF = 23.7825;
 
 // earlierAirCd: the probe's air Cd from air hours older than the served record (a calibration reset
 // cuts the record; the probe's air reference is the board's, not the pot's). Used only when neither a
@@ -131,11 +136,12 @@ export function slopeStatus(rows: BalanceRow[], storedCdAir: number | null, nowH
   });
   if (!rows.length) return none("no hours");
   const auto = storedCdAir === null ? (autoAirCd(rows) ?? earlierAirCd) : null;
-  const cdAir = storedCdAir ?? auto;
-  const cdAirSource = storedCdAir !== null ? "stored" : auto !== null ? "auto" : "none";
+  const cdAir = storedCdAir ?? auto ?? DEFAULT_AIR_CD_PF;
+  const cdAirSource = storedCdAir !== null ? "stored" : auto !== null ? "auto" : "default";
   const base = { cdAir, cdAirSource } as const;
   // The rule reads soil capacitance, which needs the board's Cd in air (stored, or taken from the air
-  // hours before its first insertion). Without it there is no slope, only the backstop: say so.
+  // hours before its first insertion, or the global default). Unreachable since the default; kept as
+  // a guard.
   if (cdAir === null) return none("no air reference", { ...base, uncertain: true });
   const run = runBalance(rows, cdAir);
   if (!run.segments.length) return none("never in soil", { ...base, learning: true });
@@ -208,7 +214,9 @@ export function slopeAutoCalRow(raw: BalanceRawSensor, nowMs: number, verbose = 
     // 2026-12-08: the probe's air Cd (pF) the rule used, stored or taken from its air hours. A
     // receiver keeps it for its own copy of this rule (DisplayCenter SlopeLocal.h), which runs when
     // the cloud does not answer and has not itself seen the probe's air hours.
-    airCdPf: status.cdAir,
+    // The global default is not this probe's: never sent, so a receiver does not keep it as the
+    // probe's own and can still learn the real one from air hours it sees.
+    airCdPf: status.cdAirSource === "default" ? null : status.cdAir,
   };
   if (!verbose) return row;
   return {

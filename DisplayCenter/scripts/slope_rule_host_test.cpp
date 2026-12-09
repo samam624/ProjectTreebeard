@@ -49,7 +49,8 @@ int main()
     }
     else if (strcmp(tok[0], "HOURLY") == 0)
     {
-      const double cdAir = has(stored) ? stored : autoAirCd(rows);
+      const double autoCd = autoAirCd(rows);
+      const double cdAir = has(stored) ? stored : has(autoCd) ? autoCd : DEFAULT_AIR_CD_PF;
       const Run run = runBalance(rows, cdAir);
       const Hourly sl = slopeHourly(run);
       for (size_t i = 0; i < sl.state.size(); i++)

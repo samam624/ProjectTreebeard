@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { autoAirCd, runBalance } from "../../cloud/supabase/functions/receiver-snapshot/water-balance.ts";
-import { slopeBounds, slopeHourly, slopeStatus } from "../../cloud/supabase/functions/receiver-snapshot/slope.ts";
+import { DEFAULT_AIR_CD_PF, slopeBounds, slopeHourly, slopeStatus } from "../../cloud/supabase/functions/receiver-snapshot/slope.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const fixtureDir = resolve(here, "../../cloud/supabase/functions/receiver-snapshot/fixtures");
@@ -21,6 +21,13 @@ const work = mkdtempSync(join(tmpdir(), "slope-cpp-"));
 const exe = join(work, process.platform === "win32" ? "slope_rule_host_test.exe" : "slope_rule_host_test");
 execFileSync(cxx, ["-std=c++17", "-O2", "-Wall", "-Wextra", "-Werror", "-Wno-unused-result", "-o", exe, join(here, "slope_rule_host_test.cpp")],
   { stdio: "inherit", env: { ...process.env, PATH: `C:/msys64/ucrt64/bin;${process.env.PATH}` } });
+
+// The global air Cd fallback (2026-12-09) must be the same number on both sides.
+{
+  const h = readFileSync(resolve(here, "../arduino/Treebeard_ESP32_Display_Runtime/SlopeRule.h"), "utf8");
+  const m = h.match(/static const double DEFAULT_AIR_CD_PF = ([0-9.]+);/);
+  assert.ok(m && Number(m[1]) === DEFAULT_AIR_CD_PF, `SlopeRule.h DEFAULT_AIR_CD_PF ${m?.[1]} vs slope.ts ${DEFAULT_AIR_CD_PF}`);
+}
 
 const files = readdirSync(fixtureDir).filter((f) => f.startsWith("water-balance-") && f.endsWith(".json"));
 assert.ok(files.length >= 10, `found ${files.length} fixtures`);
@@ -61,6 +68,11 @@ for (const base of ["water-balance-sensor10.json", "water-balance-sensor11.json"
   mk("earlyrise", knockAt(clone(src.rows), at(0.08), 2200, 0));
   mk("hot", hotAt(hotAt(clone(src.rows), at(0.45), 5), at(0.7), 3));
   mk("air-then-gap", dropAt(airAt(clone(src.rows), at(0.25), 10), at(0.5), 20));
+  // No air reference of its own (no stored value, record starts in soil): the global default.
+  const dry = (r) => (r.open ?? 0) >= 0.5 || r.y === null || (r.rsoil !== null && r.rsoil !== undefined && r.rsoil > 50000);
+  let first = 0;
+  while (first < n && dry(src.rows[first])) first++;
+  variants.push({ name: `${base.replace(".json", "")}-noair`, cdAir: null, rows: clone(src.rows.slice(first)), cutStep: 7 });
 }
 const cases = [
   ...files.map((file) => {
@@ -81,7 +93,7 @@ for (const { name: file, cdAir, rows, cutStep } of cases) {
   }
   expected.push({ kind: "C", name: file });
   input += "HOURLY\n";
-  const sl = slopeHourly(runBalance(rows, src.cdAir === null ? autoAirCd(rows) : src.cdAir));
+  const sl = slopeHourly(runBalance(rows, src.cdAir === null ? (autoAirCd(rows) ?? DEFAULT_AIR_CD_PF) : src.cdAir));
   for (let i = 0; i < sl.state.length; i++) expected.push({ kind: "H", file, i, state: sl.state[i], percent: sl.percent[i], ratio: sl.ratio[i] });
   const cuts = [];
   for (let cut = 1; cut < rows.length; cut += cutStep) cuts.push(cut);

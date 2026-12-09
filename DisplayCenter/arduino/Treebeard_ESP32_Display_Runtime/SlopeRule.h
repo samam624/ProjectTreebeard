@@ -714,6 +714,10 @@ static inline const char* stateText(State s)
   return "?";
 }
 
+// 2026-12-09 (maintainer): the air Cd a probe falls back to when it has none of its own. Sensor 14's,
+// global for now, to be refined. Equal to slope.ts DEFAULT_AIR_CD_PF (verify_slope_rule_cpp.mjs checks).
+static const double DEFAULT_AIR_CD_PF = 23.7825;
+
 struct Status
 {
   bool ready = false;
@@ -727,6 +731,7 @@ struct Status
   double hoursSinceWatering = NA;
   double cdAir = NA;
   bool cdAirAuto = false;
+  bool cdAirDefault = false;  // cdAir is DEFAULT_AIR_CD_PF, not this probe's
   // Receiver only: the hour the current measurement period (the run's last segment) starts, NA none.
   double segmentStartHour = NA;
 };
@@ -737,8 +742,9 @@ static inline Status slopeStatus(const Vec<Row>& rows, double storedCdAir, doubl
   Status st;
   if (rows.empty()) { st.reason = REASON_NO_HOURS; return st; }
   const double autoCd = !has(storedCdAir) ? autoAirCd(rows) : NA;
-  st.cdAir = has(storedCdAir) ? storedCdAir : autoCd;
+  st.cdAir = has(storedCdAir) ? storedCdAir : has(autoCd) ? autoCd : DEFAULT_AIR_CD_PF;
   st.cdAirAuto = !has(storedCdAir) && has(autoCd);
+  st.cdAirDefault = !has(storedCdAir) && !has(autoCd);
   if (!has(st.cdAir)) { st.reason = REASON_NO_AIR; st.uncertain = true; return st; }
   const Run run = runBalance(rows, st.cdAir);
   if (run.segments.empty()) { st.reason = REASON_NEVER_IN_SOIL; st.learning = true; return st; }

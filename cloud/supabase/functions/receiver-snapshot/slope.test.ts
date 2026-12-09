@@ -8,7 +8,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { autoAirCd, runBalance, type BalanceRow } from "./water-balance.ts";
-import { SLOPE, slopeAutoCalRow, slopeBounds, slopeHourly, slopeStatus, type SlopeStatus } from "./slope.ts";
+import { DEFAULT_AIR_CD_PF, SLOPE, slopeAutoCalRow, slopeBounds, slopeHourly, slopeStatus, type SlopeStatus } from "./slope.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const fixtureDir = join(here, "fixtures");
@@ -137,19 +137,29 @@ test("the receiver row is not ready while learning and carries no habit fields",
   assert.ok((row.airCdPf as number) > 0);
 });
 
-test("no air reference is UNCERTAIN, not a silent 100 % until the backstop", () => {
+// 2026-12-09 (maintainer): a probe with no air reference of its own uses the global default (sensor
+// 14's air Cd) instead of reading "no air reference" until someone supplies one.
+test("no air reference of its own: the global default, never sent to receivers as the probe's", () => {
   const { src } = load("slope-sensor11.json");
-  // sensor 11's served record has no air hours before its insertion and no stored air value
-  const noAir = src.rows.map((r) => ({ ...r, cs: undefined }));
-  const st = slopeStatus(noAir.filter((r) => r.hour > Math.min(...noAir.map((x) => x.hour)) + 200), null, Math.max(...noAir.map((r) => r.hour)));
-  if (st.cdAirSource === "none") {
-    assert.equal(st.ready, false);
-    assert.equal(st.uncertain, true);
-    assert.equal(st.reason, "no air reference");
-  }
+  const nowMs = (Math.max(...src.rows.map((r) => r.hour)) + 1) * 3600000;
+  // sensor 11's record with its leading air hours dropped and no stored value
+  let first = 0;
+  while (first < src.rows.length && (src.rows[first].open >= 0.5 || src.rows[first].y === null)) first++;
+  const rows = src.rows.slice(first + 200);
+  const st = slopeStatus(rows, null, Math.floor(nowMs / 3600000));
+  assert.equal(st.cdAirSource, "default");
+  assert.equal(st.cdAir, DEFAULT_AIR_CD_PF);
+  assert.notEqual(st.reason, "no air reference");
+  const row = slopeAutoCalRow({ sensorId: 11, scale: 4, latestMoisture: 20000, airCdPf: null, balanceRows: asRaw(rows) }, nowMs, true) as Record<string, unknown>;
+  assert.equal(row.slopeCdAirSource, "default");
+  assert.equal(row.airCdPf, null);
+  // a one-hour record in soil: the default, not "no air reference"
   const forced = slopeStatus([{ hour: 1, n: 6, open: 0, y: 1000, cd: 20, cm: 30, rsoil: 9000, tip: 20 }], null, 1);
-  assert.equal(forced.reason, "no air reference");
-  assert.equal(forced.uncertain, true);
+  assert.notEqual(forced.reason, "no air reference");
+  assert.equal(forced.cdAir, DEFAULT_AIR_CD_PF);
+  // its own air hours, a stored value or one from before a reset all still win
+  assert.equal(slopeStatus(rows, 20, 1).cdAirSource, "stored");
+  assert.equal(slopeStatus(rows, null, 1, 21).cdAir, 21);
 });
 
 // 2026-12-08 review: the cloud placed the bounds around the latest RAW reading (history.moisture),

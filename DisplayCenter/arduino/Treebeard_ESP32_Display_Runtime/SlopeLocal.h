@@ -129,6 +129,7 @@ struct SlopeSlot
   float ratio;
   float cdAirUsed;
   bool cdAirAuto;
+  bool cdAirDefault;          // the global default (SlopeRule.h DEFAULT_AIR_CD_PF), not this probe's
   uint16_t hoursInRecord;
 };
 
@@ -610,6 +611,7 @@ static void slopeRunSlot(int s, int32_t nowHour, const SlopeSample* current, int
   slot.ratio = (float)st.ratio;
   slot.cdAirUsed = (float)st.cdAir;
   slot.cdAirAuto = st.cdAirAuto;
+  slot.cdAirDefault = st.cdAirDefault;
   slot.hoursInRecord = slot.count;
   portEXIT_CRITICAL(&slopeLocalMux);
 }
@@ -736,6 +738,7 @@ void slopeLocalDescribe(uint8_t sensorId, bool shown, JsonObject out)
     float ratio;
     float cdAirUsed;
     bool cdAirAuto;
+    bool cdAirDefault;
     bool cdAirLearned;
   } copy;
   bool found = false;
@@ -756,6 +759,7 @@ void slopeLocalDescribe(uint8_t sensorId, bool shown, JsonObject out)
     copy.ratio = slot.ratio;
     copy.cdAirUsed = slot.cdAirUsed;
     copy.cdAirAuto = slot.cdAirAuto;
+    copy.cdAirDefault = slot.cdAirDefault;
     copy.cdAirLearned = slot.cdAirLearned;
     found = true;
   }
@@ -775,8 +779,10 @@ void slopeLocalDescribe(uint8_t sensorId, bool shown, JsonObject out)
   if (!isnan(copy.percent)) local["percent"] = copy.percent;
   if (!isnan(copy.ratio)) local["ratio"] = copy.ratio;
   if (!isnan(copy.cdAirUsed)) local["cdAir"] = copy.cdAirUsed;
-  // auto: from air hours still in the record; learned: kept from them after they left it; cloud: sent by the cloud
-  local["cdAirSource"] = isnan(copy.cdAirUsed) ? "none" : copy.cdAirAuto ? "auto" : copy.cdAirLearned ? "learned" : "cloud";
+  // auto: from air hours still in the record; learned: kept from them after they left it; cloud: sent by
+  // the cloud; default: no value of its own yet, the global DEFAULT_AIR_CD_PF
+  local["cdAirSource"] = isnan(copy.cdAirUsed) ? "none" : copy.cdAirAuto ? "auto" : copy.cdAirDefault ? "default" :
+                         copy.cdAirLearned ? "learned" : "cloud";
   local["ready"] = copy.answer.ready;
   local["uncertain"] = copy.answer.uncertain;
   local["dryBound"] = copy.answer.dryBound;

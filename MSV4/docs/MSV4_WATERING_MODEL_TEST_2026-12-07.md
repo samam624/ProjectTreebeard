@@ -1080,3 +1080,39 @@ Details: `DisplayCenter/docs/ESP32_DISPLAY_FLASHING.md` and `cloud/docs/SUPABASE
 - The local record starts at the flash. A probe already in soil reads UNCERTAIN ("no air reference")
   on its own until the cloud's `airCdPf` reaches it. A local-only unit never gets one, so its probes
   need 3 h powered in air near it before going into soil.
+
+## Default air Cd (2026-12-09)
+
+The maintainer asked for a baseline in-air Cd to fall back on when a probe has none of its own,
+using sensor 14's for now as a global value, to be refined later.
+
+- **Value:** `DEFAULT_AIR_CD_PF = 23.7825` pF, sensor 14's air Cd. It is defined in `slope.ts`
+  and in `SlopeRule.h`, and `verify_slope_rule_cpp.mjs` fails if the two differ.
+- **Order the rule tries:**
+  1. a stored value;
+  2. the probe's own leading air hours;
+  3. air hours from before a calibration reset (cloud only);
+  4. the default.
+
+  "No air reference" no longer occurs.
+- **How it is labelled:** `cdAirSource` / `slopeCdAirSource` reads `default`. The cloud never sends
+  the default to receivers as the probe's `airCdPf`, because a receiver would keep it as that
+  probe's own and never learn the real one. A receiver never stores the default either.
+- **Tests:**
+  - Parity: 3 new copies of the records with the leading air hours removed and no stored value, so
+    they run on the default. They give 35,344 hours and 15,684 statuses equal between the cloud and
+    receiver copies.
+  - Receiver host case: a probe that goes straight into soil uses the default, does not keep it, and
+    takes the cloud's value when one arrives. It fails if the default is removed.
+- **What it costs on the stored records.** Each record's verdict, hour by hour, with its own air Cd
+  and with the default:
+
+| record | own air Cd | default minus own | same verdict | alert hours own / default |
+|---|---|---|---|---|
+| sensor 10 | 12.970 pF | +10.81 pF | 99.8 % of 1050 h | 25 / 27 (2 h ok -> water now) |
+| sensor 11 | 13.535 pF | +10.25 pF | 99.1 % of 877 h | 186 / 190 (4 h ok -> water now, 4 h water now -> overdue) |
+| sensor 14 | 23.782 pF | 0 | 100 % of 70 h | 0 / 0 |
+
+Sensors 10 and 11 read about 10 pF lower in air than sensor 14, so the board-to-board spread is
+large. Even so, on these records the default moves an alert only a few hours earlier, because the
+rule reads a slope ratio and not a level.
