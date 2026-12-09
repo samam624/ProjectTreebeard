@@ -74,14 +74,15 @@ struct SlopeFileHeader
   uint8_t truncated;          // older hours were dropped from the window
   int32_t firstHour;
   uint16_t count;
-  uint16_t reserved;
+  uint16_t flags;             // SLOPE_FILE_* (was reserved, written 0, before 2026-12-08)
   uint32_t lastWake;
   int64_t lastWakeLocalMs;    // local clock when lastWake arrived
   float msPerWake;            // learned cadence, 0 unknown
   int32_t lastWateringHour;   // most recent watering the rule saw, -1 none
-  float storedCdAir;          // pF from the cloud (msv4_sensor_air_reference or its auto value), NaN none
+  float storedCdAir;          // pF: from the cloud, or learned here from the probe's first air hours; NaN none
   uint32_t checksum;
 };
+const uint16_t SLOPE_FILE_CDAIR_LEARNED = 0x0001; // storedCdAir was learned on this receiver, not sent by the cloud
 
 struct SlopeClockFile
 {
@@ -105,6 +106,7 @@ struct SlopeSlot
   float msPerWake;
   int32_t lastWateringHour;
   float storedCdAir;
+  bool cdAirLearned;          // storedCdAir came from this receiver's own air hours
   SlopeHourRec* rows;         // SLOPE_LOCAL_WINDOW_H, PSRAM
   // readings not yet folded into an hour
   uint8_t sampleCount;
@@ -164,7 +166,7 @@ static int slopeFindSlot(uint8_t sensorId)
 static void slopeResetSlot(SlopeSlot& slot, uint8_t sensorId)
 {
   SlopeHourRec* rows = slot.rows;
-  memset(&slot, 0, sizeof(SlopeSlot));
+  memset((void*)&slot, 0, sizeof(SlopeSlot)); // answer is not read until hasAnswer, which this clears
   slot.rows = rows;
   slot.used = true;
   slot.sensorId = sensorId;
@@ -210,6 +212,7 @@ static bool slopeLoadSlot(uint8_t sensorId, SlopeSlot& slot)
   slot.msPerWake = header.msPerWake;
   slot.lastWateringHour = header.lastWateringHour;
   slot.storedCdAir = header.storedCdAir;
+  slot.cdAirLearned = (header.flags & SLOPE_FILE_CDAIR_LEARNED) != 0;
   return true;
 }
 
@@ -228,6 +231,7 @@ static void slopeSaveSlot(const SlopeSlot& slot)
   header.msPerWake = slot.msPerWake;
   header.lastWateringHour = slot.lastWateringHour;
   header.storedCdAir = slot.storedCdAir;
+  header.flags = slot.cdAirLearned ? SLOPE_FILE_CDAIR_LEARNED : 0;
   const size_t bytes = (size_t)slot.count * sizeof(SlopeHourRec);
   header.checksum = slopeChecksum((const uint8_t*)&header, sizeof(header)) ^ slopeChecksum((const uint8_t*)slot.rows, bytes);
   char path[24], temp[28];
@@ -358,8 +362,14 @@ void slopeLocalIngest(uint8_t sensorId, const SensorReading& r)
     slot.cadenceNext = (slot.cadenceNext + 1) % 8;
     if (slot.cadenceCount < 8) slot.cadenceCount++;
     float sorted[8];
-    memcpy(sorted, slot.cadence, sizeof(float) * slot.cadenceCount);
-    std::sort(sorted, sorted + slot.cadenceCount);
+    const uint8_t n = slot.cadenceCount;
+    for (uint8_t i = 0; i < n; i++) // insertion sort of at most 8
+    {
+      const float v = slot.cadence[i];
+      uint8_t j = i;
+      while (j > 0 && sorted[j - 1] > v) { sorted[j] = sorted[j - 1]; j--; }
+      sorted[j] = v;
+    }
     slot.msPerWake = sorted[slot.cadenceCount / 2];
   }
   slot.bootSeen = true;
@@ -382,9 +392,10 @@ void slopeLocalSetStoredCdAir(uint8_t sensorId, float cdAirPf)
   if (!slopeLocalReady || slopeSlots == nullptr || !(cdAirPf > 0)) return;
   portENTER_CRITICAL(&slopeLocalMux);
   const int s = slopeFindSlot(sensorId);
-  if (s >= 0 && slopeSlots[s].storedCdAir != cdAirPf)
+  if (s >= 0 && (slopeSlots[s].storedCdAir != cdAirPf || slopeSlots[s].cdAirLearned))
   {
     slopeSlots[s].storedCdAir = cdAirPf;
+    slopeSlots[s].cdAirLearned = false;
     slopeSlots[s].dirty = true;
   }
   portEXIT_CRITICAL(&slopeLocalMux);
@@ -485,10 +496,28 @@ static void slopeRunSlot(int s, int32_t nowHour, const SlopeSample* current, int
   if (currentCount > 0) rows.push_back(slopeRowOf(nowHour, slopeAggregate(current, currentCount)));
   const double stored = slot.storedCdAir > 0 ? (double)slot.storedCdAir : slope_rule::NA;
   slope_rule::Status st = slope_rule::slopeStatus(rows, stored, (double)nowHour);
-  // A watering older than the record (it has dropped out of the 30-day window) with none since:
-  // the rule can only see "waiting for a watering" in what is left, but the pot is long overdue.
+  // 2026-12-08: keep the air reference the rule learned from the probe's first air hours. Those hours
+  // leave the 30-day record on day 30, and without this a local-only receiver went from OVERDUE to
+  // "no air reference" (found in a verification pass; DisplayCenter/scripts/slope_local_host_test.cpp).
+  // The cloud keeps every hour, so it never loses its auto value; this is the receiver's equivalent.
+  // A value the cloud sends later (slopeLocalSetStoredCdAir) replaces it.
+  if (!(slot.storedCdAir > 0) && st.cdAirAuto && slope_rule::has(st.cdAir) && st.cdAir > 0)
+  {
+    portENTER_CRITICAL(&slopeLocalMux);
+    slot.storedCdAir = (float)st.cdAir;
+    slot.cdAirLearned = true;
+    slot.dirty = true;
+    portEXIT_CRITICAL(&slopeLocalMux);
+  }
+  // A watering the rule saw before, with none since, that it can no longer see because the hours
+  // before it (or it) left the 30-day record: the rule only finds "waiting for a watering" in what is
+  // left. By the rule's own definition the pot is OVERDUE once that watering is backstop + 48 h old,
+  // which any watering at the edge of a 30-day record is (the cloud, keeping every hour, says the same).
+  // 2026-12-08: this used to wait for the watering hour itself to leave the record, which left a day of
+  // "waiting for a watering" between OVERDUE and OVERDUE once the hours before the watering had gone.
+  const slope_rule::SlopeParams P;
   if (st.reason == slope_rule::REASON_WAITING && slot.truncated && slot.lastWateringHour >= 0 &&
-      slot.lastWateringHour < slot.firstHour)
+      nowHour - slot.lastWateringHour >= P.backstopH + P.overdueAfterH)
   {
     st.ready = true;
     st.learning = false;
@@ -662,6 +691,7 @@ void slopeLocalDescribe(uint8_t sensorId, bool shown, JsonObject out)
     float ratio;
     float cdAirUsed;
     bool cdAirAuto;
+    bool cdAirLearned;
   } copy;
   bool found = false;
   portENTER_CRITICAL(&slopeLocalMux);
@@ -681,6 +711,7 @@ void slopeLocalDescribe(uint8_t sensorId, bool shown, JsonObject out)
     copy.ratio = slot.ratio;
     copy.cdAirUsed = slot.cdAirUsed;
     copy.cdAirAuto = slot.cdAirAuto;
+    copy.cdAirLearned = slot.cdAirLearned;
     found = true;
   }
   portEXIT_CRITICAL(&slopeLocalMux);
@@ -699,7 +730,8 @@ void slopeLocalDescribe(uint8_t sensorId, bool shown, JsonObject out)
   if (!isnan(copy.percent)) local["percent"] = copy.percent;
   if (!isnan(copy.ratio)) local["ratio"] = copy.ratio;
   if (!isnan(copy.cdAirUsed)) local["cdAir"] = copy.cdAirUsed;
-  local["cdAirSource"] = !isnan(copy.cdAirUsed) ? (copy.cdAirAuto ? "auto" : "stored") : "none";
+  // auto: from air hours still in the record; learned: kept from them after they left it; cloud: sent by the cloud
+  local["cdAirSource"] = isnan(copy.cdAirUsed) ? "none" : copy.cdAirAuto ? "auto" : copy.cdAirLearned ? "learned" : "cloud";
   local["ready"] = copy.answer.ready;
   local["uncertain"] = copy.answer.uncertain;
   local["dryBound"] = copy.answer.dryBound;

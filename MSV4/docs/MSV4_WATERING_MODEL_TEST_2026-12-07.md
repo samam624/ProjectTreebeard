@@ -1015,9 +1015,51 @@ Totals: 33,360 hours and 14,823 statuses. All match.
 
 `slope.test.ts` has the same blind spots against the Python.
 
+**The receiver's record over time (host test, 2026-12-08).** A verification pass found that a
+local-only receiver went from OVERDUE to UNCERTAIN "no air reference" after about 30 days: the air
+hours the rule had learned the probe's air Cd from left the 30-day record. `SlopeLocal.h` now keeps
+the learned value in the sensor's file (build slope-local-v2). A value the cloud sends later replaces
+it.
+
+`DisplayCenter/scripts/verify_slope_local.mjs` runs `SlopeLocal.h` on the host with an in-memory
+LittleFS against a simulated probe at 10-minute wakes:
+
+- 6 h powered in air, then soil drying exponentially (tau 3 days);
+- waterings on days 3, 10 and 17, then none, to day 50;
+- a 2 h receiver restart, then a watering.
+
+It reproduced the reported failure on the v1 code: OVERDUE days 28-30, "no air reference" from day 31.
+It also found a second one: when the hours before the last watering left the record (day 47), v1 read
+"waiting for a watering" for a day (144 ten-minute answers) before its OVERDUE override took over. The
+override now applies once a remembered watering, with none since, is backstop + 48 h old, which is the
+rule's own definition.
+
+With both fixed:
+
+| Check | Result |
+|---|---|
+| Never "no air reference" | Passes |
+| WATER NOW, then OVERDUE | Day 26, then day 28 |
+| OVERDUE every 10 minutes from then to day 50 | Passes |
+| Air Cd learned (13.50 pF), kept past day 30 and through the restart | Passes |
+| Time off measured from the probe's wake counter | 119 min for 2 h |
+| Watering after the restart | Reads OK |
+| Cloud air Cd replaces the learned one, then survives a restart | Passes |
+
+Mutation checks, each putting one v1 behaviour back:
+
+| Change | Caught? |
+|---|---|
+| Learned air Cd not kept | Yes, 8 checks fail |
+| Old OVERDUE override (waits for the watering hour to leave) | Yes, 144 answers not OVERDUE |
+| Learned flag not saved to the file | Yes |
+| The cloud sending the same value does not mark it the cloud's | Yes |
+
 **Not yet tested:**
 
-- The hourly store, the clock and publishing have run on no hardware.
+- The hourly store, the clock and publishing have run on no hardware; the host test uses a simulated
+  probe, not a recorded one.
 - No build is flashed (waiting on the maintainer).
 - The local record starts at the flash. A probe already in soil reads UNCERTAIN ("no air reference")
-  on its own until the cloud's `airCdPf` reaches it.
+  on its own until the cloud's `airCdPf` reaches it. A local-only unit never gets one, so its probes
+  need 3 h powered in air near it before going into soil.

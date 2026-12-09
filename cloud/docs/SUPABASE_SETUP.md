@@ -177,7 +177,7 @@ are encoded in the same dryBound/wetBound pair. A probe with no air reference re
 
 Version 43, the same evening, adds `airCdPf` to each MSV4 row: the probe's air Cd the rule used.
 The receiver keeps it for its own copy of the rule (DisplayCenter `SlopeLocal.h`, build
-slope-local-v1), which answers when the cloud does not.
+slope-local-v2), which answers when the cloud does not.
 
 On December 7, 2026 at 23:53 Pacific, Supabase activated `receiver-snapshot` version 41
 from commit `0ec2706`. For MSV4 sensors it withholds advice while a probe return or refill

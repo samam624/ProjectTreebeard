@@ -13,7 +13,8 @@ the main receiver is `28:84:85:46:70:D8` (historically `COM16`); the build-two b
 `28:84:85:27:9a:d8`.
 
 **Built 2026-12-08, NOT yet flashed to either receiver:** `Treebeard runtime build 2026-12-08
-slope-local-v1`. It adds the MSV4 slope water-now rule on the receiver itself, for a unit set up in
+slope-local-v2`. (v1, built earlier the same day and never flashed, lost a probe's air reference on
+day 30; see below.) It adds the MSV4 slope water-now rule on the receiver itself, for a unit set up in
 local-only WiFi mode (which never pulls the cloud's answer) or one whose cloud answer is stale.
 - **Files:**
   - `SlopeRule.h` is a C++ port of receiver-snapshot's `slope.ts` and the parts of `runBalance` it
@@ -35,10 +36,32 @@ local-only WiFi mode (which never pulls the cloud's answer) or one whose cloud a
     probe's learned ms per wake.
   - If no probe can tell within 30 min, the time off counts as zero. That can only make WATER NOW
     later.
-- **Air reference:** the cloud row now carries `airCdPf` (receiver-snapshot v43), which the receiver
-  keeps. Otherwise a probe needs 3 h powered in air in range of the receiver before its first
-  insertion.
-- **Build checks:** compiles at 2,363,690 B (75 %); all receiver regression checks pass.
+- **Air reference:**
+  - The cloud row now carries `airCdPf` (receiver-snapshot v43), which the receiver keeps.
+  - Otherwise a probe needs 3 h powered in air in range of the receiver before its first insertion.
+    The rule learns the air Cd from those hours, and since v2 the receiver keeps it in the sensor's
+    file. In v1 it was lost when those hours left the 30-day record, and an OVERDUE pot then read
+    UNCERTAIN "no air reference".
+  - A value the cloud sends later replaces the learned one.
+  - `/data` `receiverSlope.cdAirSource` is one of:
+    - `auto`: from air hours still in the record;
+    - `learned`: kept from those hours after they left the record;
+    - `cloud`: sent by the cloud;
+    - `none`.
+- **A watering older than the record:** when the last watering it saw leaves the 30-day record with
+  none since, the receiver keeps saying OVERDUE (the cloud, keeping every hour, says the same). v1
+  showed "waiting for a watering" for a day while the hours before that watering left the record.
+- **Over time, on the host:** `DisplayCenter/scripts/verify_slope_local.mjs` runs `SlopeLocal.h` with
+  an in-memory LittleFS against a simulated probe for 50 days: 6 h in air, three weekly waterings,
+  then none. It checks:
+  - WATER NOW, then OVERDUE, and OVERDUE through day 50;
+  - the learned air Cd kept past day 30 and through a restart;
+  - a 2 h restart measured from the probe's wake counter (119 min);
+  - a watering after the restart reading OK;
+  - a cloud air Cd replacing the learned one.
+
+  Each v1 behaviour, put back, fails it.
+- **Build checks:** compiles at 2,363,350 B (75 %); all receiver regression checks pass.
 - **Flash:** waiting on the maintainer's go.
 
 **Status 2026-12-07 night: both receivers** (main on COM16) runs `Treebeard runtime build 2026-12-07
