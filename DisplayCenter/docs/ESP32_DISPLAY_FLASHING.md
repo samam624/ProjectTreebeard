@@ -92,6 +92,12 @@ local-only WiFi mode (which never pulls the cloud's answer) or one whose cloud a
   "waiting for a watering". Then build two (COM4, MAC 28:84:85:27:9a:d8, default build without
   `WiFiCredentials.h`): boot log shows the v3 build, `0 stored sensor(s)`, still in first-time setup
   with BLE deferred, as it was left. Its local-only test needs setup finished in local-only mode.
+- **`default-air-v1` (2026-12-09):** the global default air Cd (see MSV4_WATERING_MODEL_TEST_2026-12-07.md,
+  "Default air Cd"). Flashed to build two only, as the FORCED first-time setup build, at the
+  maintainer's request to return it to setup mode. Boot log: `forced setup mode; no saved phone setup
+  choice found`, BLE deferred. Its storage still holds sensor 14's test record (`1 stored
+  sensor(s)`). The main receiver is still on v3, and `receiver-snapshot` with the default is not
+  deployed.
 - **`slope-local-v4`, built 2026-12-08 ~23:40.** On build two (COM4, MAC 28:84:85:27:9a:d8, local-only
   mode) since ~23:50; the main receiver stays on v3, which already has the title it wants.
   - Local-only restart, measured 12-09 on build two:
