@@ -106,6 +106,12 @@ That number is the ground truth for "dry at the blade's depth".
 4. **It holds with roots** if the pothos fires later in its deep cycle than in its shallow cycles, and
    its skewer dry depth at fire for the shallow mark repeats within ±5 mm (cycles 1 and 3).
 
+Reported alongside the pass/fail tests, not scored: at each pothos fire, the scale's water-use ratio
+(`msv4_slope_vs_scale.py`'s measure: loss rate now / loss rate at the 84 h reference). In the Begonia
+it was 0.41-0.53 at the probe's 0.2. It ties each mark to the literature's stress scale
+(FAO-56 Ks, normalized transpiration). Record in `MSV4_WATERING_MODEL_TEST_2026-12-07.md`, "Slope
+threshold: literature and scale". It needs the twice-daily weighings to cover 60 h before every fire.
+
 **If test 1 fails,** depth does not calibrate the rule. **If 1-3 pass and 4 fails,** it works on bare
 soil but roots change what the slowdown means.
 

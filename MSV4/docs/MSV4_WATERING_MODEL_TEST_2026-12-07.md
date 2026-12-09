@@ -911,3 +911,66 @@ Overdue came 48 h after each WATER NOW.
 The stored latest snapshots read right after: sensors 1, 4 and 7 kept their region ranges; sensor 14
 not ready (LEARNING); sensors 10 and 11 are no longer reporting. A receiver in local-only WiFi mode
 never pulls these bounds: an on-receiver port is needed for that mode.
+
+## Slope threshold: literature and scale (2026-12-08)
+
+The maintainer asked for empirical grounds for the 0.2 level rather than a guess. The water-stress
+literature already measures stress as a rate ratio, so it compares directly once the probe's ratio
+is related to the pot's water use. The scale measures that water use.
+
+**Literature (all rate ratios: actual loss / unstressed loss):**
+
+- **FAO-56, chapter 8** (https://www.fao.org/4/x0490e/x0490e0e.htm):
+  - Transpiration reduction factor Ks = 1 until depletion passes RAW = p x TAW.
+  - Ks then falls linearly to 0 at total depletion.
+  - "A value of 0.50 for p is commonly used for many crops." The range is 0.30 (shallow roots,
+    high ETc) to 0.70. The ETc adjustment is p + 0.04 (5 - ETc), limited to 0.1-0.8. A low-demand
+    indoor pot sits toward the high end.
+  - Irrigation scheduled by p waters BEFORE Ks drops: scale ratio ~1.
+- **Sinclair and co-workers, pot dry-downs:**
+  - Normalized transpiration (NTR) stays at 1 until the fraction of transpirable soil water (FTSW)
+    falls to a breakpoint, then declines linearly to 0.
+  - Field pea: breakpoint ~0.4 (Lecoeur & Sinclair).
+  - Woody species: 0.23-0.32 (Sinclair, Holbrook & Zwieniecki 2005).
+  - Transpirable water ends where daily transpiration falls below 10 % of control.
+  - These numbers come from search abstracts. The Harvard page refused the fetch (403); the primary
+    texts were not read.
+- **Oregon State nursery scheduling** (https://horticulture.oregonstate.edu/nursery/nursery/scheduling):
+  plant health is best when ET depletes "about 20% to 35%" of the storable water before irrigating.
+- **Drydown physics** (McColl et al. 2017, GRL, doi:10.1002/2017GL072819): surface soil moisture
+  decays exponentially toward a floor. This is why a slope ratio, and not a level, marks the end of a
+  drydown.
+
+**Measured: the probe's ratio against the scale's** (`MSV4/scripts/msv4_slope_vs_scale.py`):
+
+- Method: at the hour the probe's soil-capacitance ratio first holds at or below each level for 12 h,
+  compute the scale's loss rate over the same windows. The rate is (grams at t-60 h - grams at t-12 h)
+  / 2, divided by the same rate at the 84 h reference.
+- What the scale ratio is: the pot's actual water use over its early water use. That is the
+  literature's Ks / NTR, with evaporation from the soil surface included.
+
+| Probe ratio | Begonia 10-27 | Begonia 11-05 | Alocasia 10-30 |
+|---|---|---|---|
+| 0.7 | 0.97 (day 4.6) | 0.93 (day 4.4) | 0.86 (day 5.1) |
+| 0.5 | 0.85 (day 5.2) | 0.85 (day 4.7) | 0.95 (day 5.5) |
+| 0.3 | 0.70 (day 6.0) | 0.70 (day 5.2) | 0.91 (day 8.4) |
+| 0.2 | **0.53** (day 6.6, 1118 g) | **0.41** (day 6.4, 1105 g) | 0.91 (day 9.5) |
+
+- **The probe's slope falls far faster than the pot's water use.** The probe reads the top layer at
+  its insertion depth.
+- **In the small Begonia pot**, probe 0.2 came where the plant's water use had dropped to 0.41-0.53
+  of its early rate:
+  - In FAO-56 terms, that is past the onset of stress (Ks about 0.5), well short of wilting.
+  - In NTR/FTSW terms, it is about halfway down the linear decline, an FTSW of about half the
+    breakpoint.
+  - This is the "slight underwatering" point the maintainer asked for. An FAO-style "no stress"
+    schedule would instead fire at probe ~0.5-0.7 (scale 0.85-0.97).
+- **In the large, overwatered Alocasia pot**, the scale ratio never fell below 0.86 at any probe
+  level. The top layer dried while the root ball stayed unstressed. Here the probe answers the
+  care guides' "dry at 2-3 cm" question, not the plant-stress one. That matches the PCB depth
+  marks as the user's calibration.
+- **Where 0.2 stands:** 0.2 lands at moderate plant stress (Ks ~0.4-0.5) in a small, well-rooted pot,
+  and at "top layer dry" in a large wet one. Only two Begonia cycles carry a scale ratio (11-14 has no
+  weighings at the reference).
+- **Next measurement:** the depth test's weighed pothos pot can give the same comparison at the
+  shallow and deep marks.
