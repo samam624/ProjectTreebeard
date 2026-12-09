@@ -975,6 +975,64 @@ is related to the pot's water use. The scale measures that water use.
 - **Next measurement:** the depth test's weighed pothos pot can give the same comparison at the
   shallow and deep marks.
 
+## Probe gain per gram through a drydown (2026-12-09)
+
+The maintainer asked why the probe's slope ratio does not match the pot's water loss (probe 0.2 at a scale
+ratio of 0.41-0.53, above), and whether capacitance can be trusted as a moisture reading. Their expectation:
+with the blade in only the top ~2 cm, the reading should STOP once that layer is dry, not slow down.
+`MSV4/scripts/msv4_probe_gain_vs_scale.py` splits the probe rate as
+probe rate (pF/day) = pot loss (g/day) x gain (pF of soil capacitance per gram lost), so
+probe ratio = scale ratio x gain ratio. Same windows as `msv4_slope_vs_scale.py`; windows with no
+weighing inside them are flagged and left out of every figure below. Insertion depth was not recorded
+for either pot, so "2 cm" is not what these records measured.
+Figure: `data/sensor_logs/latest/probe_gain_vs_scale.png` (`--plot`).
+
+**Measured, Begonia (sensor 11), both cycles:**
+
+| | 10-27 | 11-05 |
+|---|---|---|
+| Gain at day 3-3.5 | (no window) 0.094 at day 4 | 0.155 / 0.124 |
+| Gain from day 5 to the next watering | 0.0475 pF/g, spread 10 % | 0.0445 pF/g, spread 6 % |
+| Pot loss over the same span | 50 -> 20 g/day | 39 -> 26 g/day (weighed part) |
+| Probe vs scale ratio, reference day 3.5 | n/a | 0.19 vs 0.51 (to day 6.0) |
+| Probe vs scale ratio, reference day 5.5 | 0.47 vs 0.46 (to day 9.0) | 0.83 vs 0.79 (to day 6.0) |
+
+- The gain falls about 3x between day 3 and day 5, then holds flat for the rest of the cycle while the pot loses another
+  ~90 g. Both cycles settle at the same gain (0.045-0.048 pF/g).
+- It does not go to zero. With a reference taken after the knee, the probe's slowdown equals the plant's
+  slowdown (0.47 vs 0.46). The whole gap the 84 h reference showed (0.19 vs 0.51) is the knee: the reference sits
+  in the fast phase, at 2.6-3.3x the settled gain.
+- Tip temperature over the knee moved 20.0 -> 21.6 C. At ~2 %/C that is a few percent, not a factor of 3.
+
+**Measured, Alocasia (sensor 10):** the gain never settles. It falls from 0.043-0.046 at day 3.5 to 0.019-0.026 by
+the end (spread 17-30 % from day 5), and the pot's own loss barely slows (scale ratio 0.82-1.02 with a day-5.5
+reference, probe 0.53-0.60). In the large pot the blade's layer keeps drying faster than the pot as a whole.
+
+**Inferred, not measured (no depth-resolved data):**
+
+- **The knee** looks like the top layer's own fast phase ending. That phase is surface evaporation from wet
+  soil plus drainage of the poured water downward through the blade's layer. The drainage moves water past the
+  blade without it leaving the pot, so the scale does not see it, which raises the gain. That is the part of the
+  maintainer's picture that does show up.
+- **Why it slows instead of stopping:** a layer stops changing only if it is cut off hydraulically. In a peat
+  mix the top layer stays capillary-connected to the root zone, and the roots run through it. Each gram the plant
+  pulls lowers the water potential everywhere, so the blade's layer keeps giving up water in proportion: the flat
+  0.045 pF/g. Loose, open soil only stops at air-dry, and a watered houseplant is never left that long. The drying
+  front also crosses the blade's length gradually, and the field averages along it.
+- **The sensor's own curve:** under a dielectric mixing law (CRIM), d(permittivity)/d(water) scales with
+  sqrt(permittivity). Uniform drying alone therefore lowers the gain by roughly x0.5-0.6 from wet to dry potting mix.
+- **What would separate these:** the planned depth test (`MSV4_SLOPE_DEPTH_TEST_PLAN_2026-12-08.md`) with a
+  recorded insertion depth and the skewer dry-front reading.
+
+**What this says about trusting capacitance (measured on these two pots):**
+
+- **As a rate in a small pot, after the knee:** yes. The gain is constant to 6-10 %, so the probe's slowdown is the
+  pot's slowdown.
+- **Across the knee:** no. One gram reads as about 3x as many pF before day ~5 as after.
+- **In the big pot, as the whole pot's water:** no. The gain drifts 2x within a cycle; the probe reports its own layer.
+- **As an absolute level across cycles:** no, as found earlier (offsets of +113-201 g between cycles).
+- The stored number per gram is noisier: 21-43 in Begonia 10-27, rising late, against capacitance's 0.040-0.051.
+
 ## Slope rule on the receiver (2026-12-08): for the no-internet setup
 
 The maintainer: "we gotta make sure that the no internet version can work also", because the parents
