@@ -37,7 +37,7 @@
 // own date/suffix rather than reusing the 2026-08-31 one, so the two prefixes never describe
 // the same tag - every historical record at or before 2026-08-31 legitimately reads
 // "MSV2 runtime build ..." because that is what those binaries actually reported.
-#define TREEBEARD_BUILD_TAG "Treebeard runtime build 2026-12-07 water-balance-v1"
+#define TREEBEARD_BUILD_TAG "Treebeard runtime build 2026-12-08 slope-local-v1"
 
 #ifndef TREEBEARD_FORCE_WIFI_SETUP
 #define TREEBEARD_FORCE_WIFI_SETUP 0
@@ -1381,6 +1381,11 @@ bool copySensorReading(uint8_t sensorId, SensorReading& destination)
   return true;
 }
 
+#if TREEBEARD_ENABLE_WIFI
+// 2026-12-08: the MSV4 slope rule on the receiver, for when the cloud's answer is not there.
+#include "SlopeLocal.h"
+#endif
+
 bool copyAutoCalState(uint8_t sensorId, AutoCalState& destination)
 {
   if (sensorId == 0 || sensorId > MAX_SENSOR_ID)
@@ -1390,8 +1395,30 @@ bool copyAutoCalState(uint8_t sensorId, AutoCalState& destination)
   portENTER_CRITICAL(&autoCalMux);
   destination = autoCal[sensorId];
   portEXIT_CRITICAL(&autoCalMux);
+#if TREEBEARD_ENABLE_WIFI
+  // An MSV4 card shows the receiver's own slope rule whenever the cloud's answer is not fresh:
+  // local-only WiFi, cloud sync off, or no successful pull for a while (SlopeLocal.h).
+  AutoCalState local;
+  if (!slopeCloudAnswerFresh(destination) && slopeLocalAnswer(sensorId, local))
+  {
+    destination = local;
+  }
+#endif
   return true;
 }
+
+#if TREEBEARD_ENABLE_WIFI
+// Whether copyAutoCalState() is showing the receiver's own answer for this sensor (for /data).
+bool autoCalFromReceiver(uint8_t sensorId)
+{
+  if (sensorId == 0 || sensorId > MAX_SENSOR_ID) return false;
+  portENTER_CRITICAL(&autoCalMux);
+  const AutoCalState cloud = autoCal[sensorId];
+  portEXIT_CRITICAL(&autoCalMux);
+  AutoCalState local;
+  return !slopeCloudAnswerFresh(cloud) && slopeLocalAnswer(sensorId, local);
+}
+#endif
 
 static_assert(HISTORY_UPLOAD_BATCH_SIZE <= HISTORY_QUEUE_CAPACITY,
               "history upload batch must fit inside the receiver queue");
@@ -8355,8 +8382,18 @@ String sensorDataJson()
     autoCalItem["region"] = learned.region;
     autoCalItem["uncertain"] = learned.uncertain;
     autoCalItem["soonerThanUsual"] = learned.soonerThanUsual;
+#if TREEBEARD_ENABLE_WIFI
+    // The receiver's own slope rule for an MSV4 sensor, and whether the card is showing it.
+    const bool fromReceiver = autoCalFromReceiver(sensorId);
+    autoCalItem["fromReceiver"] = fromReceiver;
+    slopeLocalDescribe(sensorId, fromReceiver, autoCalItem);
+#endif
   }
 
+  if (doc.overflowed())
+  {
+    Serial.println("[Treebeard] /data JSON capacity exceeded");
+  }
   String output;
   serializeJson(doc, output);
   return output;
@@ -9923,6 +9960,10 @@ void runCloudAutoCalPull(uint32_t now)
         learned.region = sensorRow["region"] | false;
         learned.uncertain = sensorRow["uncertain"] | false;
         learned.soonerThanUsual = sensorRow["soonerThanUsual"] | false;
+        // 2026-12-08: the MSV4 probe's air Cd the cloud's slope rule used, kept for the receiver's
+        // own copy of the rule (SlopeLocal.h) for when the cloud is gone.
+        const float airCdPf = sensorRow["airCdPf"] | 0.0f;
+        if (airCdPf > 0) slopeLocalSetStoredCdAir((uint8_t)sensorId, airCdPf);
         if (learned.ready &&
             (learned.dryBound < 0 || learned.wetBound <= learned.dryBound || learned.wetBound > 65535))
         {
@@ -11601,6 +11642,10 @@ class Msv2AdvertisedDeviceCallbacks : public BLEAdvertisedDeviceCallbacks
       Serial.print(" wake ");
       Serial.println(wake);
     }
+#if TREEBEARD_ENABLE_WIFI
+    // The receiver's own hourly record for the MSV4 slope rule (SlopeLocal.h), cloud or not.
+    slopeLocalIngest(sensorId, publishedReading);
+#endif
 
     // 2026-07-28: temporary debug print for live erratic-battery-reading investigation -
     // remove once resolved (see chat log / scindapsus_probe memory for context).
@@ -12567,6 +12612,7 @@ void setup()
   {
     loadAutoCalCache();
     loadTemperatureCompensationModels();
+    slopeLocalBegin();
   }
   loadDisplaySettings();
   loadTouchCalibration();
@@ -12694,6 +12740,16 @@ void setup()
   else
   {
     bootLog("cloud sync task failed");
+  }
+  // The receiver's own MSV4 slope rule (SlopeLocal.h): on its own low-priority task so its
+  // 10-minute run never stalls the render/touch loop or the cloud task's HTTP calls.
+  if (xTaskCreatePinnedToCore(slopeLocalTask, "tb_slope", SLOPE_LOCAL_TASK_STACK_BYTES, nullptr, 1, nullptr, 0) == pdPASS)
+  {
+    bootLog("slope rule task running");
+  }
+  else
+  {
+    bootLog("slope rule task failed");
   }
 #else
   bootLog("WiFi disabled");

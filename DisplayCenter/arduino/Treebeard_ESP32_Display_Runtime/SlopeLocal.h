@@ -1,0 +1,728 @@
+// The receiver's own MSV4 slope rule (2026-12-08): the same WATER NOW the cloud serves, worked out on
+// the receiver so a unit set up in local-only WiFi mode (or with no cloud answer) still says it.
+//
+// What it keeps, per MSV4 sensor (up to SLOPE_LOCAL_SLOTS of them), in LittleFS /slope-<id>.bin:
+//   the last SLOPE_LOCAL_WINDOW_H hours, one record per hour, aggregated exactly as the cloud's
+//   msv2_refresh_sensor_hourly_moisture (migration 046) aggregates history rows: readings, share
+//   reading nothing conducting, and the medians of the stored number, Cd, Cm, Rsoil and tip temperature.
+// Every 10 minutes it runs SlopeRule.h (a parity-tested port of receiver-snapshot's slope.ts) on that
+// record plus the hour in progress, and publishes the answer in the same dryBound/wetBound form the
+// cloud uses. copyAutoCalState() shows it when the cloud's answer for that sensor is not fresh
+// (local-only mode, cloud off, or no successful pull for SLOPE_LOCAL_CLOUD_FRESH_MS).
+//
+// The receiver has no wall clock. Hours here are on its own clock: milliseconds since this feature
+// first ran, saved to /slope-clock.bin every 10 minutes. After a restart the time it was off is worked
+// out from the first MSV4 packet whose probe it knows: wakes since its last packet x that probe's
+// learned milliseconds per wake. Until then (at most SLOPE_LOCAL_RESOLVE_TIMEOUT_MS) readings wait
+// in RAM with their uptime; if no probe can tell, the time off counts as zero, which can only make
+// WATER NOW later, never sooner.
+//
+// Included by Treebeard_ESP32_Display_Runtime.ino after copyAutoCalState()'s globals; not a separate
+// translation unit.
+#pragma once
+
+#include "SlopeRule.h"
+
+const uint8_t SLOPE_LOCAL_SLOTS = 8;
+const uint16_t SLOPE_LOCAL_WINDOW_H = 720;                       // 30 days
+const uint8_t SLOPE_LOCAL_SAMPLE_CAP = 96;                       // readings waiting for their hour
+const uint32_t SLOPE_LOCAL_RUN_INTERVAL_MS = 600000UL;           // like the cloud pull
+const uint32_t SLOPE_LOCAL_CLOCK_SAVE_MS = 600000UL;
+const uint32_t SLOPE_LOCAL_RESOLVE_TIMEOUT_MS = 30UL * 60UL * 1000UL;
+const uint32_t SLOPE_LOCAL_CLOUD_FRESH_MS = 40UL * 60UL * 1000UL;
+const int64_t SLOPE_LOCAL_MAX_OUTAGE_MS = 60LL * 24LL * 3600000LL;
+const uint32_t SLOPE_LOCAL_FILE_MAGIC = 0x534C5031UL;            // "SLP1"
+const uint32_t SLOPE_LOCAL_CLOCK_MAGIC = 0x534C4331UL;           // "SLC1"
+const uint16_t SLOPE_LOCAL_FILE_VERSION = 1;
+const uint32_t SLOPE_LOCAL_RSOIL_OPEN_DECIOHM = 4000000UL;       // migration 046: >= 4,000,000 is open
+
+// One reading, as the cloud's history row would have it.
+struct SlopeSample
+{
+  int64_t uptimeMs;
+  uint32_t rsoilDeci;
+  uint16_t moisture;    // measuredMoisture: the cloud history's "moisture" column
+  uint16_t cdCenti;
+  uint16_t cmDeci;
+  int16_t tipQuarterC;
+  uint8_t parsed;       // scale 4, tank phase 1, raw fields present
+  uint8_t tipValid;
+};
+
+// One hour. Medians of integers are kept doubled, so a median of two is exact.
+struct SlopeHourRec
+{
+  uint8_t n;
+  uint8_t nOpen;
+  uint8_t flags;        // SLOPE_HAS_*
+  uint8_t hi;           // bit 16 of y2, cd2, cm2
+  int16_t tip2;         // quarter C x2
+  uint16_t y2lo;
+  uint16_t cd2lo;       // centi-pF x2
+  uint16_t cm2lo;       // deci-pF x2
+  uint32_t rsoil2;      // deci-ohm x2
+};
+static_assert(sizeof(SlopeHourRec) == 16, "SlopeHourRec is stored on flash");
+
+const uint8_t SLOPE_HAS_Y = 0x01, SLOPE_HAS_CD = 0x02, SLOPE_HAS_CM = 0x04, SLOPE_HAS_RSOIL = 0x08, SLOPE_HAS_TIP = 0x10;
+
+struct SlopeFileHeader
+{
+  uint32_t magic;
+  uint16_t version;
+  uint8_t sensorId;
+  uint8_t truncated;          // older hours were dropped from the window
+  int32_t firstHour;
+  uint16_t count;
+  uint16_t reserved;
+  uint32_t lastWake;
+  int64_t lastWakeLocalMs;    // local clock when lastWake arrived
+  float msPerWake;            // learned cadence, 0 unknown
+  int32_t lastWateringHour;   // most recent watering the rule saw, -1 none
+  float storedCdAir;          // pF from the cloud (msv4_sensor_air_reference or its auto value), NaN none
+  uint32_t checksum;
+};
+
+struct SlopeClockFile
+{
+  uint32_t magic;
+  uint32_t reserved;
+  int64_t savedLocalMs;
+  uint32_t checksum;
+  uint32_t reserved2;
+};
+
+struct SlopeSlot
+{
+  bool used;
+  uint8_t sensorId;
+  bool dirty;
+  bool truncated;
+  int32_t firstHour;
+  uint16_t count;
+  uint32_t lastWake;
+  int64_t lastWakeLocalMs;
+  float msPerWake;
+  int32_t lastWateringHour;
+  float storedCdAir;
+  SlopeHourRec* rows;         // SLOPE_LOCAL_WINDOW_H, PSRAM
+  // readings not yet folded into an hour
+  uint8_t sampleCount;
+  SlopeSample samples[SLOPE_LOCAL_SAMPLE_CAP];
+  // cadence learned this boot
+  bool bootSeen;
+  uint32_t bootLastWake;
+  int64_t bootLastUptimeMs;
+  float cadence[8];
+  uint8_t cadenceCount;
+  uint8_t cadenceNext;
+  uint16_t latestDisplayMoisture;
+  bool latestDisplayValid;
+  // the last answer
+  bool hasAnswer;
+  AutoCalState answer;
+  uint8_t reason;
+  uint8_t verdict;
+  float percent;
+  float ratio;
+  float cdAirUsed;
+  bool cdAirAuto;
+  uint16_t hoursInRecord;
+};
+
+SlopeSlot* slopeSlots = nullptr;       // SLOPE_LOCAL_SLOTS, PSRAM
+portMUX_TYPE slopeLocalMux = portMUX_INITIALIZER_UNLOCKED;
+bool slopeClockResolved = false;
+int64_t slopeClockBaseMs = 0;          // local ms at uptime 0, once resolved
+int64_t slopeClockSavedMs = 0;         // what the clock file said at boot (and floors the base)
+bool slopeClockFromProbe = false;
+int64_t slopeClockOutageMs = 0;
+uint32_t slopeLastRunMs = 0;
+uint32_t slopeLastClockSaveMs = 0;
+bool slopeLocalReady = false;
+
+static inline int64_t slopeUptimeMs() { return esp_timer_get_time() / 1000LL; }
+
+static uint32_t slopeChecksum(const uint8_t* data, size_t len)
+{
+  uint32_t h = 2166136261UL; // FNV-1a
+  for (size_t i = 0; i < len; i++) { h ^= data[i]; h *= 16777619UL; }
+  return h;
+}
+
+static void slopeSlotPath(uint8_t sensorId, char* out, size_t cap)
+{
+  snprintf(out, cap, "/slope-%u.bin", (unsigned)sensorId);
+}
+
+static int slopeFindSlot(uint8_t sensorId)
+{
+  for (int s = 0; s < SLOPE_LOCAL_SLOTS; s++) if (slopeSlots[s].used && slopeSlots[s].sensorId == sensorId) return s;
+  return -1;
+}
+
+static void slopeResetSlot(SlopeSlot& slot, uint8_t sensorId)
+{
+  SlopeHourRec* rows = slot.rows;
+  memset(&slot, 0, sizeof(SlopeSlot));
+  slot.rows = rows;
+  slot.used = true;
+  slot.sensorId = sensorId;
+  slot.lastWateringHour = -1;
+  slot.storedCdAir = NAN;
+  slot.cdAirUsed = NAN;
+  slot.percent = NAN;
+  slot.ratio = NAN;
+}
+
+static bool slopeLoadSlot(uint8_t sensorId, SlopeSlot& slot)
+{
+  char path[24];
+  slopeSlotPath(sensorId, path, sizeof(path));
+  if (!LittleFS.exists(path)) return false;
+  File file = LittleFS.open(path, FILE_READ);
+  if (!file) return false;
+  SlopeFileHeader header;
+  bool ok = file.read((uint8_t*)&header, sizeof(header)) == sizeof(header) &&
+            header.magic == SLOPE_LOCAL_FILE_MAGIC && header.version == SLOPE_LOCAL_FILE_VERSION &&
+            header.sensorId == sensorId && header.count <= SLOPE_LOCAL_WINDOW_H;
+  if (ok)
+  {
+    const size_t bytes = (size_t)header.count * sizeof(SlopeHourRec);
+    ok = file.read((uint8_t*)slot.rows, bytes) == bytes;
+    if (ok)
+    {
+      const uint32_t want = header.checksum;
+      header.checksum = 0;
+      uint32_t sum = slopeChecksum((const uint8_t*)&header, sizeof(header));
+      sum ^= slopeChecksum((const uint8_t*)slot.rows, bytes);
+      ok = sum == want;
+    }
+  }
+  file.close();
+  if (!ok) return false;
+  slopeResetSlot(slot, sensorId);
+  slot.truncated = header.truncated != 0;
+  slot.firstHour = header.firstHour;
+  slot.count = header.count;
+  slot.lastWake = header.lastWake;
+  slot.lastWakeLocalMs = header.lastWakeLocalMs;
+  slot.msPerWake = header.msPerWake;
+  slot.lastWateringHour = header.lastWateringHour;
+  slot.storedCdAir = header.storedCdAir;
+  return true;
+}
+
+static void slopeSaveSlot(const SlopeSlot& slot)
+{
+  SlopeFileHeader header;
+  memset(&header, 0, sizeof(header));
+  header.magic = SLOPE_LOCAL_FILE_MAGIC;
+  header.version = SLOPE_LOCAL_FILE_VERSION;
+  header.sensorId = slot.sensorId;
+  header.truncated = slot.truncated ? 1 : 0;
+  header.firstHour = slot.firstHour;
+  header.count = slot.count;
+  header.lastWake = slot.lastWake;
+  header.lastWakeLocalMs = slot.lastWakeLocalMs;
+  header.msPerWake = slot.msPerWake;
+  header.lastWateringHour = slot.lastWateringHour;
+  header.storedCdAir = slot.storedCdAir;
+  const size_t bytes = (size_t)slot.count * sizeof(SlopeHourRec);
+  header.checksum = slopeChecksum((const uint8_t*)&header, sizeof(header)) ^ slopeChecksum((const uint8_t*)slot.rows, bytes);
+  char path[24], temp[28];
+  slopeSlotPath(slot.sensorId, path, sizeof(path));
+  snprintf(temp, sizeof(temp), "%s.tmp", path);
+  File file = LittleFS.open(temp, FILE_WRITE);
+  if (!file) return;
+  bool ok = file.write((const uint8_t*)&header, sizeof(header)) == sizeof(header) &&
+            file.write((const uint8_t*)slot.rows, bytes) == bytes;
+  file.close();
+  if (!ok) { LittleFS.remove(temp); return; }
+  LittleFS.remove(path);
+  if (!LittleFS.rename(temp, path)) LittleFS.remove(temp);
+}
+
+static void slopeSaveClock(int64_t localMs)
+{
+  SlopeClockFile clock;
+  memset(&clock, 0, sizeof(clock));
+  clock.magic = SLOPE_LOCAL_CLOCK_MAGIC;
+  clock.savedLocalMs = localMs;
+  clock.checksum = slopeChecksum((const uint8_t*)&clock, sizeof(clock));
+  File file = LittleFS.open("/slope-clock.tmp", FILE_WRITE);
+  if (!file) return;
+  const bool ok = file.write((const uint8_t*)&clock, sizeof(clock)) == sizeof(clock);
+  file.close();
+  if (!ok) { LittleFS.remove("/slope-clock.tmp"); return; }
+  LittleFS.remove("/slope-clock.bin");
+  if (!LittleFS.rename("/slope-clock.tmp", "/slope-clock.bin")) LittleFS.remove("/slope-clock.tmp");
+}
+
+static bool slopeLoadClock(int64_t& savedLocalMs)
+{
+  File file = LittleFS.open("/slope-clock.bin", FILE_READ);
+  if (!file) return false;
+  SlopeClockFile clock;
+  const bool read = file.read((uint8_t*)&clock, sizeof(clock)) == sizeof(clock);
+  file.close();
+  if (!read || clock.magic != SLOPE_LOCAL_CLOCK_MAGIC) return false;
+  const uint32_t want = clock.checksum;
+  clock.checksum = 0;
+  if (slopeChecksum((const uint8_t*)&clock, sizeof(clock)) != want) return false;
+  savedLocalMs = clock.savedLocalMs;
+  return true;
+}
+
+// Called once from setup() after LittleFS is mounted.
+void slopeLocalBegin()
+{
+  slopeSlots = (SlopeSlot*)heap_caps_calloc(SLOPE_LOCAL_SLOTS, sizeof(SlopeSlot), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+  if (slopeSlots == nullptr) { Serial.println("[Treebeard slope] no PSRAM; on-receiver slope rule off"); return; }
+  for (int s = 0; s < SLOPE_LOCAL_SLOTS; s++)
+  {
+    slopeSlots[s].rows = (SlopeHourRec*)heap_caps_calloc(SLOPE_LOCAL_WINDOW_H, sizeof(SlopeHourRec), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (slopeSlots[s].rows == nullptr) { Serial.println("[Treebeard slope] no PSRAM for rows; off"); slopeSlots = nullptr; return; }
+  }
+  int64_t latest = 0;
+  bool haveClock = slopeLoadClock(latest);
+  int loaded = 0;
+  for (uint8_t id = 1; id <= MAX_SENSOR_ID && loaded < SLOPE_LOCAL_SLOTS; id++)
+  {
+    if (slopeLoadSlot(id, slopeSlots[loaded]))
+    {
+      const SlopeSlot& slot = slopeSlots[loaded];
+      // The clock never runs backwards past anything already stored.
+      latest = std::max(latest, (int64_t)(slot.firstHour + slot.count) * 3600000LL);
+      latest = std::max(latest, slot.lastWakeLocalMs);
+      haveClock = true;
+      loaded++;
+    }
+  }
+  slopeClockSavedMs = latest;
+  // Until a probe measures the time off, the clock resumes where it was saved, from uptime 0.
+  slopeClockBaseMs = latest;
+  // Nothing stored: nothing to line up with, start the clock here.
+  slopeClockResolved = !haveClock;
+  slopeLocalReady = true;
+  Serial.printf("[Treebeard slope] %d stored sensor(s); clock %s at local %lld ms\n", loaded,
+                slopeClockResolved ? "started" : "waiting for a probe to measure the time off", (long long)latest);
+}
+
+static inline int64_t slopeLocalMsAt(int64_t uptimeMs) { return slopeClockBaseMs + uptimeMs; }
+static inline int32_t slopeHourOf(int64_t localMs) { return (int32_t)(localMs / 3600000LL); }
+
+// Called (with slopeLocalMux held) on the first packet from a probe the store knows.
+static bool slopeTryResolveClock(const SlopeSlot& slot, uint32_t wake, int64_t uptimeMs)
+{
+  if (slot.msPerWake <= 0 || slot.lastWake == 0 || wake <= slot.lastWake) return false;
+  const int64_t elapsed = (int64_t)((double)(wake - slot.lastWake) * (double)slot.msPerWake);
+  if (elapsed < 0 || elapsed > SLOPE_LOCAL_MAX_OUTAGE_MS) return false;
+  const int64_t base = slot.lastWakeLocalMs + elapsed - uptimeMs;
+  slopeClockBaseMs = std::max(base, slopeClockSavedMs); // the time off is never negative
+  slopeClockOutageMs = slopeClockBaseMs - slopeClockSavedMs;
+  slopeClockResolved = true;
+  slopeClockFromProbe = true;
+  return true;
+}
+
+// Every MSV4 reading, from the BLE path, after it is published (one call per unique wake).
+void slopeLocalIngest(uint8_t sensorId, const SensorReading& r)
+{
+  if (!slopeLocalReady || slopeSlots == nullptr || !r.msv4) return;
+  SlopeSample sample;
+  memset(&sample, 0, sizeof(sample));
+  sample.uptimeMs = slopeUptimeMs();
+  sample.moisture = r.measuredMoisture;
+  sample.parsed = (r.hasRaw && r.wideRaw && r.tankPhase == 1) ? 1 : 0;
+  sample.rsoilDeci = r.rawFdcCounts & MSV4_RSOIL_MASK;
+  sample.cdCenti = msv4CdCentiPf(r.rawBareTankFdcCounts);
+  sample.cmDeci = msv4CmDeciPf(r.rawBareTankFdcCounts);
+  sample.tipValid = r.boardTempValid ? 1 : 0;
+  sample.tipQuarterC = r.rawBoardTempQuarterC;
+
+  portENTER_CRITICAL(&slopeLocalMux);
+  int s = slopeFindSlot(sensorId);
+  if (s < 0)
+  {
+    for (int k = 0; k < SLOPE_LOCAL_SLOTS; k++) if (!slopeSlots[k].used) { s = k; break; }
+    if (s >= 0) slopeResetSlot(slopeSlots[s], sensorId);
+  }
+  if (s < 0) { portEXIT_CRITICAL(&slopeLocalMux); return; }
+  SlopeSlot& slot = slopeSlots[s];
+  if (slot.sampleCount < SLOPE_LOCAL_SAMPLE_CAP) slot.samples[slot.sampleCount++] = sample;
+  // cadence: milliseconds per wake between this boot's consecutive packets
+  if (slot.bootSeen && r.wake > slot.bootLastWake && r.wake - slot.bootLastWake <= 10)
+  {
+    slot.cadence[slot.cadenceNext] = (float)(sample.uptimeMs - slot.bootLastUptimeMs) / (float)(r.wake - slot.bootLastWake);
+    slot.cadenceNext = (slot.cadenceNext + 1) % 8;
+    if (slot.cadenceCount < 8) slot.cadenceCount++;
+    float sorted[8];
+    memcpy(sorted, slot.cadence, sizeof(float) * slot.cadenceCount);
+    std::sort(sorted, sorted + slot.cadenceCount);
+    slot.msPerWake = sorted[slot.cadenceCount / 2];
+  }
+  slot.bootSeen = true;
+  slot.bootLastWake = r.wake;
+  slot.bootLastUptimeMs = sample.uptimeMs;
+  if (!slopeClockResolved) slopeTryResolveClock(slot, r.wake, sample.uptimeMs);
+  if (slopeClockResolved)
+  {
+    slot.lastWake = r.wake;
+    slot.lastWakeLocalMs = slopeLocalMsAt(sample.uptimeMs);
+  }
+  slot.latestDisplayMoisture = r.moisture;
+  slot.latestDisplayValid = true;
+  portEXIT_CRITICAL(&slopeLocalMux);
+}
+
+// The cloud's air reference for a sensor, kept for when the cloud is gone.
+void slopeLocalSetStoredCdAir(uint8_t sensorId, float cdAirPf)
+{
+  if (!slopeLocalReady || slopeSlots == nullptr || !(cdAirPf > 0)) return;
+  portENTER_CRITICAL(&slopeLocalMux);
+  const int s = slopeFindSlot(sensorId);
+  if (s >= 0 && slopeSlots[s].storedCdAir != cdAirPf)
+  {
+    slopeSlots[s].storedCdAir = cdAirPf;
+    slopeSlots[s].dirty = true;
+  }
+  portEXIT_CRITICAL(&slopeLocalMux);
+}
+
+static double slopeMedianTimes2(int64_t* v, int count)
+{
+  std::sort(v, v + count);
+  return (count % 2) ? 2.0 * (double)v[count / 2] : (double)(v[count / 2 - 1] + v[count / 2]);
+}
+
+// The cloud's hourly aggregation (migration 046) of one hour's readings.
+static SlopeHourRec slopeAggregate(const SlopeSample* samples, int count)
+{
+  SlopeHourRec rec;
+  memset(&rec, 0, sizeof(rec));
+  static int64_t y[SLOPE_LOCAL_SAMPLE_CAP], cd[SLOPE_LOCAL_SAMPLE_CAP], cm[SLOPE_LOCAL_SAMPLE_CAP],
+      rs[SLOPE_LOCAL_SAMPLE_CAP], tip[SLOPE_LOCAL_SAMPLE_CAP];
+  int ny = 0, ncd = 0, ncm = 0, nrs = 0, ntip = 0, nOpen = 0;
+  for (int k = 0; k < count; k++)
+  {
+    const SlopeSample& p = samples[k];
+    const bool open = p.parsed && p.rsoilDeci >= SLOPE_LOCAL_RSOIL_OPEN_DECIOHM;
+    if (open || (!p.parsed && p.moisture == 0)) nOpen++;
+    if (p.parsed && !open) { y[ny++] = p.moisture; rs[nrs++] = p.rsoilDeci; }
+    if (p.parsed && p.cdCenti != 0) cd[ncd++] = p.cdCenti;
+    if (p.parsed) cm[ncm++] = open ? 0 : p.cmDeci;
+    if (p.tipValid) tip[ntip++] = p.tipQuarterC;
+  }
+  rec.n = (uint8_t)std::min(count, 255);
+  rec.nOpen = (uint8_t)std::min(nOpen, 255);
+  if (ny) { const uint32_t v = (uint32_t)slopeMedianTimes2(y, ny); rec.flags |= SLOPE_HAS_Y; rec.y2lo = v & 0xFFFF; rec.hi |= (v >> 16) & 1; }
+  if (ncd) { const uint32_t v = (uint32_t)slopeMedianTimes2(cd, ncd); rec.flags |= SLOPE_HAS_CD; rec.cd2lo = v & 0xFFFF; rec.hi |= ((v >> 16) & 1) << 1; }
+  if (ncm) { const uint32_t v = (uint32_t)slopeMedianTimes2(cm, ncm); rec.flags |= SLOPE_HAS_CM; rec.cm2lo = v & 0xFFFF; rec.hi |= ((v >> 16) & 1) << 2; }
+  if (nrs) { rec.flags |= SLOPE_HAS_RSOIL; rec.rsoil2 = (uint32_t)slopeMedianTimes2(rs, nrs); }
+  if (ntip) { rec.flags |= SLOPE_HAS_TIP; rec.tip2 = (int16_t)slopeMedianTimes2(tip, ntip); }
+  return rec;
+}
+
+static slope_rule::Row slopeRowOf(int32_t hour, const SlopeHourRec& rec)
+{
+  slope_rule::Row row;
+  row.hour = hour;
+  row.n = rec.n;
+  // The cloud rounds the share to 4 places; the rule only compares it with 0.5, where both agree.
+  row.open = rec.n ? (double)rec.nOpen / (double)rec.n : slope_rule::NA;
+  if (rec.flags & SLOPE_HAS_Y) row.y = (double)((uint32_t)rec.y2lo | ((uint32_t)(rec.hi & 1) << 16)) / 2.0;
+  if (rec.flags & SLOPE_HAS_CD) row.cd = (double)((uint32_t)rec.cd2lo | ((uint32_t)((rec.hi >> 1) & 1) << 16)) / 200.0;
+  if (rec.flags & SLOPE_HAS_CM) row.cm = (double)((uint32_t)rec.cm2lo | ((uint32_t)((rec.hi >> 2) & 1) << 16)) / 20.0;
+  if (rec.flags & SLOPE_HAS_RSOIL) row.rsoil = (double)rec.rsoil2 / 20.0;
+  if (rec.flags & SLOPE_HAS_TIP) row.tip = (double)rec.tip2 / 8.0;
+  return row;
+}
+
+// Appends one finished hour, keeping the record dense from firstHour and at most the window long.
+static void slopeAppendHour(SlopeSlot& slot, int32_t hour, const SlopeHourRec& rec)
+{
+  if (slot.count == 0)
+  {
+    slot.firstHour = hour;
+  }
+  else
+  {
+    const int32_t last = slot.firstHour + slot.count - 1;
+    if (hour <= last) return; // cannot happen: hours are finished in order
+    const int32_t gap = hour - last - 1;
+    if (gap >= SLOPE_LOCAL_WINDOW_H)
+    {
+      slot.count = 0;
+      slot.firstHour = hour;
+      slot.truncated = true;
+    }
+    else
+    {
+      const int32_t need = slot.count + gap + 1 - SLOPE_LOCAL_WINDOW_H;
+      if (need > 0)
+      {
+        memmove(slot.rows, slot.rows + need, (size_t)(slot.count - need) * sizeof(SlopeHourRec));
+        slot.count -= need;
+        slot.firstHour += need;
+        slot.truncated = true;
+      }
+      for (int32_t g = 0; g < gap; g++) memset(&slot.rows[slot.count++], 0, sizeof(SlopeHourRec));
+    }
+  }
+  slot.rows[slot.count++] = rec;
+  slot.dirty = true;
+}
+
+// Runs the rule for one slot: the stored hours plus the hour in progress, as the cloud's read does.
+static void slopeRunSlot(int s, int32_t nowHour, const SlopeSample* current, int currentCount)
+{
+  SlopeSlot& slot = slopeSlots[s];
+  slope_rule::Vec<slope_rule::Row> rows;
+  rows.reserve(slot.count + 1);
+  for (uint16_t k = 0; k < slot.count; k++)
+    if (slot.rows[k].n) rows.push_back(slopeRowOf(slot.firstHour + k, slot.rows[k]));
+  if (currentCount > 0) rows.push_back(slopeRowOf(nowHour, slopeAggregate(current, currentCount)));
+  const double stored = slot.storedCdAir > 0 ? (double)slot.storedCdAir : slope_rule::NA;
+  slope_rule::Status st = slope_rule::slopeStatus(rows, stored, (double)nowHour);
+  // A watering older than the record (it has dropped out of the 30-day window) with none since:
+  // the rule can only see "waiting for a watering" in what is left, but the pot is long overdue.
+  if (st.reason == slope_rule::REASON_WAITING && slot.truncated && slot.lastWateringHour >= 0 &&
+      slot.lastWateringHour < slot.firstHour)
+  {
+    st.ready = true;
+    st.learning = false;
+    st.reason = slope_rule::REASON_OK;
+    st.verdict = slope_rule::OVERDUE;
+    st.percent = slope_rule::OVERDUE_PERCENT;
+    st.lastWateredHour = slot.lastWateringHour;
+    st.hoursSinceWatering = nowHour - slot.lastWateringHour;
+  }
+  if (slope_rule::has(st.lastWateredHour) && (int32_t)st.lastWateredHour > slot.lastWateringHour)
+  {
+    slot.lastWateringHour = (int32_t)st.lastWateredHour;
+    slot.dirty = true;
+  }
+  int32_t dry = 0, wet = 0;
+  const bool bounds = slot.latestDisplayValid &&
+      slope_rule::slopeBounds(st, (double)slot.latestDisplayMoisture, dry, wet);
+  AutoCalState answer;
+  answer.ready = st.ready && bounds;
+  answer.dryBound = answer.ready ? dry : 0;
+  answer.wetBound = answer.ready ? wet : 0;
+  answer.region = answer.ready;
+  answer.uncertain = st.uncertain || (st.ready && !bounds);
+  answer.soonerThanUsual = false;
+  answer.daysSinceLastWatering = slope_rule::has(st.hoursSinceWatering) ? (float)(st.hoursSinceWatering / 24.0) : -1.0f;
+  answer.lastWateredAtMs = -1.0;
+  portENTER_CRITICAL(&historyQueueMux);
+  const uint64_t anchorEpochMs = cloudTimeAnchorEpochMs;
+  const uint32_t anchorMillis = cloudTimeAnchorMillis;
+  portEXIT_CRITICAL(&historyQueueMux);
+  if (slope_rule::has(st.lastWateredHour) && anchorEpochMs != 0)
+  {
+    // The local clock and the cloud's both run at the receiver's rate: line them up at this moment.
+    const int64_t uptime = slopeUptimeMs();
+    const double epochNow = (double)anchorEpochMs + (double)(uint32_t)(millis() - anchorMillis);
+    answer.lastWateredAtMs = epochNow - (double)(slopeLocalMsAt(uptime) - (int64_t)st.lastWateredHour * 3600000LL);
+  }
+  answer.pulledAtMillis = max(1UL, (unsigned long)millis());
+  portENTER_CRITICAL(&slopeLocalMux);
+  slot.answer = answer;
+  slot.hasAnswer = true;
+  slot.reason = st.reason;
+  slot.verdict = st.ready ? st.verdict : slope_rule::LEARNING;
+  slot.percent = (float)st.percent;
+  slot.ratio = (float)st.ratio;
+  slot.cdAirUsed = (float)st.cdAir;
+  slot.cdAirAuto = st.cdAirAuto;
+  slot.hoursInRecord = slot.count;
+  portEXIT_CRITICAL(&slopeLocalMux);
+}
+
+// From loop(): folds finished hours, runs the rule every 10 minutes, saves.
+void slopeLocalTick()
+{
+  if (!slopeLocalReady || slopeSlots == nullptr) return;
+  const uint32_t nowMs = millis();
+  const int64_t uptime = slopeUptimeMs();
+  if (!slopeClockResolved && uptime > (int64_t)SLOPE_LOCAL_RESOLVE_TIMEOUT_MS)
+  {
+    portENTER_CRITICAL(&slopeLocalMux);
+    if (!slopeClockResolved)
+    {
+      slopeClockBaseMs = slopeClockSavedMs; // no probe could tell: count the time off as zero
+      slopeClockOutageMs = 0;
+      slopeClockResolved = true;
+    }
+    portEXIT_CRITICAL(&slopeLocalMux);
+    Serial.println("[Treebeard slope] no probe measured the time off; counted as zero");
+  }
+  if (!slopeClockResolved) return;
+  const int32_t nowHour = slopeHourOf(slopeLocalMsAt(uptime));
+  const bool runDue = slopeLastRunMs == 0 || nowMs - slopeLastRunMs >= SLOPE_LOCAL_RUN_INTERVAL_MS;
+
+  static SlopeSample local[SLOPE_LOCAL_SAMPLE_CAP];
+  for (int s = 0; s < SLOPE_LOCAL_SLOTS; s++)
+  {
+    // Take the readings out under the lock; aggregate, run and save outside it.
+    int count = 0;
+    bool used = false;
+    portENTER_CRITICAL(&slopeLocalMux);
+    used = slopeSlots[s].used;
+    if (used)
+    {
+      count = slopeSlots[s].sampleCount;
+      memcpy(local, slopeSlots[s].samples, sizeof(SlopeSample) * count);
+    }
+    portEXIT_CRITICAL(&slopeLocalMux);
+    if (!used) continue;
+    // Fold every finished hour (readings come in uptime order).
+    int k = 0;
+    bool folded = false;
+    while (k < count)
+    {
+      const int32_t hour = slopeHourOf(slopeLocalMsAt(local[k].uptimeMs));
+      if (hour >= nowHour) break;
+      int end = k;
+      while (end < count && slopeHourOf(slopeLocalMsAt(local[end].uptimeMs)) == hour) end++;
+      SlopeHourRec rec = slopeAggregate(local + k, end - k);
+      portENTER_CRITICAL(&slopeLocalMux);
+      slopeAppendHour(slopeSlots[s], hour, rec);
+      portEXIT_CRITICAL(&slopeLocalMux);
+      k = end;
+      folded = true;
+    }
+    if (k > 0)
+    {
+      // Drop the folded readings; keep any that arrived meanwhile.
+      portENTER_CRITICAL(&slopeLocalMux);
+      SlopeSlot& slot = slopeSlots[s];
+      const int remaining = slot.sampleCount - k;
+      memmove(slot.samples, slot.samples + k, sizeof(SlopeSample) * remaining);
+      slot.sampleCount = remaining;
+      portEXIT_CRITICAL(&slopeLocalMux);
+    }
+    if (runDue || folded)
+    {
+      slopeRunSlot(s, nowHour, local + k, count - k);
+    }
+    if (slopeSlots[s].dirty && (folded || runDue))
+    {
+      slopeSlots[s].dirty = false;
+      slopeSaveSlot(slopeSlots[s]);
+    }
+  }
+  if (runDue) slopeLastRunMs = nowMs == 0 ? 1 : nowMs;
+  if (slopeLastClockSaveMs == 0 || nowMs - slopeLastClockSaveMs >= SLOPE_LOCAL_CLOCK_SAVE_MS)
+  {
+    slopeSaveClock(slopeLocalMsAt(uptime));
+    slopeLastClockSaveMs = nowMs == 0 ? 1 : nowMs;
+  }
+}
+
+// The receiver's own answer for a sensor, when it has one.
+bool slopeLocalAnswer(uint8_t sensorId, AutoCalState& out)
+{
+  if (!slopeLocalReady || slopeSlots == nullptr) return false;
+  bool found = false;
+  portENTER_CRITICAL(&slopeLocalMux);
+  const int s = slopeFindSlot(sensorId);
+  if (s >= 0 && slopeSlots[s].hasAnswer)
+  {
+    out = slopeSlots[s].answer;
+    found = true;
+  }
+  portEXIT_CRITICAL(&slopeLocalMux);
+  return found;
+}
+
+// The cloud's answer is used while it is fresh; otherwise an MSV4 card shows the receiver's own.
+static inline bool slopeCloudAnswerFresh(const AutoCalState& cloud)
+{
+  return cloud.pulledAtMillis != 0 && (uint32_t)(millis() - cloud.pulledAtMillis) < SLOPE_LOCAL_CLOUD_FRESH_MS;
+}
+
+// For /data: what the receiver worked out, and whether the card is showing it.
+void slopeLocalDescribe(uint8_t sensorId, bool shown, JsonObject out)
+{
+  if (!slopeLocalReady || slopeSlots == nullptr) return;
+  // A few fields, not the slot: its readings array is kilobytes and this runs on the web task.
+  struct
+  {
+    uint16_t count;
+    bool truncated;
+    uint8_t sampleCount;
+    float msPerWake;
+    bool hasAnswer;
+    AutoCalState answer;
+    uint8_t reason;
+    uint8_t verdict;
+    float percent;
+    float ratio;
+    float cdAirUsed;
+    bool cdAirAuto;
+  } copy;
+  bool found = false;
+  portENTER_CRITICAL(&slopeLocalMux);
+  const int s = slopeFindSlot(sensorId);
+  if (s >= 0)
+  {
+    const SlopeSlot& slot = slopeSlots[s];
+    copy.count = slot.count;
+    copy.truncated = slot.truncated;
+    copy.sampleCount = slot.sampleCount;
+    copy.msPerWake = slot.msPerWake;
+    copy.hasAnswer = slot.hasAnswer;
+    copy.answer = slot.answer;
+    copy.reason = slot.reason;
+    copy.verdict = slot.verdict;
+    copy.percent = slot.percent;
+    copy.ratio = slot.ratio;
+    copy.cdAirUsed = slot.cdAirUsed;
+    copy.cdAirAuto = slot.cdAirAuto;
+    found = true;
+  }
+  portEXIT_CRITICAL(&slopeLocalMux);
+  if (!found) return;
+  JsonObject local = out.createNestedObject("receiverSlope");
+  local["shown"] = shown;
+  local["hours"] = copy.count;
+  local["truncated"] = copy.truncated;
+  local["waiting"] = copy.sampleCount;
+  local["clock"] = !slopeClockResolved ? "waiting" : slopeClockFromProbe ? "probe" : "zero";
+  local["timeOffMin"] = (long)(slopeClockOutageMs / 60000LL);
+  if (copy.msPerWake > 0) local["msPerWake"] = copy.msPerWake;
+  if (!copy.hasAnswer) return;
+  local["reason"] = slope_rule::reasonText((slope_rule::Reason)copy.reason);
+  local["verdict"] = copy.answer.ready ? slope_rule::stateText((slope_rule::State)copy.verdict) : nullptr;
+  if (!isnan(copy.percent)) local["percent"] = copy.percent;
+  if (!isnan(copy.ratio)) local["ratio"] = copy.ratio;
+  if (!isnan(copy.cdAirUsed)) local["cdAir"] = copy.cdAirUsed;
+  local["cdAirSource"] = !isnan(copy.cdAirUsed) ? (copy.cdAirAuto ? "auto" : "stored") : "none";
+  local["ready"] = copy.answer.ready;
+  local["uncertain"] = copy.answer.uncertain;
+  local["dryBound"] = copy.answer.dryBound;
+  local["wetBound"] = copy.answer.wetBound;
+  local["daysSinceLastWatering"] = copy.answer.daysSinceLastWatering;
+}
+
+const uint32_t SLOPE_LOCAL_TASK_STACK_BYTES = 12288;
+extern volatile bool sensorDataDirty; // defined later in the sketch
+
+void slopeLocalTask(void*)
+{
+  for (;;)
+  {
+    const uint32_t started = millis();
+    const uint32_t lastRunBefore = slopeLastRunMs;
+    slopeLocalTick();
+    if (slopeLastRunMs != lastRunBefore)
+    {
+      // A new answer: let the cards and /data pick it up.
+      sensorDataDirty = true;
+      Serial.printf("[Treebeard slope] ran in %lu ms\n", (unsigned long)(millis() - started));
+    }
+    vTaskDelay(pdMS_TO_TICKS(5000));
+  }
+}

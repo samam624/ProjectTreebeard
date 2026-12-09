@@ -12,6 +12,35 @@ There are now two receivers. Identify them by chip MAC (`esptool read-mac`), not
 the main receiver is `28:84:85:46:70:D8` (historically `COM16`); the build-two board is
 `28:84:85:27:9a:d8`.
 
+**Built 2026-12-08, NOT yet flashed to either receiver:** `Treebeard runtime build 2026-12-08
+slope-local-v1`. It adds the MSV4 slope water-now rule on the receiver itself, for a unit set up in
+local-only WiFi mode (which never pulls the cloud's answer) or one whose cloud answer is stale.
+- **Files:**
+  - `SlopeRule.h` is a C++ port of receiver-snapshot's `slope.ts` and the parts of `runBalance` it
+    reads.
+  - `SlopeLocal.h` holds the hourly record, the clock and the publishing.
+- **Parity:** checked on the host by `DisplayCenter/scripts/verify_slope_rule_cpp.mjs` (g++, every
+  cloud fixture, hour by hour and at cut-off statuses with bounds). It matches.
+- **What a card shows:** `copyAutoCalState()` shows the receiver's own answer for an MSV4 sensor when
+  the cloud's is not fresh (no successful pull in 40 min). Otherwise the cloud's stays.
+- **`/data`:**
+  - `autoCal.fromReceiver`
+  - `autoCal.receiverSlope`: the receiver's own reason, verdict, percent, ratio, air Cd, hours
+    stored and clock state, even while the cloud's answer is shown.
+- **Storage:** LittleFS `/slope-<id>.bin` (30 days of hours, 16 B each, up to 8 MSV4 sensors) and
+  `/slope-clock.bin`.
+- **The clock:**
+  - The receiver has no wall clock, so the rule runs on its own.
+  - After a restart, the time it was off is measured from the first known probe's wake counter x that
+    probe's learned ms per wake.
+  - If no probe can tell within 30 min, the time off counts as zero. That can only make WATER NOW
+    later.
+- **Air reference:** the cloud row now carries `airCdPf` (receiver-snapshot v43), which the receiver
+  keeps. Otherwise a probe needs 3 h powered in air in range of the receiver before its first
+  insertion.
+- **Build checks:** compiles at 2,363,690 B (75 %); all receiver regression checks pass.
+- **Flash:** waiting on the maintainer's go.
+
 **Status 2026-12-07 night: both receivers** (main on COM16) runs `Treebeard runtime build 2026-12-07
 water-balance-v1`: window-states-v2 plus the cloud row's `soonerThanUsual` (the MSV4 water-balance
 model's soft failsafe, receiver-snapshot `water-balance.ts`). When set, the card's watered row reads

@@ -195,6 +195,10 @@ export function slopeAutoCalRow(raw: BalanceRawSensor, nowMs: number, verbose = 
     uncertain: status.uncertain || (status.ready && !bounds),
     soonerThanUsual: false,
     usualIntervalDays: null,
+    // 2026-12-08: the probe's air Cd (pF) the rule used, stored or taken from its air hours. A
+    // receiver keeps it for its own copy of this rule (DisplayCenter SlopeLocal.h), which runs when
+    // the cloud does not answer and has not itself seen the probe's air hours.
+    airCdPf: status.cdAir,
   };
   if (!verbose) return row;
   return {

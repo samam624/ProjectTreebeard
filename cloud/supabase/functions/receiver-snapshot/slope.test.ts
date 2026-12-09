@@ -132,6 +132,9 @@ test("the receiver row is not ready while learning and carries no habit fields",
   assert.equal(row.soonerThanUsual, false);
   assert.equal(row.usualIntervalDays, null);
   assert.equal(row.model, "slope");
+  // the air Cd the rule used goes to the receiver for its own copy of the rule
+  assert.equal(row.airCdPf, autoAirCd(src.rows));
+  assert.ok((row.airCdPf as number) > 0);
 });
 
 test("no air reference is UNCERTAIN, not a silent 100 % until the backstop", () => {

@@ -1,0 +1,775 @@
+// The MSV4 slope water-now rule, on the receiver (2026-12-08), for a receiver with no cloud: local-only
+// WiFi, cloud sync off, or no cloud answer for a while. A line-for-line port of the cloud's
+// receiver-snapshot slope.ts and the part of water-balance.ts's runBalance() the rule reads (context,
+// step detection, splices, teaching, spliced soil capacitance). runBalance's water balance itself is
+// left out: nothing the rule reads depends on it. The reference chain is
+//   MSV4/scripts/msv4_slope_rule.py  ->  slope.ts (parity: slope.test.ts)  ->  this file
+// (parity: DisplayCenter/scripts/verify_slope_rule_cpp.mjs, which compiles this header on the host
+// and replays every cloud fixture hour by hour against slope.ts). Change one, change all three.
+//
+// Plain C++17 with no Arduino dependency, so the host test compiles exactly this file. Missing values
+// (SQL/JS null) are NaN here; every comparison below checks has() first, as the TS checks !== null.
+#pragma once
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <limits>
+#include <vector>
+#ifdef ARDUINO
+#include "esp_heap_caps.h"
+#endif
+
+namespace slope_rule
+{
+
+#ifdef ARDUINO
+// On the receiver every buffer the model makes comes from PSRAM, so an hourly run never churns the
+// internal heap that TLS and WiFi need contiguous (2026-08-31 / 2026-10-14 receiver TLS stalls).
+template <class T>
+struct PsramAllocator
+{
+  using value_type = T;
+  PsramAllocator() noexcept {}
+  template <class U> PsramAllocator(const PsramAllocator<U>&) noexcept {}
+  T* allocate(size_t count)
+  {
+    void* p = heap_caps_malloc_prefer(count * sizeof(T), 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT, MALLOC_CAP_DEFAULT);
+    if (p == nullptr) abort();
+    return static_cast<T*>(p);
+  }
+  void deallocate(T* p, size_t) noexcept { heap_caps_free(p); }
+};
+template <class T, class U> bool operator==(const PsramAllocator<T>&, const PsramAllocator<U>&) { return true; }
+template <class T, class U> bool operator!=(const PsramAllocator<T>&, const PsramAllocator<U>&) { return false; }
+template <class T> using Vec = std::vector<T, PsramAllocator<T>>;
+#else
+template <class T> using Vec = std::vector<T>;
+#endif
+
+static const double NA = std::numeric_limits<double>::quiet_NaN();
+static inline bool has(double x) { return !std::isnan(x); }
+
+// slope.ts SLOPE
+struct SlopeParams
+{
+  double level = 0.2;          // maintainer 2026-12-08: "15-20 %"
+  int refAtH = 12 + 72;
+  int holdH = 12;
+  int backstopH = 14 * 24;     // maintainer 2026-12-08
+  int overdueAfterH = 48;      // maintainer 2026-12-08: OVERDUE 2 days after WATER NOW
+  int displayMedianH = 24;
+  size_t minPerWindow = 8;
+};
+
+// water-balance.ts BALANCE, the constants runBalance's context, steps and splices use
+namespace B
+{
+static const double AIR_CM_PF = 8.0;
+static const double AIR_RSOIL_OHM = 30000.0;
+static const double AIR_RSOIL_ANY_OHM = 50000.0;
+static const double AIR_CS_PF = 2.0;
+static const double HOT_ABOVE_C = 6.0;
+static const double HOT_ABS_C = 32.0;
+static const int CONTEXT_HOURS = 72;
+static const int STEP_PRE_H = 4;
+static const int STEP_POST_H = 3;
+static const double STEP_SIGMA = 10.0;
+static const double STEP_FLOOR = 500.0;
+static const double NOISE_FLOOR = 25.0;
+static const int SETTLE_H0 = 12, SETTLE_H1 = 24;
+static const int STEP_AT0 = 12, STEP_AT1 = 24;
+static const int SPLICE_MIN_AGE_H = 24;
+static const int SPLICE_MAX_GAP_H = 48;
+static const int RETURN_SETTLE_H = 3;
+static const size_t TEACH = 2;
+static const double AIR_REF_RSOIL_OHM = 50000.0;
+static const size_t AIR_REF_MIN_HOURS = 3;
+} // namespace B
+
+static const double WATER_NOW_PERCENT = -10.0;
+static const double OVERDUE_PERCENT = -30.0;
+
+// One hour of one probe, as msv2_read_sensor_hourly_moisture serves it (migration 046).
+struct Row
+{
+  int32_t hour = 0;   // hours on the caller's clock
+  int n = 0;          // readings that hour
+  double open = NA;   // share of them reading nothing conducting
+  double y = NA;      // median stored moisture number (not open)
+  double cd = NA;     // median Cd, pF
+  double cm = NA;     // median Cm, pF (0 when open)
+  double rsoil = NA;  // median Rsoil, ohm (not open)
+  double tip = NA;    // median tip temperature, C
+  bool csGiven = false; // test only (water-balance.ts BalanceRow.cs): a soil capacitance given directly
+  double cs = NA;
+};
+
+// Python's statistics.median over the non-NaN values, or NaN below `minimum` of them.
+static inline double med(Vec<double> v, size_t minimum = 1)
+{
+  v.erase(std::remove_if(v.begin(), v.end(), [](double x) { return !has(x); }), v.end());
+  if (v.size() < minimum || v.empty()) return NA;
+  std::sort(v.begin(), v.end());
+  const size_t m = v.size() >> 1;
+  return (v.size() % 2) ? v[m] : (v[m - 1] + v[m]) / 2;
+}
+
+static inline double mean(const Vec<double>& v)
+{
+  double s = 0;
+  for (double x : v) s += x;
+  return s / (double)v.size();
+}
+
+// Python slice bounds (negative indices count from the end; bounds clamp) as [a, b).
+static inline void pySlice(int n, int start, int stop, int& a, int& b)
+{
+  auto norm = [n](int x) { return x < 0 ? std::max(0, n + x) : std::min(n, x); };
+  a = norm(start);
+  b = norm(stop);
+  if (b < a) b = a;
+}
+
+static inline Vec<double> sliceOf(const Vec<double>& v, int start, int stop)
+{
+  int a, b;
+  pySlice((int)v.size(), start, stop, a, b);
+  return Vec<double>(v.begin() + a, v.begin() + b);
+}
+
+static inline bool anyNa(const Vec<double>& v)
+{
+  for (double x : v) if (!has(x)) return true;
+  return false;
+}
+
+static inline double soilCapacitance(double cd, double cm, double cdAir)
+{
+  if (!has(cd) || !has(cm) || !has(cdAir) || cm <= 0) return NA;
+  const double cx = cd - cdAir;
+  return cx * (1 + cx / cm);
+}
+
+// The air value when none is stored: the median Cd of the air hours before the first in-soil hour.
+static inline double autoAirCd(const Vec<Row>& rows)
+{
+  Vec<double> air;
+  for (const Row& r : rows)
+  {
+    if (r.n == 0) continue;
+    const double open = has(r.open) ? r.open : 0.0;
+    const bool dry = open >= 0.5 || !has(r.y) || (has(r.rsoil) && r.rsoil > B::AIR_REF_RSOIL_OHM);
+    if (!dry) break;
+    if (has(r.cd)) air.push_back(r.cd);
+  }
+  return air.size() >= B::AIR_REF_MIN_HOURS ? med(air) : NA;
+}
+
+enum Ctx : uint8_t { GAP, AIR, SOIL, HOT };
+
+struct Hour
+{
+  int n = 0;
+  double open = NA, y = NA, cs = NA, cm = NA, rsoil = NA, tip = NA;
+};
+
+struct Watering
+{
+  int i = 0;
+  double pre = NA;
+  double stepRaw = 0;
+  double settled = NA;
+  int nextI = -1;       // -1: null
+  double preCs = NA;
+  double settledCs = NA;
+  bool confirmed = false;
+  int settleFrom = -1;  // -1: null
+};
+
+static inline int anchorOf(const Watering& w) { return w.settleFrom < 0 ? w.i : w.settleFrom; }
+
+struct Taught
+{
+  bool has = false;
+  bool hasCs = false;
+  double csStep = 0;
+};
+
+struct Segment
+{
+  int start = 0;
+  Vec<Watering> waterings;
+  Taught taught;
+};
+
+struct Run
+{
+  int32_t first = 0;
+  Vec<Ctx> ctx;
+  Vec<uint8_t> pausedReturn; // state "paused (return)"
+  Vec<Segment> segments;
+  Vec<double> cs;            // soil capacitance, spliced like the stored number
+};
+
+static inline Run runBalance(const Vec<Row>& rowsIn, double cdAir)
+{
+  Run run;
+  Vec<Row> rows = rowsIn;
+  std::stable_sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) { return a.hour < b.hour; });
+  const int32_t first = rows.front().hour;
+  const int32_t last = rows.back().hour;
+  const int n = (int)(last - first + 1);
+  Vec<Hour> hours(n);
+  for (const Row& r : rows) // a later duplicate hour wins, as the TS Map does
+  {
+    Hour h;
+    if (r.n != 0)
+    {
+      h.n = r.n;
+      h.open = r.open;
+      h.y = r.y;
+      h.cm = r.cm;
+      h.rsoil = r.rsoil;
+      h.tip = r.tip;
+      const double open = has(r.open) ? r.open : 0.0;
+      h.cs = r.csGiven ? r.cs : (open >= 0.5 ? NA : soilCapacitance(r.cd, r.cm, cdAir));
+    }
+    hours[r.hour - first] = h;
+  }
+  run.first = first;
+
+  Vec<Ctx>& ctx = run.ctx;
+  ctx.assign(n, GAP);
+  for (int i = 0; i < n; i++)
+  {
+    const Hour& h = hours[i];
+    if (!h.n) continue;
+    const double open = has(h.open) ? h.open : 0.0;
+    const bool air = open >= 0.5 || !has(h.y) ||
+        (has(h.rsoil) && h.rsoil > B::AIR_RSOIL_ANY_OHM && (!has(h.cs) || h.cs < B::AIR_CS_PF)) ||
+        (has(h.cm) && h.cm < B::AIR_CM_PF && (!has(h.rsoil) || h.rsoil > B::AIR_RSOIL_OHM));
+    ctx[i] = air ? AIR : SOIL;
+  }
+  for (int i = 0; i < n; i++)
+  {
+    const Hour& h = hours[i];
+    if (ctx[i] != SOIL || !has(h.tip)) continue;
+    Vec<double> past;
+    for (int j = std::max(0, i - B::CONTEXT_HOURS); j < i; j++)
+      if (ctx[j] == SOIL && has(hours[j].tip)) past.push_back(hours[j].tip);
+    const double base = med(past);
+    if (h.tip > B::HOT_ABS_C || (has(base) && past.size() >= 12 && h.tip - base > B::HOT_ABOVE_C)) ctx[i] = HOT;
+  }
+
+  double offset = 0;
+  double csOffset = 0;
+  Vec<double>& cs = run.cs;
+  cs.assign(n, NA);
+  Vec<double> ys(n, NA);
+  Vec<double> tips(n);
+  Vec<double> hy(n), hcs(n);
+  for (int i = 0; i < n; i++) { tips[i] = hours[i].tip; hy[i] = hours[i].y; hcs[i] = hours[i].cs; }
+  Vec<Segment>& segments = run.segments;
+  segments.reserve(8);
+  int segIdx = -1;
+  int lastSoil = -1;
+  int skipUntil = -1;
+  int steadyFrom = -1;
+  struct Pending { bool active = false; int ir = 0; double before = NA; double rBefore = NA; int il = 0; int gap = 0; } pending;
+  run.pausedReturn.assign(n, 0);
+
+  auto soilWindow = [&](int a, int b) {
+    Vec<double> out;
+    for (int j = std::max(0, a); j < std::min(n, b); j++) if (ctx[j] == SOIL && has(ys[j])) out.push_back(ys[j]);
+    return out;
+  };
+  auto noise = [&](int i) {
+    Vec<double> vals;
+    for (int j = std::max(0, i - B::CONTEXT_HOURS); j < i; j++) if (ctx[j] == SOIL && has(hours[j].y)) vals.push_back(hours[j].y);
+    Vec<double> diffs;
+    for (size_t k = 1; k < vals.size(); k++) diffs.push_back(vals[k] - vals[k - 1]);
+    if (diffs.size() < 6) return 100.0;
+    const double m = med(diffs);
+    Vec<double> dev;
+    for (double d : diffs) dev.push_back(std::fabs(d - m));
+    return std::max(B::NOISE_FLOOR, 1.4826 * med(dev));
+  };
+  auto rate24 = [&](int i) {
+    const double a = med(soilWindow(i - 2, i + 1));
+    const double b = med(soilWindow(i - 26, i - 23));
+    if (!has(a) || !has(b) || segIdx < 0) return NA;
+    for (const Watering& w : segments[segIdx].waterings) if (w.i <= i && w.i > i - 26) return NA;
+    return (a - b) / 24;
+  };
+  auto returnChange = [&](int last, int now, int since, const Vec<double>& series) {
+    auto change = [&](const Vec<double>& values, int lag) {
+      const Vec<double> a = sliceOf(values, last - lag - 2, last - lag + 1);
+      const Vec<double> b = sliceOf(values, now - lag - 1, now - lag + 1);
+      if (!anyNa(a) && !anyNa(b))
+      {
+        const double mb = med(b);
+        const double ma = med(a);
+        if (!has(mb) || !has(ma)) return NA;
+        return mb - ma;
+      }
+      return NA;
+    };
+    const double tipChange = change(tips, 0);
+    struct Cand { double distance; int lag; double delta; };
+    Vec<Cand> candidates;
+    for (int lag = 24; lag <= B::CONTEXT_HOURS; lag += 24)
+    {
+      if (last - lag - 2 < since || now - lag >= last) continue;
+      int a, b;
+      pySlice(n, last - lag - 2, now - lag + 1, a, b);
+      bool allSoil = true;
+      for (int j = a; j < b; j++) if (ctx[j] != SOIL) { allSoil = false; break; }
+      if (!allSoil) continue;
+      const double delta = change(series, lag);
+      if (has(delta))
+      {
+        const double temp = change(tips, lag);
+        const double distance = has(temp) && has(tipChange) ? std::fabs(temp - tipChange) : INFINITY;
+        candidates.push_back({distance, lag, delta});
+      }
+    }
+    if (candidates.empty()) return NA;
+    std::sort(candidates.begin(), candidates.end(), [](const Cand& p, const Cand& q) {
+      if (p.distance != q.distance) return p.distance < q.distance;
+      if (p.lag != q.lag) return p.lag < q.lag;
+      return p.delta < q.delta;
+    });
+    return candidates[0].delta;
+  };
+  auto bookWatering = [&](int k, double dy, bool confirmed) {
+    Segment& s = segments[segIdx];
+    if (!confirmed && !s.taught.has) s.waterings.clear();
+    const double preS = med(soilWindow(k - 6, k));
+    if (!s.waterings.empty()) s.waterings.back().nextI = k;
+    const double preCs = med(sliceOf(cs, std::max(s.start, k - 6), k), 3);
+    Watering w;
+    w.i = k;
+    w.pre = preS;
+    w.stepRaw = dy;
+    w.preCs = preCs;
+    w.confirmed = confirmed;
+    s.waterings.push_back(w);
+  };
+  auto capFloorOf = [&](const Segment& s) {
+    return std::max(0.5, 0.1 * (s.taught.has && s.taught.hasCs ? s.taught.csStep : 0.0));
+  };
+
+  for (int i = 0; i < n; i++)
+  {
+    const Hour& h = hours[i];
+    const Ctx c = ctx[i];
+    if (c == SOIL)
+    {
+      bool hotOnly = lastSoil >= 0;
+      if (lastSoil >= 0) for (int j = lastSoil + 1; j < i; j++) if (ctx[j] != HOT) { hotOnly = false; break; }
+      if (lastSoil >= 0 && i - lastSoil > 1 && segIdx >= 0 && !hotOnly)
+      {
+        pending.active = true;
+        pending.ir = i;
+        pending.before = med(soilWindow(lastSoil - 2, lastSoil + 1));
+        pending.rBefore = rate24(lastSoil);
+        pending.il = lastSoil;
+        pending.gap = i - lastSoil - 1;
+      }
+      if (segIdx < 0)
+      {
+        Segment s;
+        s.start = i;
+        segments.push_back(s);
+        segIdx = (int)segments.size() - 1;
+        skipUntil = i + 24;
+        steadyFrom = i;
+      }
+      if (pending.active && i >= pending.ir + B::RETURN_SETTLE_H)
+      {
+        const int ir = pending.ir, il = pending.il, gap = pending.gap;
+        const double before = pending.before, rBefore = pending.rBefore;
+        Segment& seg = segments[segIdx];
+        const int age = il - seg.start;
+        Vec<double> afterVals;
+        for (int j : {i - 1, i}) if (ctx[j] == SOIL && has(hours[j].y)) afterVals.push_back(hours[j].y);
+        const double after = med(afterVals);
+        bool unseen = true;
+        for (int j = il + 1; j < ir; j++) if (ctx[j] != GAP && ctx[j] != HOT) { unseen = false; break; }
+        if ((age >= B::SPLICE_MIN_AGE_H || unseen) && gap <= B::SPLICE_MAX_GAP_H && has(before) && has(after))
+        {
+          const int since = !seg.waterings.empty() ? seg.waterings.back().i + B::SETTLE_H0 : seg.start;
+          const double change = returnChange(il, i, since, ys);
+          const double expect = before + (has(change) ? change : (has(rBefore) ? rBefore : 0.0) * (i - il));
+          const double delta = (after - offset) - expect;
+          const double beforeCs = med(sliceOf(cs, std::max(seg.start, il - 2), il + 1));
+          const double afterCs = med({hours[i - 1].cs, hours[i].cs});
+          double newCsOffset = NA;
+          if (has(beforeCs) && has(afterCs))
+          {
+            const double rc = returnChange(il, i, since, cs);
+            newCsOffset = afterCs - beforeCs - (has(rc) ? rc : 0.0);
+          }
+          Vec<double> preCm;
+          for (int j = std::max(seg.start, il - 3); j < il + 1; j++) if (ctx[j] == SOIL && has(hours[j].cm)) preCm.push_back(hours[j].cm);
+          const double postCm = med({hours[i - 1].cm, hours[i].cm});
+          const double gapDcs = has(newCsOffset) ? newCsOffset - csOffset : NA;
+          const double capFloor = capFloorOf(seg);
+          const bool watered = unseen && delta > std::max(B::STEP_SIGMA * noise(il + 1), B::STEP_FLOOR) &&
+              has(gapDcs) && gapDcs > capFloor && !preCm.empty() && has(postCm) &&
+              postCm > *std::max_element(preCm.begin(), preCm.end());
+          if (!watered)
+          {
+            offset += delta;
+            if (has(newCsOffset)) csOffset = newCsOffset;
+          }
+          for (int j = ir; j < i; j++) if (has(hours[j].y) && ctx[j] == SOIL) ys[j] = hours[j].y - offset;
+          steadyFrom = ir;
+          if (watered)
+          {
+            Watering* lastW = seg.waterings.empty() ? nullptr : &seg.waterings.back();
+            if (lastW != nullptr && lastW->nextI < 0 && ir - anchorOf(*lastW) < B::SETTLE_H1)
+            {
+              lastW->settleFrom = ir;
+              lastW->stepRaw += delta;
+            }
+            else
+            {
+              bookWatering(ir, delta, true);
+            }
+          }
+        }
+        else
+        {
+          Segment s;
+          s.start = ir;
+          segments.push_back(s);
+          segIdx = (int)segments.size() - 1;
+          offset = 0;
+          csOffset = 0;
+          for (int j = ir; j < i; j++) if (has(hours[j].y) && ctx[j] == SOIL) ys[j] = hours[j].y;
+          skipUntil = ir + 24;
+          steadyFrom = ir;
+        }
+        pending.active = false;
+        skipUntil = std::max(skipUntil, i + B::STEP_PRE_H);
+        for (int j = ir; j < i; j++) cs[j] = has(hours[j].cs) ? hours[j].cs - csOffset : NA;
+      }
+      lastSoil = i;
+      ys[i] = has(h.y) ? h.y - offset : NA;
+      cs[i] = has(h.cs) ? h.cs - csOffset : NA;
+    }
+
+    // step detection, confirmed STEP_POST_H - 1 hours after the step hour
+    int k = i - (B::STEP_POST_H - 1);
+    if (segIdx >= 0 && k > segments[segIdx].start + B::STEP_PRE_H && k > skipUntil && !pending.active)
+    {
+      Segment& seg = segments[segIdx];
+      Vec<int> postIdx;
+      for (int j = k; j < i + 1; j++) if (ctx[j] == SOIL && has(hours[j].y)) postIdx.push_back(j);
+      Vec<int> preIdx;
+      for (int j = k - 1; j >= std::max(std::max(seg.start, steadyFrom), k - 12); j--)
+      {
+        if (ctx[j] == SOIL && has(hours[j].y)) preIdx.push_back(j);
+        if ((int)preIdx.size() == B::STEP_PRE_H) break;
+      }
+      std::reverse(preIdx.begin(), preIdx.end());
+      if ((int)postIdx.size() == B::STEP_POST_H && preIdx.size() >= 3)
+      {
+        Vec<double> preY, postY, preC, postC, postM;
+        for (int j : preIdx) { preY.push_back(hours[j].y); preC.push_back(hours[j].cs); }
+        for (int j : postIdx) { postY.push_back(hours[j].y); postC.push_back(hours[j].cs); postM.push_back(hours[j].cm); }
+        const double pre = med(preY);
+        const double post = med(postY);
+        Vec<double> trend;
+        for (int j = k - 13; j < k; j++)
+        {
+          if (j > 0 && ctx[j] == SOIL && ctx[j - 1] == SOIL && has(hours[j].y) && has(hours[j - 1].y))
+            trend.push_back(hours[j].y - hours[j - 1].y);
+        }
+        double sp = 0, sq = 0;
+        for (int j : postIdx) sp += j;
+        for (int j : preIdx) sq += j;
+        const double centres = sp / postIdx.size() - sq / preIdx.size();
+        const double dy = post - pre - (trend.size() >= 6 ? med(trend) * centres : 0.0);
+        if (std::fabs(dy) > std::max(B::STEP_SIGMA * noise(k), B::STEP_FLOOR))
+        {
+          const double preCs = med(preC);
+          const double postCs = med(postC);
+          const double dcs = !has(preCs) || !has(postCs) ? NA : postCs - preCs;
+          // place the step on the hour of the biggest jump in its direction (first on ties)
+          int best = -1;
+          double bestVal = -INFINITY;
+          for (int j = k - 1; j < i + 1; j++)
+          {
+            if (j - 1 < 0) continue;
+            const double a = hours[j].y;
+            const double b = hours[j - 1].y;
+            if (!has(a) || !has(b)) continue;
+            const double d = dy > 0 ? a - b : -(a - b);
+            if (d > bestVal) { bestVal = d; best = j; }
+          }
+          if (best >= 0) k = best;
+          const double capFloor = capFloorOf(seg);
+          Vec<double> preCm;
+          for (int j : preIdx) if (has(hours[j].cm)) preCm.push_back(hours[j].cm);
+          const double postCm = med(postM);
+          const bool cmRise = !preCm.empty() && has(postCm) && postCm > *std::max_element(preCm.begin(), preCm.end());
+          enum { WATERING, UNCONFIRMED, SHIFT, MERGED } kind;
+          if (dy > 0 && (!has(dcs) || dcs > capFloor) && cmRise) kind = WATERING;
+          else if (dy > 0 && (!has(dcs) || dcs > 0.5 || cmRise)) kind = UNCONFIRMED;
+          else kind = SHIFT;
+          Watering* lastW = seg.waterings.empty() ? nullptr : &seg.waterings.back();
+          const bool rawUnconfirmed = kind == UNCONFIRMED;
+          if ((kind == WATERING || kind == UNCONFIRMED) && lastW != nullptr && lastW->nextI < 0 &&
+              k - anchorOf(*lastW) < B::SETTLE_H1)
+          {
+            kind = MERGED;
+          }
+          skipUntil = k + 6;
+          if (kind == SHIFT)
+          {
+            steadyFrom = k;
+            offset += dy;
+            csOffset += has(dcs) ? dcs : 0.0;
+            for (int j = k; j < i + 1; j++)
+            {
+              if (has(hours[j].y)) ys[j] = hours[j].y - offset;
+              if (has(hours[j].cs)) cs[j] = hours[j].cs - csOffset;
+            }
+          }
+          else if (kind == MERGED)
+          {
+            lastW->settleFrom = k;
+            lastW->stepRaw += dy;
+            if (rawUnconfirmed) lastW->confirmed = false;
+          }
+          else
+          {
+            bookWatering(k, dy, kind == WATERING);
+          }
+        }
+      }
+    }
+
+    // settle bookkeeping and teaching
+    if (segIdx >= 0)
+    {
+      Segment& seg = segments[segIdx];
+      for (Watering& w : seg.waterings)
+      {
+        if (i == anchorOf(w) + B::STEP_AT1 && w.nextI < 0 && !pending.active)
+        {
+          const size_t least = (size_t)std::min(7, B::STEP_AT1 - B::STEP_AT0);
+          w.settled = med(soilWindow(anchorOf(w) + B::STEP_AT0, i + 1), least);
+          w.settledCs = med(sliceOf(cs, anchorOf(w) + B::STEP_AT0, i + 1), least);
+        }
+      }
+      if (!seg.taught.has && seg.waterings.size() >= B::TEACH)
+      {
+        const Watering& w0 = seg.waterings[seg.waterings.size() - 2];
+        const Watering& w1 = seg.waterings[seg.waterings.size() - 1];
+        if (w0.confirmed && w1.confirmed && has(w0.settled) && has(w0.pre) && w0.settled > w0.pre &&
+            has(w1.settled) && has(w1.pre) && w1.settled > w1.pre)
+        {
+          seg.taught.has = true;
+          if (has(w0.preCs) && has(w0.settledCs) && has(w1.preCs) && has(w1.settledCs))
+          {
+            seg.taught.hasCs = true;
+            seg.taught.csStep = ((w0.settledCs - w0.preCs) + (w1.settledCs - w1.preCs)) / 2;
+          }
+        }
+      }
+    }
+
+    // the hour-by-hour state: only "paused (return)" is read by the rule
+    if (c == SOIL && pending.active) run.pausedReturn[i] = 1;
+  }
+  return run;
+}
+
+enum State : uint8_t { LEARNING, OK, WATER_NOW, OVERDUE };
+
+struct Hourly
+{
+  Vec<State> state;
+  Vec<double> percent; // display percent while OK
+  Vec<double> ratio;
+  Vec<int> cycle;      // index of the cycle's watering, -1: none
+};
+
+static inline Hourly slopeHourly(const Run& run, const SlopeParams& S = SlopeParams())
+{
+  const Vec<double>& cs = run.cs;
+  const Vec<Ctx>& ctx = run.ctx;
+  const int n = (int)cs.size();
+  Vec<int> waterings;
+  for (const Segment& s : run.segments) for (const Watering& w : s.waterings) waterings.push_back(w.i);
+  Vec<int> bounds = waterings;
+  for (const Segment& s : run.segments) bounds.push_back(s.start);
+  std::sort(bounds.begin(), bounds.end());
+  bounds.erase(std::unique(bounds.begin(), bounds.end()), bounds.end());
+  auto isWatering = [&](int i) { return std::find(waterings.begin(), waterings.end(), i) != waterings.end(); };
+
+  auto win = [&](int end) {
+    Vec<double> v;
+    for (int j = std::max(0, end - 24); j < end; j++) if (ctx[j] == SOIL && has(cs[j])) v.push_back(cs[j]);
+    return med(v, S.minPerWindow);
+  };
+  auto rate = [&](int i) {
+    const double a = win(i);
+    const double b = win(i - 48);
+    return !has(a) || !has(b) ? NA : (b - a) / 2;
+  };
+
+  Hourly out;
+  out.state.assign(n, LEARNING);
+  out.percent.assign(n, NA);
+  out.ratio.assign(n, NA);
+  out.cycle.assign(n, -1);
+  for (size_t k = 0; k < bounds.size(); k++)
+  {
+    const int i0 = bounds[k];
+    const int i1 = k + 1 < bounds.size() ? bounds[k + 1] : n;
+    if (!isWatering(i0)) continue; // a new segment with no watering yet: learning
+    double r0 = NA;
+    int held = 0;
+    int fired = -1;
+    double shown = 100.0;
+    for (int i = i0; i < i1; i++)
+    {
+      out.cycle[i] = i0;
+      if (fired < 0 && i - i0 >= S.refAtH)
+      {
+        const double r = rate(i);
+        if (!has(r0) && has(r) && r > 0) r0 = r;
+        if (has(r0) && has(r)) out.ratio[i] = r / r0;
+        const double q = out.ratio[i];
+        held = has(q) && q <= S.level ? held + 1 : 0;
+        if (held >= S.holdH) fired = i;
+      }
+      if (fired < 0 && i - i0 >= S.backstopH) fired = i;
+      if (fired >= 0)
+      {
+        out.state[i] = i - fired >= S.overdueAfterH ? OVERDUE : WATER_NOW;
+        continue;
+      }
+      out.state[i] = OK;
+      Vec<double> recent;
+      for (int j = std::max(i0, i - S.displayMedianH + 1); j <= i; j++) if (has(out.ratio[j])) recent.push_back(out.ratio[j]);
+      if (!recent.empty())
+      {
+        const double p = (med(recent) - S.level) / (1 - S.level) * 100;
+        shown = std::min(shown, std::max(0.0, std::min(100.0, p)));
+      }
+      out.percent[i] = shown;
+    }
+  }
+  return out;
+}
+
+enum Reason : uint8_t { REASON_OK, REASON_NO_HOURS, REASON_NO_AIR, REASON_NEVER_IN_SOIL, REASON_OUT_OF_SOIL, REASON_PAUSED_RETURN, REASON_WAITING };
+
+static inline const char* reasonText(Reason r)
+{
+  switch (r)
+  {
+    case REASON_OK: return "ok";
+    case REASON_NO_HOURS: return "no hours";
+    case REASON_NO_AIR: return "no air reference";
+    case REASON_NEVER_IN_SOIL: return "never in soil";
+    case REASON_OUT_OF_SOIL: return "out of the soil";
+    case REASON_PAUSED_RETURN: return "paused (return)";
+    case REASON_WAITING: return "waiting for a watering";
+  }
+  return "?";
+}
+
+static inline const char* stateText(State s)
+{
+  switch (s)
+  {
+    case LEARNING: return "learning";
+    case OK: return "ok";
+    case WATER_NOW: return "water now";
+    case OVERDUE: return "overdue";
+  }
+  return "?";
+}
+
+struct Status
+{
+  bool ready = false;
+  Reason reason = REASON_NO_HOURS;
+  bool learning = false;
+  bool uncertain = false;
+  State verdict = LEARNING;   // meaningful when ready
+  double percent = NA;        // display percent (encoded for the alert states)
+  double ratio = NA;
+  double lastWateredHour = NA;
+  double hoursSinceWatering = NA;
+  double cdAir = NA;
+  bool cdAirAuto = false;
+};
+
+static inline Status slopeStatus(const Vec<Row>& rows, double storedCdAir, double nowHour,
+                                 const SlopeParams& S = SlopeParams())
+{
+  Status st;
+  if (rows.empty()) { st.reason = REASON_NO_HOURS; return st; }
+  const double autoCd = !has(storedCdAir) ? autoAirCd(rows) : NA;
+  st.cdAir = has(storedCdAir) ? storedCdAir : autoCd;
+  st.cdAirAuto = !has(storedCdAir) && has(autoCd);
+  if (!has(st.cdAir)) { st.reason = REASON_NO_AIR; st.uncertain = true; return st; }
+  const Run run = runBalance(rows, st.cdAir);
+  if (run.segments.empty()) { st.reason = REASON_NEVER_IN_SOIL; st.learning = true; return st; }
+  const Hourly sl = slopeHourly(run, S);
+  const int lastIdx = (int)run.ctx.size() - 1;
+  int latest = lastIdx;
+  while (latest > 0 && (run.ctx[latest] == GAP || run.ctx[latest] == HOT)) latest--;
+  const int c = sl.cycle[lastIdx];
+  if (c >= 0)
+  {
+    st.lastWateredHour = (double)run.first + c;
+    st.hoursSinceWatering = nowHour - st.lastWateredHour;
+  }
+  if (run.ctx[latest] == AIR) { st.reason = REASON_OUT_OF_SOIL; st.uncertain = true; return st; }
+  if (run.pausedReturn[latest]) { st.reason = REASON_PAUSED_RETURN; st.uncertain = true; return st; }
+  const State verdict = sl.state[lastIdx];
+  if (verdict == LEARNING) { st.reason = REASON_WAITING; st.learning = true; return st; }
+  st.ready = true;
+  st.reason = REASON_OK;
+  st.verdict = verdict;
+  st.percent = verdict == OK ? sl.percent[lastIdx] : verdict == WATER_NOW ? WATER_NOW_PERCENT : OVERDUE_PERCENT;
+  st.ratio = sl.ratio[lastIdx];
+  return st;
+}
+
+// JavaScript's Math.round (halves toward +infinity).
+static inline double jsRound(double x) { return std::floor(x + 0.5); }
+
+// slope.ts slopeBounds: dry/wet around the latest reading so the receiver's own
+// percent = (reading - dry) * 100 / (wet - dry) shows the rule's percent and verdict.
+static inline bool slopeBounds(const Status& st, double latestReading, int32_t& dryOut, int32_t& wetOut)
+{
+  if (!st.ready || !has(st.percent) || !has(latestReading)) return false;
+  const double R = latestReading;
+  const double p = st.percent / 100;
+  const double span = std::floor(std::min(std::min(p > 0 ? R / p : INFINITY, p < 1 ? (65535 - R) / (1 - p) : INFINITY), 65535.0));
+  if (!(span >= 50)) return false;
+  const double dry = jsRound(R - p * span);
+  const double wet = dry + span;
+  if (dry < 0 || wet > 65535 || wet <= dry) return false;
+  const double encoded = (R - dry) * 100 / (wet - dry);
+  auto displays = [&](double pct) {
+    const State shown = pct <= -21 ? OVERDUE : pct < 0 ? WATER_NOW : OK;
+    return shown == st.verdict;
+  };
+  if (!(displays(jsRound(encoded)) && displays(-jsRound(-encoded)))) return false;
+  dryOut = (int32_t)dry;
+  wetOut = (int32_t)wet;
+  return true;
+}
+
+} // namespace slope_rule

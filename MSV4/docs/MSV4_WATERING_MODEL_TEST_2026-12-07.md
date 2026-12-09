@@ -974,3 +974,50 @@ is related to the pot's water use. The scale measures that water use.
   weighings at the reference).
 - **Next measurement:** the depth test's weighed pothos pot can give the same comparison at the
   shallow and deep marks.
+
+## Slope rule on the receiver (2026-12-08): for the no-internet setup
+
+The maintainer: "we gotta make sure that the no internet version can work also", because the parents
+choose local-only or cloud during setup. A receiver in local-only mode never pulls the cloud's answer,
+so before this its MSV4 cards had no WATER NOW at all.
+
+**Built:**
+
+- `DisplayCenter/.../SlopeRule.h`: a C++ port of `slope.ts` and the parts of `runBalance` the rule
+  reads.
+- `SlopeLocal.h`: the hourly record (the cloud's migration-046 aggregation), the clock, and the
+  publishing.
+- **Which answer a card shows:** the receiver's own when the cloud's is not fresh. Its answer is in
+  `/data` either way (`autoCal.receiverSlope`).
+- **Clock:** see `ESP32_DISPLAY_FLASHING.md`.
+
+**Parity:** `DisplayCenter/scripts/verify_slope_rule_cpp.mjs` compiles the header with g++ and
+checks it against `slope.ts` hour by hour and at cut-off statuses with display bounds. It covers:
+
+- the 12 cloud fixtures;
+- 27 disturbed copies of the sensor 10, 11 and 14 records. The fixtures alone never reached the
+  splice and return path, so the copies add pulls into air, 30 h and 70 h gaps, knocks up and down,
+  an early rise, and hot spells.
+
+Totals: 33,360 hours and 14,823 statuses. All match.
+
+**Mutation checks:**
+
+| Change | Caught? |
+|---|---|
+| 12 h hold shortened by 1 h | Yes, 74 mismatches |
+| Hot-hour margin 6 → 2 °C | Yes, 9,616 mismatches |
+| Splice limit 48 → 6 h | Yes, 1,887 mismatches (with the disturbed copies; 0 before them) |
+| STEP_SIGMA 10 → 9.5 or 5 | No: the 500-unit step floor decides on these records |
+| Splice limit 48 → 47 h, Cm rise `>` → `>=` | No: nothing sits at those margins |
+| Cm air test 8 → 1 pF | No: every air hour here is also open |
+| Clearing waterings before teaching, disabled | No: no unconfirmed rise before teaching reaches an output |
+
+`slope.test.ts` has the same blind spots against the Python.
+
+**Not yet tested:**
+
+- The hourly store, the clock and publishing have run on no hardware.
+- No build is flashed (waiting on the maintainer).
+- The local record starts at the flash. A probe already in soil reads UNCERTAIN ("no air reference")
+  on its own until the cloud's `airCdPf` reaches it.

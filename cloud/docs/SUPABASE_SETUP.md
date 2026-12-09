@@ -175,6 +175,10 @@ below 0.2 of its early rate for 12 h, or 14 days after a watering; OVERDUE 48 h 
 scales are unchanged (region.ts). No receiver firmware change: the verdict and the bar's percent
 are encoded in the same dryBound/wetBound pair. A probe with no air reference reads UNCERTAIN.
 
+Version 43, the same evening, adds `airCdPf` to each MSV4 row: the probe's air Cd the rule used.
+The receiver keeps it for its own copy of the rule (DisplayCenter `SlopeLocal.h`, build
+slope-local-v1), which answers when the cloud does not.
+
 On December 7, 2026 at 23:53 Pacific, Supabase activated `receiver-snapshot` version 41
 from commit `0ec2706`. For MSV4 sensors it withholds advice while a probe return or refill
 is settling and encodes the watering verdict in the receiver's whole-percent display range.
