@@ -1,0 +1,150 @@
+// Parity: slope.ts must give the reference rule's state, display percent and ratio in every hour of
+// every exported record (MSV4/scripts/msv4_slope_rule.py --export-parity <this fixtures dir>). Each
+// slope-<name>.json names the water-balance-<name>.json whose rows it was computed from.
+// Run: node --test supabase/functions/receiver-snapshot/slope.test.ts  (from cloud/)
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { autoAirCd, runBalance, type BalanceRow } from "./water-balance.ts";
+import { SLOPE, slopeAutoCalRow, slopeBounds, slopeHourly, slopeStatus, type SlopeStatus } from "./slope.ts";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const fixtureDir = join(here, "fixtures");
+const fixtures = readdirSync(fixtureDir).filter((f) => f.startsWith("slope-") && f.endsWith(".json"));
+
+type Rows = { cdAir: number | null; rows: BalanceRow[] };
+type Fixture = { name: string; rowsFrom: string; slope: typeof SLOPE; state: string[]; percent: (number | null)[]; ratio: (number | null)[] };
+
+const load = (file: string) => {
+  const fx = JSON.parse(readFileSync(join(fixtureDir, file), "utf-8")) as Fixture;
+  const src = JSON.parse(readFileSync(join(fixtureDir, fx.rowsFrom), "utf-8")) as Rows;
+  return { fx, src };
+};
+const close = (a: number | null, b: number | null) => (a === null && b === null) || (a !== null && b !== null && Math.abs(a - b) < 1e-6);
+
+test("there are slope parity fixtures", () => {
+  assert.ok(fixtures.length >= 4, `found ${fixtures.length}`);
+});
+
+for (const file of fixtures) {
+  test(`parity hour by hour: ${file}`, () => {
+    const { fx, src } = load(file);
+    assert.deepEqual(fx.slope, SLOPE, "constants match the reference");
+    const run = runBalance(src.rows, src.cdAir === null ? autoAirCd(src.rows) : src.cdAir);
+    const sl = slopeHourly(run);
+    assert.equal(sl.state.length, fx.state.length, "hours");
+    const bad: string[] = [];
+    for (let i = 0; i < fx.state.length; i++) {
+      if (sl.state[i] !== fx.state[i] || !close(sl.percent[i], fx.percent[i]) || !close(sl.ratio[i], fx.ratio[i])) {
+        bad.push(`hour ${i}: ${sl.state[i]} ${sl.percent[i]} ${sl.ratio[i]} vs ${fx.state[i]} ${fx.percent[i]} ${fx.ratio[i]}`);
+      }
+    }
+    assert.equal(bad.length, 0, bad.slice(0, 5).join("\n"));
+  });
+}
+
+test("the Begonia record fires on days 6.5, 6.6 and 6.4 and is overdue 48 h later", () => {
+  const { fx } = load("slope-sensor11.json");
+  const fires: number[] = [];
+  for (let i = 1; i < fx.state.length; i++) if (fx.state[i - 1] === "ok" && fx.state[i] === "water now") fires.push(i);
+  assert.equal(fires.length, 3);
+  for (const f of fires) {
+    assert.equal(fx.state[f + 47], "water now");
+    assert.equal(fx.state[f + 48], "overdue");
+  }
+});
+
+test("status at the end of a record is that record's last-hour state", () => {
+  for (const file of fixtures) {
+    const { src } = load(file);
+    const air = src.cdAir === null ? autoAirCd(src.rows) : src.cdAir;
+    const run = runBalance(src.rows, air);
+    const sl = slopeHourly(run);
+    const last = sl.state.length - 1;
+    const st = slopeStatus(src.rows, src.cdAir, run.first + last);
+    if (st.ready) {
+      assert.equal(st.verdict, sl.state[last], file);
+      if (st.verdict === "ok") assert.equal(st.percent, sl.percent[last], file);
+    } else {
+      assert.ok(st.learning || st.uncertain, `${file}: ${st.reason}`);
+    }
+  }
+});
+
+test("a record cut while drying gives ok with the display percent", () => {
+  const { fx, src } = load("slope-sensor11.json");
+  // the last hour before the second fire, with a percent between 0 and 100
+  const i = fx.state.findIndex((s, k) => s === "ok" && fx.percent[k] !== null && (fx.percent[k] as number) > 0 && (fx.percent[k] as number) < 100);
+  assert.ok(i > 0);
+  const run = runBalance(src.rows, null);
+  const cut = src.rows.filter((r) => r.hour <= run.first + i);
+  const st = slopeStatus(cut, src.cdAir, run.first + i);
+  assert.equal(st.ready, true);
+  assert.equal(st.verdict, "ok");
+  assert.ok(st.percent !== null && st.percent >= 0 && st.percent <= 100);
+});
+
+const decode = (dry: number, wet: number, reading: number) => (reading - dry) * 100 / (wet - dry);
+const verdictOf = (pct: number) => (pct <= -21 ? "overdue" : pct < 0 ? "water now" : "ok");
+
+test("bounds encode the verdict and percent for every reading the receiver can see", () => {
+  const base: SlopeStatus = {
+    ready: true, reason: "ok", learning: false, uncertain: false, verdict: "ok", percent: 0, ratio: null,
+    lastWateredHour: 0, hoursSinceWatering: 0, cdAir: null, cdAirSource: "none",
+  };
+  for (const reading of [60, 500, 3000, 10599, 20000, 40000, 65000, 65535]) {
+    for (const [verdict, percent] of [["ok", 100], ["ok", 73.4], ["ok", 0.4], ["ok", 0], ["water now", -10], ["overdue", -30]] as const) {
+      const b = slopeBounds({ ...base, verdict, percent }, reading);
+      if (b === null) {
+        // only where the 16-bit range cannot hold a span of 50 around this reading
+        assert.ok(reading < 50 * Math.max(percent / 100, 0) || 65535 - reading < 50 * (1 - percent / 100),
+          `no range at ${reading} for ${verdict} ${percent}`);
+        continue;
+      }
+      assert.ok(b.dry >= 0 && b.wet <= 65535 && b.wet > b.dry);
+      const pct = decode(b.dry, b.wet, reading);
+      assert.equal(verdictOf(Math.round(pct)), verdict, `${verdict} ${percent} at ${reading}: ${pct}`);
+      if (verdict === "ok") assert.ok(Math.abs(pct - percent) < 1, `${percent} at ${reading} decodes to ${pct}`);
+    }
+  }
+});
+
+test("a reading that moves 100 units between pulls moves the bar by at most a few percent", () => {
+  const st: SlopeStatus = {
+    ready: true, reason: "ok", learning: false, uncertain: false, verdict: "ok", percent: 50, ratio: 0.6,
+    lastWateredHour: 0, hoursSinceWatering: 0, cdAir: null, cdAirSource: "none",
+  };
+  const b = slopeBounds(st, 12000) as { dry: number; wet: number };
+  assert.ok(Math.abs(decode(b.dry, b.wet, 11900) - 50) < 1.0);
+});
+
+test("the receiver row is not ready while learning and carries no habit fields", () => {
+  const { src } = load("slope-sensor14.json");
+  const nowMs = (Math.max(...src.rows.map((r) => r.hour)) + 1) * 3600000;
+  const raw = {
+    sensorId: 14, scale: 4, latestMoisture: 10599, airCdPf: null,
+    balanceRows: src.rows.map((r) => [r.hour, r.n, r.open, r.y, r.cd ?? null, r.cm, r.rsoil, r.tip]),
+  };
+  const row = slopeAutoCalRow(raw, nowMs, true) as Record<string, unknown>;
+  assert.equal(row.ready, false);
+  assert.equal(row.soonerThanUsual, false);
+  assert.equal(row.usualIntervalDays, null);
+  assert.equal(row.model, "slope");
+});
+
+test("no air reference is UNCERTAIN, not a silent 100 % until the backstop", () => {
+  const { src } = load("slope-sensor11.json");
+  // sensor 11's served record has no air hours before its insertion and no stored air value
+  const noAir = src.rows.map((r) => ({ ...r, cs: undefined }));
+  const st = slopeStatus(noAir.filter((r) => r.hour > Math.min(...noAir.map((x) => x.hour)) + 200), null, Math.max(...noAir.map((r) => r.hour)));
+  if (st.cdAirSource === "none") {
+    assert.equal(st.ready, false);
+    assert.equal(st.uncertain, true);
+    assert.equal(st.reason, "no air reference");
+  }
+  const forced = slopeStatus([{ hour: 1, n: 6, open: 0, y: 1000, cd: 20, cm: 30, rsoil: 9000, tip: 20 }], null, 1);
+  assert.equal(forced.reason, "no air reference");
+  assert.equal(forced.uncertain, true);
+});

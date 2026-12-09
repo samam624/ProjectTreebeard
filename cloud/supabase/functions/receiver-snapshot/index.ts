@@ -1,6 +1,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { deriveRegion, regionAutoCalRow, type RegionRawSensor } from "./region.ts";
-import { balanceAutoCalRow, type BalanceRawSensor } from "./water-balance.ts";
+import { type BalanceRawSensor } from "./water-balance.ts";
+import { slopeAutoCalRow } from "./slope.ts";
 import {
   attachAutoCal,
   type AutoCalRow,
@@ -259,10 +260,11 @@ Deno.serve(async (request) => {
         const verbose = url.searchParams.get("regionDebug") === "1";
         const sensors = [];
         for (const raw of (data ?? []) as (RegionRawSensor & BalanceRawSensor)[]) {
-          // MSV4 (moisture scale 4): the water-balance model (water-balance.ts, migration 046), which
-          // replays the record from insertion and stores nothing. Every other probe keeps region.ts.
+          // MSV4 (moisture scale 4): the slope rule (slope.ts, 2026-12-08) on the water-balance model's
+          // record (water-balance.ts runBalance, migration 046 inputs). It replays the record from
+          // insertion and stores nothing. Every other probe keeps region.ts.
           if (raw.scale === 4 && Array.isArray(raw.balanceRows)) {
-            sensors.push(balanceAutoCalRow(raw, nowMs, verbose));
+            sensors.push(slopeAutoCalRow(raw, nowMs, verbose));
             continue;
           }
           const region = deriveRegion(raw, nowMs);

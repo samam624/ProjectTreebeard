@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // What receiver-snapshot?autocal=1 answers for a receiver right now, for every sensor: the live
 // msv2_read_sensor_hourly_moisture() result (migration 046) through the edge function's own
-// water-balance.ts (MSV4) or region.ts (everything else). Through the linked Supabase CLI, as
+// slope.ts (MSV4, served since 2026-12-08; water-balance.ts printed alongside) or region.ts (everything else). Through the linked Supabase CLI, as
 // region_live_check.mjs does; calling the RPC refreshes the trailing hours like a receiver's pull.
 //
 //   node cloud/scripts/water_balance_live_check.mjs MSV2088A3104A7AC [--rows-json DIR]
@@ -14,6 +14,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { deriveRegion, regionAutoCalRow } from "../supabase/functions/receiver-snapshot/region.ts";
 import { balanceAutoCalRow } from "../supabase/functions/receiver-snapshot/water-balance.ts";
+import { slopeAutoCalRow } from "../supabase/functions/receiver-snapshot/slope.ts";
 
 const receiverId = process.argv[2] ?? "";
 if (!/^[A-Za-z0-9_-]+$/.test(receiverId)) {
@@ -38,8 +39,10 @@ for (const raw of sensors) {
     const t0 = Date.now();
     const row = balanceAutoCalRow(raw, nowMs, true);
     const { waterings, ...rest } = row;
-    console.log(`sensor ${raw.sensorId} (MSV4, water balance, ${raw.balanceRows.length} hours, ${Date.now() - t0} ms):`,
+    console.log(`sensor ${raw.sensorId} (MSV4, water balance, previous model, ${raw.balanceRows.length} hours, ${Date.now() - t0} ms):`,
       JSON.stringify({ ...rest, waterings: waterings.length }));
+    // What receiver-snapshot serves for MSV4 since 2026-12-08: the slope rule (slope.ts).
+    console.log(`sensor ${raw.sensorId} (MSV4, SLOPE RULE, served):`, JSON.stringify(slopeAutoCalRow(raw, nowMs, true)));
     if (rowsDir) {
       mkdirSync(rowsDir, { recursive: true });
       writeFileSync(join(rowsDir, `sensor${raw.sensorId}.json`), JSON.stringify(raw.balanceRows));

@@ -761,3 +761,153 @@ probe keeps `region.ts`.
   sensor 10's top-up cycles from −12 / +20 h to +14 / +49 h, and 50 % to +64 / +99 h.
 - **Limit:** the record is replayed from insertion, up to 400 days back. A probe left in one pot
   for longer than that re-learns.
+
+## Levelling off: does the probe's own drydown flatten before the pot is dry? (2026-12-08)
+
+The maintainer's proposal: the reading levels off as the soil around the blade dries (an exponential
+approach), so the slowdown itself, not the absolute level, could say "dry at blade depth", the
+same test as the guides' "dry 2-3 cm down". Tested with `MSV4/scripts/msv4_drydown_slowdown.py`
+on the same records. The rate is the fall per day between two 24 h medians 48 h apart, and each
+cycle's reference is its first settled rate (12-84 h after the watering). The figures give the day
+and the interpolated pot weight when the ratio first held at or below a level for 12 h, causally.
+Insertion depth was not recorded for either pot, so "dry at 3 cm" cannot be checked directly.
+
+| Pot | Cycle | Derived soil C ≤ 0.5 | ≤ 0.3 | ≤ 0.2 | Watered again at (last weighing) |
+|---|---|---|---|---|---|
+| Sensor 11 (Begonia) | 10-27 | day 5.2, 1150 g | day 6.0, 1132 g | day 6.6, 1118 g | 1091 g, day 9.1 |
+| Sensor 11 | 11-05 | day 4.7, 1138 g | day 5.2, 1127 g | day 6.4, 1105 g | 1050 g, day 9.1 |
+| Sensor 10 (Alocasia) | 10-10 | not reached | — | — | 4605 g, day 8.2 |
+| Sensor 10 | 10-19 | day 9.6, 4568 g | not reached | — | 4520 g, day 11.6 |
+| Sensor 10 | 10-30 (top-up) | day 5.5, 4546 g | day 8.4, 4474 g | day 9.5, 4446 g | 4424 g, day 10.4 |
+| Sensor 10 | 11-10 (top-up) | day 5.5, 4492 g | not reached | — | 4485 g, day 5.9 |
+| Sensor 10 | 11-15 | not reached | — | — | 4642 g, day 4.5 |
+
+- **Measured, Begonia:** soil capacitance flattens, and at the same pot weight both times
+  (≤ 0.3 at 1132 / 1127 g, ≤ 0.2 at 1118 / 1105 g). It flattens about 2.5-3 days and 40-60 g
+  before the maintainer watered.
+- **Measured, Alocasia:** in 4 of 5 cycles it does not flatten to 0.3 before the next watering.
+  The big pot's half-life is about 7 days and the intervals were 4.5-11.6 days.
+- **Measured:** the stored number never reaches 0.3 in either pot. Only the soil capacitance levels off.
+- **Day to day the ratio is noisy** (±0.3 in single daily differences), so the 48 h smoothing and the
+  12 h hold are needed. Together they add about a day of lag, which errs toward late.
+- **Inference:** a slowdown threshold is the same signal as "dry at the blade". In a small pot
+  that dries faster than the owner waters, it fires before the owner's own watering point, i.e.
+  on the wetter side of the owner's routine. In a big pot it fires late or not at all within that routine.
+  Two pots, five and two cycles: not enough to set a threshold.
+
+## Slope rule replay (2026-12-08)
+
+The maintainer prefers the slope approach to absolute levels or learned habits: it repeats, and
+insertion depth (PCB markings) is the user's calibration. `MSV4/scripts/msv4_slope_rule_replay.py`
+runs it as a WATER NOW rule. It uses the model's own spliced soil capacitance, and every rise the
+model takes as a watering restarts the clock. The reference rate is taken 84 h after the watering,
+and the alert fires when rate / reference ≤ level holds for 12 h. No teaching, no level, no interval.
+It is compared with the live balance model on the real records and on the model's disturbance sweep,
+plus pulls (3/12/30 h with a reseat offset) and reinsertions at another depth (soil capacitance
+×0.7 or ×1.4 after 3 h out). Each disturbed case is scored against the same method's undisturbed alert.
+
+**Real records, first alert (day after watering, pot weight):**
+
+| | S10 10-10 | 10-19 | 10-30 | 11-10 | 11-15 | S11 10-27 | 11-05 |
+|---|---|---|---|---|---|---|---|
+| Balance (live) | none | d7.4, 4633 g | d1.0, 4663 g | d0.9, 4594 g | d4.2 | d8.1, 1088 g | d7.5, 1083 g |
+| Slope ≤ 0.3 | none | none | d8.4, 4473 g | none | none | d6.0, 1131 g | d5.3, 1127 g |
+| Slope ≤ 0.2 | none | none | d9.5, 4446 g | none | none | d6.6, 1117 g | d6.4, 1104 g |
+
+The live balance said water one day after both Alocasia top-ups, because it learned the
+maintainer's habit (since stated to be overwatering). The slope rule stayed quiet there.
+
+**Disturbances, slope ≤ 0.3** (cycles affected / moved > 12 h earlier, worst / alert lost):
+
+| | S10 slope | S10 balance | S11 slope | S11 balance |
+|---|---|---|---|---|
+| Knocks | 277 / 1, −28 h / 67 | 1100 / 4, −90 h / 174 | 390 / 0, −7 h / 68 | 390 / 0, −7 h / 46 |
+| Watering-like rises | 16 / 0 / 0 | 64 / 1, −35 h / 24 | 24 / 0 / 0 | 25 / 1, −58 h / 6 |
+| Pulls | 61 / 2, −67 h / 3 | 228 / 4, −91 h / 3 | 80 / 1, −120 h / 3 | 81 / 3, −173 h / 1 |
+| Reinsert at another depth | 44 / 4, −68 h / 0 | 152 / 17, −79 h / 19 | 52 / 0, −2 h / 0 | 52 / 5, −27 h / 0 |
+
+- Sensor 10's slope rule alerts in only one real cycle, so it was exposed to fewer disturbed
+  cycles than the balance. Its counts are not directly comparable to the balance's.
+- **The ≤ 0.2 level** trades fewer early pulls (S10 1, worst −27 h) for more lost alerts (knocks 86 / 83).
+- **The worst early case on both pots is a 30 h pull spanning a watering**: the return is spliced and the watering
+  inside it disappears (S11 −120 h; the balance does the same, −173 h).
+- **A mid-cycle reinsertion at another depth moves the alert.** At ×0.7, S10's alert came 26-68 h
+  earlier: the rate drops with the gain, so the ratio does too. A depth change should be made at a
+  watering, where the reference is retaken. The ratio itself does not depend on gain, so depth can
+  only calibrate the rule through which layer of soil the blade averages. That is the maintainer's
+  premise, and it is not measured yet.
+- **Maintainer's decisions on both points (2026-12-08):**
+  - A depth change moving the alert is expected and cannot be prevented. Pulling out moves it one
+    way and pushing in moves it the other.
+  - Ignoring signal size is intended. The size of the signal is the unreliable part of the whole
+    system. The rule must stay signal-size agnostic, and depth calibrates it only through which
+    soil the blade sees.
+- **Tried and rejected:** restarting only on confirmed waterings (`--confirmed-only`). S10 knocks gave 55
+  cycles > 12 h early (worst −195 h), because a skipped rise leaves the previous alert running.
+- **"Alert lost"** is mostly an unconfirmed rise restarting the clock late in a cycle. That is the plant-safe
+  direction, but the plant gets no alert in that cycle.
+
+## Slope rule live (2026-12-08): deployed 17:53 Pacific (receiver-snapshot v42)
+
+The maintainer chose the slope rule as the DisplayCenter's MSV4 model before running the depth test:
+"I think this system will be much more useful". Decisions the same day:
+
+- **Bar:** shows the slowdown as a percent.
+- **Threshold:** "15-20 %", so 0.2. At 0.15 the rule fired once in seven weighed cycles.
+- **Backstop:** WATER NOW at 14 days.
+- **Overdue:** 48 h after WATER NOW.
+
+**What was built:**
+
+- **Reference:** `MSV4/scripts/msv4_slope_rule.py` (`slope_hourly`).
+- **Cloud port:** `cloud/supabase/functions/receiver-snapshot/slope.ts`, served by `index.ts` for scale-4 sensors.
+  It runs on `runBalance`'s record (context, waterings, splices, spliced soil capacitance). Every
+  other probe keeps `region.ts`.
+- **Parity:** `slope.test.ts` replays 12 fixtures hour by hour (`slope-*.json`, exported from the
+  water-balance fixtures' rows). 20 tests pass, and all 8 receiver-snapshot test files pass.
+- **Mutation checks:**
+  - A display window off by one hour: 11 tests fail.
+  - A 12 h hold shortened by one hour: 10 tests fail.
+  - Every rate scaled by 1/1.00005: 0 fail. That is correct, because the ratio does not depend on scale.
+
+**What the displays get:**
+
+| Situation | Card |
+|---|---|
+| No detected watering since insertion | LEARNING |
+| Out of the soil, returning (paused), or no air reference | UNCERTAIN |
+| First 84 h after a watering | 100 % |
+| Drying | 24 h median ratio mapped 1 → 100 %, 0.2 → 0 %; never rises within a cycle |
+| Fired | WATER NOW (encoded −10 %), OVERDUE 48 h later (encoded −30 %) |
+
+- No firmware change is needed. The bounds are placed around the latest reading, with the widest
+  span the 16-bit range allows, so a reading that moves between 10-minute pulls barely moves the bar.
+  The rows carry `soonerThanUsual: false` and `usualIntervalDays: null`.
+- The no-air guard is status-level only (`slopeStatus`). Without an air Cd there is no soil
+  capacitance, and the card would sit at 100 % until the backstop.
+- The earliest possible WATER NOW is 96 h after a watering (84 h reference + 12 h hold).
+
+**Replayed on the real records, Begonia:**
+
+| Watering | Bar | WATER NOW |
+|---|---|---|
+| 10-18 | 100 % to 10-21, 75 / 43 / 6 % | 10-25 |
+| 10-27 | 73 / 33 / 2 % | 11-03 02:00 (day 6.6) |
+| 11-05 | 69 / 13 / 2 % | 11-12 00:00 (day 6.4) |
+
+Overdue came 48 h after each WATER NOW.
+
+**Replayed on the real records, Alocasia:** WATER NOW only on 11-09 03:00 (day 9.5 of the 10-30 cycle).
+
+**Live check, 12-08** (`water_balance_live_check.mjs` prints the slope row as "SLOPE RULE, served"):
+
+| Sensor | Card | Why |
+|---|---|---|
+| 10 | UNCERTAIN | out of the soil |
+| 11 | UNCERTAIN | no air reference |
+| 14 | LEARNING | no watering since insertion |
+
+**Deployed 2026-12-08 17:53 Pacific** as `receiver-snapshot` v42 (all 8 test files passing at deploy).
+The stored latest snapshots read right after: sensors 1, 4 and 7 kept their region ranges; sensor 14
+not ready (LEARNING); sensors 10 and 11 are no longer reporting. A receiver in local-only WiFi mode
+never pulls these bounds: an on-receiver port is needed for that mode.
