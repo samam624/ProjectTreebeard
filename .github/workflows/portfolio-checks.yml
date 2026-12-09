@@ -26,3 +26,7 @@ jobs:
         run: node DisplayCenter/scripts/verify_moisture_alert_thresholds.mjs
       - name: Check export and progress regressions
         run: python scripts/test_review_regressions.py
+      - name: Check the SWD flasher's contact gate and HEX parser
+        run: python scripts/test_swd_flash_hex.py
+      - name: Check the MSV4 post-OTA identity read
+        run: python MSV4/scripts/test_msv4_read_build.py

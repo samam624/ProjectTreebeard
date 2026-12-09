@@ -16,7 +16,7 @@
 // Record: MSV4/docs/MSV4_WATERING_MODEL_TEST_2026-12-07.md, "Slope rule replay" and "Slope rule live".
 
 import {
-  autoAirCd, balanceRowsFrom, med, runBalance,
+  autoAirCd, balanceRowsFrom, latestShownMoisture, med, runBalance,
   type BalanceRawSensor, type BalanceRow, type BalanceRun,
 } from "./water-balance.ts";
 
@@ -120,13 +120,17 @@ export type SlopeStatus = {
   cdAirSource: "stored" | "auto" | "none";
 };
 
-export function slopeStatus(rows: BalanceRow[], storedCdAir: number | null, nowHour: number): SlopeStatus {
+// earlierAirCd: the probe's air Cd from air hours older than the served record (a calibration reset
+// cuts the record; the probe's air reference is the board's, not the pot's). Used only when neither a
+// stored value nor air hours in the record give one.
+export function slopeStatus(rows: BalanceRow[], storedCdAir: number | null, nowHour: number,
+                            earlierAirCd: number | null = null): SlopeStatus {
   const none = (reason: string, extra: Partial<SlopeStatus> = {}): SlopeStatus => ({
     ready: false, reason, learning: false, uncertain: false, verdict: null, percent: null, ratio: null,
     lastWateredHour: null, hoursSinceWatering: null, cdAir: null, cdAirSource: "none", ...extra,
   });
   if (!rows.length) return none("no hours");
-  const auto = storedCdAir === null ? autoAirCd(rows) : null;
+  const auto = storedCdAir === null ? (autoAirCd(rows) ?? earlierAirCd) : null;
   const cdAir = storedCdAir ?? auto;
   const cdAirSource = storedCdAir !== null ? "stored" : auto !== null ? "auto" : "none";
   const base = { cdAir, cdAirSource } as const;
@@ -179,8 +183,14 @@ export function slopeBounds(status: SlopeStatus, latestReading: number | null): 
 export function slopeAutoCalRow(raw: BalanceRawSensor, nowMs: number, verbose = false) {
   const rows = balanceRowsFrom(raw);
   const nowHour = Math.floor(nowMs / 3600000);
-  const status = slopeStatus(rows, raw.airCdPf === null || raw.airCdPf === undefined ? null : Number(raw.airCdPf), nowHour);
-  const latest = raw.latestMoisture === null || raw.latestMoisture === undefined ? null : Number(raw.latestMoisture);
+  // 2026-12-08 review: the air hours before the first insertion, served separately so a calibration
+  // reset made in soil does not take the probe's air reference with it (migration 047).
+  const earlierAirCd = Array.isArray(raw.airRows) && raw.airRows.length
+    ? autoAirCd(balanceRowsFrom({ ...raw, balanceRows: raw.airRows }))
+    : null;
+  const status = slopeStatus(rows, raw.airCdPf === null || raw.airCdPf === undefined ? null : Number(raw.airCdPf), nowHour,
+                             earlierAirCd);
+  const latest = latestShownMoisture(raw);
   const bounds = slopeBounds(status, latest);
   const ready = status.ready && bounds !== null;
   const lastWateredAtMs = status.lastWateredHour === null ? null : status.lastWateredHour * 3600000;

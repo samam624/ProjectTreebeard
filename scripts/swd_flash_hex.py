@@ -122,36 +122,63 @@ def render_progress_bar(line, bar_width=30):
     return f"\r  {label}: [{bar}] {pct:3d}% ({num}/{den})"
 
 
+HEX_RECORD_LEN = {0x01: 0, 0x02: 2, 0x03: 4, 0x04: 2, 0x05: 4}  # fixed byte counts; 0x00 data is free
+
+
 def parse_intel_hex(path):
-    """Returns a list of (start_addr, bytes) contiguous segments."""
+    """Returns a list of (start_addr, bytes) contiguous segments.
+
+    Refuses anything that is not a whole, well-formed image, BEFORE the serial port is opened: a
+    record whose length disagrees with its byte count, a bad checksum, an unknown record type, data
+    after the EOF record, no EOF record (a truncated file), no data, or two records writing the same
+    address. 2026-12-08: an offline review showed the old parser accepted a bad-checksum record and a
+    file with its EOF record removed, so a truncated image could pass preflight, be mass-erased onto
+    the target, and then "verify OK" against the same incomplete bytes."""
     segments = []
     cur_addr = None
     cur_data = bytearray()
     ext_addr = 0
+    saw_eof = False
 
     with open(path, "r") as f:
         for lineno, line in enumerate(f, 1):
             line = line.strip()
             if not line:
                 continue
+            where = f"{path}:{lineno}"
+            if saw_eof:
+                raise ValueError(f"{where}: record after the EOF record")
             if not line.startswith(":"):
-                raise ValueError(f"{path}:{lineno}: not an Intel HEX record: {line!r}")
-
-            byte_count = int(line[1:3], 16)
-            addr16 = int(line[3:7], 16)
-            rectype = int(line[7:9], 16)
-            data_hex = line[9:9 + byte_count * 2]
-            data = bytes.fromhex(data_hex)
+                raise ValueError(f"{where}: not an Intel HEX record: {line!r}")
+            body_hex = line[1:]
+            if len(body_hex) % 2 or not all(c in "0123456789abcdefABCDEF" for c in body_hex):
+                raise ValueError(f"{where}: not hex digits in pairs")
+            body = bytes.fromhex(body_hex)
+            if len(body) < 5:
+                raise ValueError(f"{where}: record too short")
+            byte_count, rectype = body[0], body[3]
+            if len(body) != 5 + byte_count:
+                raise ValueError(f"{where}: byte count {byte_count} but {len(body) - 5} data bytes")
+            if sum(body) & 0xFF:
+                raise ValueError(f"{where}: checksum mismatch")
+            addr16 = (body[1] << 8) | body[2]
+            data = body[4:4 + byte_count]
+            if rectype != 0x00:
+                if rectype not in HEX_RECORD_LEN:
+                    raise ValueError(f"{where}: unknown record type 0x{rectype:02X}")
+                if byte_count != HEX_RECORD_LEN[rectype]:
+                    raise ValueError(f"{where}: record type 0x{rectype:02X} needs {HEX_RECORD_LEN[rectype]} bytes")
 
             if rectype == 0x04:  # extended linear address
-                ext_addr = int(data_hex, 16) << 16
+                ext_addr = int.from_bytes(data, "big") << 16
                 continue
             if rectype == 0x02:  # extended segment address
-                ext_addr = int(data_hex, 16) << 4
+                ext_addr = int.from_bytes(data, "big") << 4
                 continue
             if rectype == 0x01:  # EOF
-                break
-            if rectype != 0x00:  # skip start-linear-address etc.
+                saw_eof = True
+                continue
+            if rectype != 0x00:  # start segment / start linear address: no bytes to write
                 continue
 
             full_addr = ext_addr + addr16
@@ -164,8 +191,17 @@ def parse_intel_hex(path):
                 cur_addr = full_addr
                 cur_data = bytearray(data)
 
+    if not saw_eof:
+        raise ValueError(f"{path}: no EOF record -- the file is truncated or not a whole image")
     if cur_addr is not None:
         segments.append((cur_addr, bytes(cur_data)))
+    segments = [(a, d) for a, d in segments if d]
+    if not segments:
+        raise ValueError(f"{path}: no data records")
+    ordered = sorted(segments)
+    for (a0, d0), (a1, _) in zip(ordered, ordered[1:]):
+        if a0 + len(d0) > a1:
+            raise ValueError(f"{path}: records overlap at 0x{a1:08X}")
 
     return segments
 
@@ -193,6 +229,9 @@ class LineReader:
 
 
 DPIDR_RE = re.compile(r"DPIDR\s*=\s*0x([0-9A-Fa-f]+)")
+# cmdProbe prints "probe: holding contact" every 20 attempts of ~155 ms; allow one missed line's
+# worth of jitter, not a missed heartbeat.
+CONTACT_HEARTBEAT_GRACE_S = 5.0
 
 
 def wait_for_contact(ser, reader, timeout_s=20, stable_s=3.0):
@@ -216,48 +255,69 @@ def wait_for_contact(ser, reader, timeout_s=20, stable_s=3.0):
     ser.write(b"probe\n")
 
     def stop_probe():
+        """True only once the adapter confirms it has left the probe loop."""
         ser.write(b"\n")
         stop_deadline = time.time() + 2
         while time.time() < stop_deadline:
             line = reader.read_line(timeout_s=0.3)
             if line is not None and "probe: stopped" in line:
-                return
+                return True
+        return False
 
     deadline = time.time() + timeout_s
     contact_since = None
     contact_dpidr = None
+    last_evidence = None
     last_status_len = 0
+
+    def lose(reason):
+        nonlocal contact_since, contact_dpidr, last_evidence
+        if contact_since is not None:
+            print()
+            if reason:
+                print(f"  {reason} -- restarting the stability window.")
+        contact_since = contact_dpidr = last_evidence = None
 
     while time.time() < deadline:
         line = reader.read_line(timeout_s=0.2)
+        now = time.time()
         if line is not None:
             m = DPIDR_RE.search(line)
-            if "CONTACT MADE" in line or "holding contact" in line:
-                dpidr = m.group(1) if m else None
-                if contact_since is None:
-                    contact_since = time.time()
-                    contact_dpidr = dpidr
-                elif dpidr is not None and dpidr != contact_dpidr:
+            dpidr = m.group(1).upper() if m else None
+            if "CONTACT MADE" in line and dpidr is not None:
+                contact_since = last_evidence = now
+                contact_dpidr = dpidr
+            elif "holding contact" in line and dpidr is not None and contact_since is not None:
+                if dpidr != contact_dpidr:
                     print("\n  DPIDR changed mid-contact (0x%s -> 0x%s) -- treating as noise, "
                           "restarting stability window." % (contact_dpidr, dpidr))
-                    contact_since = time.time()
+                    contact_since = last_evidence = now
                     contact_dpidr = dpidr
+                else:
+                    last_evidence = now
+                    # 2026-12-08: proceed only on a FRESH matching DPIDR read at the end of the
+                    # window. The old gate counted 3 s from the first line and needed nothing more,
+                    # so one good read followed by silence (adapter hung, cable out) passed it.
+                    if now - contact_since >= stable_s:
+                        print()
+                        if not stop_probe():
+                            print("  the adapter did not confirm 'probe: stopped' -- not proceeding.")
+                            return False
+                        print(f"  contact stable for {now - contact_since:.1f}s, DPIDR=0x{dpidr} "
+                              f"read again at the end -- proceeding.")
+                        return True
             elif "contact lost" in line:
-                if contact_since is not None:
-                    print()
-                contact_since = None
-                contact_dpidr = None
+                lose(None)
+        # The adapter sends a heartbeat every ~3.1 s while contact holds (cmdProbe, every 20 attempts).
+        if contact_since is not None and now - last_evidence > CONTACT_HEARTBEAT_GRACE_S:
+            lose(f"no heartbeat from the adapter for {now - last_evidence:.1f}s")
 
         if contact_since is not None:
-            held_s = time.time() - contact_since
-            status = f"  holding contact (DPIDR=0x{contact_dpidr}): {held_s:0.1f}/{stable_s:0.1f}s"
+            held_s = now - contact_since
+            waiting = "" if held_s < stable_s else " (waiting for the adapter's next DPIDR read)"
+            status = f"  holding contact (DPIDR=0x{contact_dpidr}): {held_s:0.1f}/{stable_s:0.1f}s{waiting}"
             print("\r" + status + " " * max(0, last_status_len - len(status)), end="", flush=True)
             last_status_len = len(status)
-            if held_s >= stable_s:
-                print()
-                stop_probe()
-                print(f"  contact stable for {stable_s:.0f}s -- proceeding.")
-                return True
 
     stop_probe()
     print()

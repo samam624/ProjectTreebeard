@@ -177,10 +177,8 @@ static void slopeResetSlot(SlopeSlot& slot, uint8_t sensorId)
   slot.ratio = NAN;
 }
 
-static bool slopeLoadSlot(uint8_t sensorId, SlopeSlot& slot)
+static bool slopeLoadSlotFrom(const char* path, uint8_t sensorId, SlopeSlot& slot)
 {
-  char path[24];
-  slopeSlotPath(sensorId, path, sizeof(path));
   if (!LittleFS.exists(path)) return false;
   File file = LittleFS.open(path, FILE_READ);
   if (!file) return false;
@@ -216,6 +214,16 @@ static bool slopeLoadSlot(uint8_t sensorId, SlopeSlot& slot)
   return true;
 }
 
+// A complete (checksummed) .tmp file is the newest copy: it is only left behind by a save cut short
+// after it was written (see slopeSaveSlot), so it is taken over the main file.
+static bool slopeLoadSlot(uint8_t sensorId, SlopeSlot& slot)
+{
+  char path[24], temp[28];
+  slopeSlotPath(sensorId, path, sizeof(path));
+  snprintf(temp, sizeof(temp), "%s.tmp", path);
+  return slopeLoadSlotFrom(temp, sensorId, slot) || slopeLoadSlotFrom(path, sensorId, slot);
+}
+
 static void slopeSaveSlot(const SlopeSlot& slot)
 {
   SlopeFileHeader header;
@@ -237,14 +245,19 @@ static void slopeSaveSlot(const SlopeSlot& slot)
   char path[24], temp[28];
   slopeSlotPath(slot.sensorId, path, sizeof(path));
   snprintf(temp, sizeof(temp), "%s.tmp", path);
+  // 2026-12-08 review: this used to remove the good file before renaming the new one into place, and
+  // delete the new one if the rename failed, so a power cut or a failed rename lost 30 days. Now there
+  // is always one complete copy: the loader takes a complete .tmp over the main file, and a .tmp left
+  // by a cut-short save is put in place before it could be overwritten.
+  if (!LittleFS.exists(path) && LittleFS.exists(temp) && !LittleFS.rename(temp, path)) return; // try next time
   File file = LittleFS.open(temp, FILE_WRITE);
   if (!file) return;
   bool ok = file.write((const uint8_t*)&header, sizeof(header)) == sizeof(header) &&
             file.write((const uint8_t*)slot.rows, bytes) == bytes;
   file.close();
-  if (!ok) { LittleFS.remove(temp); return; }
+  if (!ok) { LittleFS.remove(temp); return; } // a partial .tmp; the main file is untouched
   LittleFS.remove(path);
-  if (!LittleFS.rename(temp, path)) LittleFS.remove(temp);
+  if (!LittleFS.rename(temp, path)) Serial.println("[Treebeard slope] rename failed; the .tmp copy is kept");
 }
 
 static void slopeSaveClock(int64_t localMs)
@@ -254,18 +267,22 @@ static void slopeSaveClock(int64_t localMs)
   clock.magic = SLOPE_LOCAL_CLOCK_MAGIC;
   clock.savedLocalMs = localMs;
   clock.checksum = slopeChecksum((const uint8_t*)&clock, sizeof(clock));
+  // As slopeSaveSlot: always one complete copy; the loader takes the later of the two.
+  if (!LittleFS.exists("/slope-clock.bin") && LittleFS.exists("/slope-clock.tmp") &&
+      !LittleFS.rename("/slope-clock.tmp", "/slope-clock.bin")) return;
   File file = LittleFS.open("/slope-clock.tmp", FILE_WRITE);
   if (!file) return;
   const bool ok = file.write((const uint8_t*)&clock, sizeof(clock)) == sizeof(clock);
   file.close();
   if (!ok) { LittleFS.remove("/slope-clock.tmp"); return; }
   LittleFS.remove("/slope-clock.bin");
-  if (!LittleFS.rename("/slope-clock.tmp", "/slope-clock.bin")) LittleFS.remove("/slope-clock.tmp");
+  LittleFS.rename("/slope-clock.tmp", "/slope-clock.bin");
 }
 
-static bool slopeLoadClock(int64_t& savedLocalMs)
+static bool slopeLoadClockFrom(const char* path, int64_t& savedLocalMs)
 {
-  File file = LittleFS.open("/slope-clock.bin", FILE_READ);
+  if (!LittleFS.exists(path)) return false;
+  File file = LittleFS.open(path, FILE_READ);
   if (!file) return false;
   SlopeClockFile clock;
   const bool read = file.read((uint8_t*)&clock, sizeof(clock)) == sizeof(clock);
@@ -275,6 +292,16 @@ static bool slopeLoadClock(int64_t& savedLocalMs)
   clock.checksum = 0;
   if (slopeChecksum((const uint8_t*)&clock, sizeof(clock)) != want) return false;
   savedLocalMs = clock.savedLocalMs;
+  return true;
+}
+
+static bool slopeLoadClock(int64_t& savedLocalMs)
+{
+  int64_t a = 0, b = 0;
+  const bool hasTemp = slopeLoadClockFrom("/slope-clock.tmp", a);
+  const bool hasMain = slopeLoadClockFrom("/slope-clock.bin", b);
+  if (!hasTemp && !hasMain) return false;
+  savedLocalMs = hasTemp && hasMain ? std::max(a, b) : hasTemp ? a : b;
   return true;
 }
 
@@ -501,7 +528,10 @@ static void slopeRunSlot(int s, int32_t nowHour, const SlopeSample* current, int
   // "no air reference" (found in a verification pass; DisplayCenter/scripts/slope_local_host_test.cpp).
   // The cloud keeps every hour, so it never loses its auto value; this is the receiver's equivalent.
   // A value the cloud sends later (slopeLocalSetStoredCdAir) replaces it.
-  if (!(slot.storedCdAir > 0) && st.cdAirAuto && slope_rule::has(st.cdAir) && st.cdAir > 0)
+  // Kept only once the probe has gone into soil: until then more air hours can still join the median
+  // (2026-12-08 review).
+  if (!(slot.storedCdAir > 0) && st.cdAirAuto && slope_rule::has(st.cdAir) && st.cdAir > 0 &&
+      slope_rule::autoAirCdFinal(rows))
   {
     portENTER_CRITICAL(&slopeLocalMux);
     slot.storedCdAir = (float)st.cdAir;
@@ -515,6 +545,19 @@ static void slopeRunSlot(int s, int32_t nowHour, const SlopeSample* current, int
   // which any watering at the edge of a 30-day record is (the cloud, keeping every hour, says the same).
   // 2026-12-08: this used to wait for the watering hour itself to leave the record, which left a day of
   // "waiting for a watering" between OVERDUE and OVERDUE once the hours before the watering had gone.
+  // A watering from before the current measurement period never counts: when the period's start is in
+  // the record (a long absence or a pull into air started it, not the record's 30-day edge), forget any
+  // watering before it. The rule itself says "waiting for a watering" there, as the cloud does.
+  // 2026-12-08 review: 35 days, the probe silent 100 h, then back: this override said OVERDUE from
+  // the watering before the silence.
+  if (slope_rule::has(st.segmentStartHour) && !rows.empty() && st.segmentStartHour > rows.front().hour &&
+      slot.lastWateringHour >= 0 && slot.lastWateringHour < st.segmentStartHour)
+  {
+    portENTER_CRITICAL(&slopeLocalMux);
+    slot.lastWateringHour = -1;
+    slot.dirty = true;
+    portEXIT_CRITICAL(&slopeLocalMux);
+  }
   const slope_rule::SlopeParams P;
   if (st.reason == slope_rule::REASON_WAITING && slot.truncated && slot.lastWateringHour >= 0 &&
       nowHour - slot.lastWateringHour >= P.backstopH + P.overdueAfterH)

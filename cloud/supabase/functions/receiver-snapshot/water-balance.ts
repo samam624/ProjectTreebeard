@@ -643,11 +643,26 @@ export type BalanceRawSensor = {
   sensorId: number;
   scale?: number | null;
   latestMoisture?: number | null;
+  // The latest reading as the display showed it (history.display_moisture, migration 047). Both
+  // clients decode the bounds with their DISPLAYED reading, so the bounds go around this one.
+  latestDisplayMoisture?: number | null;
   latestAtMs?: number | null;
   airCdPf?: number | null;
   // [hour, readings, open share, stored number, Cd pF, Cm pF, Rsoil ohm, tip C]
   balanceRows?: (number | null)[][] | null;
+  // The same columns for the air hours at the start of the probe's record, served (migration 047)
+  // only when a calibration reset cuts balanceRows after them.
+  airRows?: (number | null)[][] | null;
 };
+
+// The reading to place display bounds around: what the display showed (2026-12-08 review: placing
+// them around the raw reading made an OK at 0 % decode to WATER NOW on the same observation), or the
+// stored reading for a row from before migration 047.
+export function latestShownMoisture(raw: BalanceRawSensor): number | null {
+  const shown = raw.latestDisplayMoisture;
+  if (shown !== null && shown !== undefined && Number.isFinite(Number(shown))) return Number(shown);
+  return raw.latestMoisture === null || raw.latestMoisture === undefined ? null : Number(raw.latestMoisture);
+}
 
 export function balanceRowsFrom(raw: BalanceRawSensor): BalanceRow[] {
   return (raw.balanceRows ?? []).map((r) => ({
@@ -668,7 +683,7 @@ export function balanceAutoCalRow(raw: BalanceRawSensor, nowMs: number, verbose 
   const rows = balanceRowsFrom(raw);
   const nowHour = Math.floor(nowMs / 3600000);
   const status = balanceStatus(rows, raw.airCdPf === null || raw.airCdPf === undefined ? null : Number(raw.airCdPf), nowHour);
-  const latest = raw.latestMoisture === null || raw.latestMoisture === undefined ? null : Number(raw.latestMoisture);
+  const latest = latestShownMoisture(raw);
   const bounds = balanceBounds(status, latest);
   const ready = status.ready && bounds !== null;
   const lastWateredAtMs = status.lastWateredHour === null ? null : status.lastWateredHour * 3600000;

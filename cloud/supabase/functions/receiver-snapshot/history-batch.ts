@@ -155,3 +155,22 @@ export function observedAtIso(serverNowMs: number, queuedAgeMs: unknown, observe
     : 0;
   return new Date(serverNowMs - ageMs).toISOString();
 }
+
+// msv2_read_sensor_hourly_moisture (migrations 046/047) refreshes the hourly cache the watering
+// models read from at most 48 h back once the cache is current. Rows are accepted up to
+// MAX_ABSOLUTE_HISTORY_AGE_MS old, so a backlog arriving late (a receiver that was offline for days)
+// landed in history but never in the model's hours (2026-12-08 review). The batch path refreshes from
+// the oldest accepted row's hour when that is older than this.
+export const LATE_HISTORY_REFRESH_AFTER_MS = 46 * 60 * 60 * 1000;
+
+// The time to refresh the hourly cache from after storing these rows, or null when every row is
+// within the read path's own refresh window.
+export function lateHistoryRefreshSince(receivedAtIso: readonly (string | null | undefined)[], serverNowMs: number): string | null {
+  let oldest = Infinity;
+  for (const iso of receivedAtIso) {
+    const ms = Date.parse(iso ?? "");
+    if (Number.isFinite(ms) && ms < oldest) oldest = ms;
+  }
+  if (!Number.isFinite(oldest) || serverNowMs - oldest <= LATE_HISTORY_REFRESH_AFTER_MS) return null;
+  return new Date(Math.floor(oldest / 3600000) * 3600000).toISOString();
+}

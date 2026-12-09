@@ -166,6 +166,22 @@ static inline double autoAirCd(const Vec<Row>& rows)
   return air.size() >= B::AIR_REF_MIN_HOURS ? med(air) : NA;
 }
 
+// Receiver only (no slope.ts counterpart): whether autoAirCd() is final, i.e. the record has reached
+// the first hour that is not dry, so no later air hour can join its median. SlopeLocal.h keeps the
+// value only then (2026-12-08 review: keeping the first estimate froze 13 pF where the probe's air
+// hours were 3 at 13 pF and 7 at 15 pF).
+static inline bool autoAirCdFinal(const Vec<Row>& rows)
+{
+  for (const Row& r : rows)
+  {
+    if (r.n == 0) continue;
+    const double open = has(r.open) ? r.open : 0.0;
+    const bool dry = open >= 0.5 || !has(r.y) || (has(r.rsoil) && r.rsoil > B::AIR_REF_RSOIL_OHM);
+    if (!dry) return true;
+  }
+  return false;
+}
+
 enum Ctx : uint8_t { GAP, AIR, SOIL, HOT };
 
 struct Hour
@@ -711,6 +727,8 @@ struct Status
   double hoursSinceWatering = NA;
   double cdAir = NA;
   bool cdAirAuto = false;
+  // Receiver only: the hour the current measurement period (the run's last segment) starts, NA none.
+  double segmentStartHour = NA;
 };
 
 static inline Status slopeStatus(const Vec<Row>& rows, double storedCdAir, double nowHour,
@@ -724,6 +742,7 @@ static inline Status slopeStatus(const Vec<Row>& rows, double storedCdAir, doubl
   if (!has(st.cdAir)) { st.reason = REASON_NO_AIR; st.uncertain = true; return st; }
   const Run run = runBalance(rows, st.cdAir);
   if (run.segments.empty()) { st.reason = REASON_NEVER_IN_SOIL; st.learning = true; return st; }
+  st.segmentStartHour = (double)run.first + run.segments.back().start;
   const Hourly sl = slopeHourly(run, S);
   const int lastIdx = (int)run.ctx.size() - 1;
   int latest = lastIdx;

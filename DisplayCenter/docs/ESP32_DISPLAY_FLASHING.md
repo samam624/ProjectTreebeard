@@ -12,9 +12,17 @@ There are now two receivers. Identify them by chip MAC (`esptool read-mac`), not
 the main receiver is `28:84:85:46:70:D8` (historically `COM16`); the build-two board is
 `28:84:85:27:9a:d8`.
 
-**Built 2026-12-08, NOT yet flashed to either receiver:** `Treebeard runtime build 2026-12-08
-slope-local-v2`. (v1, built earlier the same day and never flashed, lost a probe's air reference on
-day 30; see below.) It adds the MSV4 slope water-now rule on the receiver itself, for a unit set up in
+**2026-12-08 ~20:00 PST: main receiver only** (MAC `28:84:85:46:70:d8`, COM16, checked before the
+write) runs `Treebeard runtime build 2026-12-08 slope-local-v2`. `/device` reports that build; cloud
+uploads return 200. At 20:22 its own rule took sensor 14's air Cd from the cloud (23.7825 pF) and
+said "waiting for a watering", as it must with a record that starts at the flash. The cards still
+show the cloud's answer. Build two is still on water-balance-v1.
+
+**Built 2026-12-08 night, NOT yet flashed:** `slope-local-v3`, with four fixes from a review the same
+night (each reproduced on the host first, then fixed; see "Review fixes" below). v1, built earlier and
+never flashed, lost a probe's air reference on day 30.
+
+The slope-local builds add the MSV4 slope water-now rule on the receiver itself, for a unit set up in
 local-only WiFi mode (which never pulls the cloud's answer) or one whose cloud answer is stale.
 - **Files:**
   - `SlopeRule.h` is a C++ port of receiver-snapshot's `slope.ts` and the parts of `runBalance` it
@@ -61,8 +69,23 @@ local-only WiFi mode (which never pulls the cloud's answer) or one whose cloud a
   - a cloud air Cd replacing the learned one.
 
   Each v1 behaviour, put back, fails it.
-- **Build checks:** compiles at 2,363,350 B (75 %); all receiver regression checks pass.
-- **Flash:** waiting on the maintainer's go.
+- **Build checks:** v3 compiles at 2,363,666 B (75 %); all receiver regression checks pass.
+- **Review fixes (v3):**
+  - **A watering from before a long absence:** with the probe silent 100 h after day 35, v2 said
+    OVERDUE from the watering before the silence; the rule (and the cloud) says "waiting for a
+    watering" in the new period. v3 forgets a remembered watering once the period's start is in the
+    record, and answers exactly as the rule does for two weeks after.
+  - **Air reference kept too early:** v2 kept the first value it could form (3 air hours). With 3 h at
+    13 pF then 7 h at 15 pF it kept 13; the rule's median is 15. v3 keeps it only once the probe is in
+    soil (`SlopeRule.h` `autoAirCdFinal`).
+  - **A save cut short:** v2 removed the good file before renaming the new one, and deleted the new
+    one if the rename failed: a power cut there, or a failed rename, lost the whole record (0 of 120
+    hours after a restart). v3 writes the new file first, the loader takes a complete `.tmp` over the
+    main file, and a leftover `.tmp` is put in place before it could be overwritten. Same for the clock
+    file.
+  - Host test: `verify_slope_local.mjs` adds the three cases; each v2 behaviour, put back, fails it.
+    `verify_slope_rule_cpp.mjs` still matches `slope.ts` on all 33,360 hours.
+- **Flash of v3:** waiting on the maintainer's go.
 
 **Status 2026-12-07 night: both receivers** (main on COM16) runs `Treebeard runtime build 2026-12-07
 water-balance-v1`: window-states-v2 plus the cloud row's `soonerThanUsual` (the MSV4 water-balance

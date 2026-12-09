@@ -1055,11 +1055,26 @@ Mutation checks, each putting one v1 behaviour back:
 | Learned flag not saved to the file | Yes |
 | The cloud sending the same value does not mark it the cloud's | Yes |
 
+**Review fixes (2026-12-08 night).** A review of the receiver, cloud and tooling paths found four
+more problems in the slope rule's surroundings. Each was reproduced before it was fixed.
+
+| Finding | Reproduced | Fixed in |
+|---|---|---|
+| Receiver: OVERDUE from a watering before a 100 h silence | Yes, host test | slope-local-v3 |
+| Receiver: air reference kept after 3 air hours (13 pF where the median is 15) | Yes, host test | slope-local-v3 |
+| Receiver: a save cut short lost the record | Yes, 0 of 120 hours after restart | slope-local-v3 |
+| Cloud: bounds around the raw reading, decoded with the displayed one | Yes, 1.15 points off on sensor 10's record | 047 + receiver-snapshot |
+| Cloud: a calibration reset in soil dropped the air reference | Yes, sensor 14: 23.7825 pF to none | 047 + receiver-snapshot |
+| Cloud: a late backlog never reached the hourly cache | Yes, local PostgreSQL: 0 cached hours | receiver-snapshot |
+
+Details: `DisplayCenter/docs/ESP32_DISPLAY_FLASHING.md` and `cloud/docs/SUPABASE_SETUP.md`.
+
 **Not yet tested:**
 
 - The hourly store, the clock and publishing have run on no hardware; the host test uses a simulated
   probe, not a recorded one.
-- No build is flashed (waiting on the maintainer).
+- slope-local-v2 is on the main receiver since 12-08 ~20:00; v3 is not flashed, 047 is not applied
+  and the function change is not deployed (each waiting on the maintainer).
 - The local record starts at the flash. A probe already in soil reads UNCERTAIN ("no air reference")
   on its own until the cloud's `airCdPf` reaches it. A local-only unit never gets one, so its probes
   need 3 h powered in air near it before going into soil.

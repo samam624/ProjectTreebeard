@@ -7,6 +7,11 @@
 //   - The pot goes WATER NOW then OVERDUE after the waterings stop, and stays OVERDUE past day 30.
 //   - A restart (receiver off 2 h) keeps the record and the air reference, and the clock measures the
 //     time off from the probe's wake counter.
+// And three cases from a review the same day:
+//   - the probe silent 100 h with the receiver on: the receiver says what the rule says (a long
+//     absence starts a new period), not OVERDUE from a watering before the silence;
+//   - the air reference is the median of ALL the air hours before insertion, not the first three;
+//   - a save cut short (power cut before the rename, or a failed rename) does not lose the record.
 // Build and run: node DisplayCenter/scripts/verify_slope_local.mjs [-v]
 #include "slope_local_host_stubs.h"
 #include "../arduino/Treebeard_ESP32_Display_Runtime/SlopeLocal.h"
@@ -23,6 +28,8 @@ static double realHours = 0;   // true time since the start, in hours
 static double w = 0.9;
 static const double TAU_H = 72.0;
 
+static uint16_t airCdCenti = 1350;  // Cd in air, 0.01 pF
+
 static SensorReading reading(bool inAir)
 {
   SensorReading r;
@@ -38,7 +45,7 @@ static SensorReading reading(bool inAir)
   if (inAir)
   {
     r.rawFdcCounts = 4000000UL;                                   // open
-    r.rawBareTankFdcCounts = ((uint32_t)1350 << 16) | 0;           // Cd 13.50 pF, Cm 0
+    r.rawBareTankFdcCounts = ((uint32_t)airCdCenti << 16) | 0;     // Cd (13.50 pF), Cm 0
     r.measuredMoisture = 0;
   }
   else
@@ -55,15 +62,18 @@ static SensorReading reading(bool inAir)
 }
 
 // One wake: the probe reports, the receiver ingests and ticks.
-static void step(bool inAir, bool receiverOn = true)
+static void step(bool inAir, bool receiverOn = true, bool heard = true)
 {
   realHours += 1.0 / 6.0;
   if (!inAir) w *= std::exp(-(1.0 / 6.0) / TAU_H);
   wake++;
   if (!receiverOn) return;
   fakeUptimeUs += WAKE_US;
-  const SensorReading r = reading(inAir);
-  slopeLocalIngest(SENSOR, r);
+  if (heard)
+  {
+    const SensorReading r = reading(inAir);
+    slopeLocalIngest(SENSOR, r);
+  }
   slopeLocalTick();
 }
 
@@ -83,7 +93,11 @@ static const char* verdictName()
 
 static void restart(double offHours)
 {
-  // Everything in RAM is gone; LittleFS (hostFiles) stays.
+  // Everything in RAM is gone; LittleFS (hostFiles) stays. Power is back.
+  hostPoweredOff = false;
+  hostPowerCutAtRename = false;
+  hostRenameFails = false;
+  hostFaultTarget.clear();
   slopeSlots = nullptr;
   slopeLocalReady = false;
   slopeClockResolved = false;
@@ -97,11 +111,28 @@ static void restart(double offHours)
   slopeLocalBegin();
 }
 
+// A new receiver with an empty flash and a new probe.
+static void fresh()
+{
+  hostFiles.clear();
+  restart(0);
+  slopeClockSavedMs = 0;
+  wake = 100;
+  realHours = 0;
+  w = 0.9;
+  airCdCenti = 1350;
+  fakeUptimeUs = 1000000;
+  slopeLocalBegin();
+}
+
+static void scenarioSilence();
+static void scenarioAirMedian();
+static void scenarioInterruptedSave(bool powerCut);
+
 int main(int argc, char** argv)
 {
   Serial.quiet = !(argc > 1 && strcmp(argv[1], "-v") == 0);
-  fakeUptimeUs = 1000000;
-  slopeLocalBegin();
+  fresh();
   CHECK(slopeClockResolved, "a fresh receiver starts its clock at once");
 
   // 6 h powered in air, then into the soil just watered.
@@ -185,6 +216,112 @@ int main(int argc, char** argv)
   sl = slot();
   CHECK(std::fabs(sl->storedCdAir - 13.70) < 1e-4 && !sl->cdAirLearned, "and is kept as the cloud's across a restart");
 
+  scenarioSilence();
+  scenarioAirMedian();
+  scenarioInterruptedSave(true);
+  scenarioInterruptedSave(false);
+
   printf(failures ? "%d check(s) failed\n" : "SlopeLocal.h host test: all checks passed\n", failures);
   return failures ? 1 : 0;
+}
+
+// The rule's own answer on the receiver's record right now (what slopeRunSlot() feeds it), with none
+// of the receiver's overrides.
+static slope_rule::Status ruleOwn()
+{
+  const SlopeSlot& sl = *slot();
+  slope_rule::Vec<slope_rule::Row> rows;
+  for (uint16_t k = 0; k < sl.count; k++)
+    if (sl.rows[k].n) rows.push_back(slopeRowOf(sl.firstHour + k, sl.rows[k]));
+  const int32_t nowHour = slopeHourOf(slopeLocalMsAt(slopeUptimeMs()));
+  if (sl.sampleCount) rows.push_back(slopeRowOf(nowHour, slopeAggregate(sl.samples, sl.sampleCount)));
+  return slope_rule::slopeStatus(rows, sl.storedCdAir > 0 ? (double)sl.storedCdAir : slope_rule::NA, (double)nowHour);
+}
+
+static bool sameAsRule()
+{
+  const slope_rule::Status st = ruleOwn();
+  const SlopeSlot& sl = *slot();
+  return sl.reason == st.reason && (!st.ready || sl.verdict == st.verdict);
+}
+
+// 6 h in air, then soil watered on days 3, 10 and 17, until `days`.
+static void plantAndRun(double days)
+{
+  for (int k = 0; k < 36; k++) step(true);
+  w = 0.95;
+  const int waterDays[] = {3, 10, 17};
+  int nextWater = 0;
+  while (realHours < days * 24)
+  {
+    if (nextWater < 3 && realHours >= waterDays[nextWater] * 24.0) { w = 1.0; nextWater++; }
+    step(false);
+  }
+}
+
+// Review 2026-12-08: 35 days, the probe silent 100 h (receiver on), then 12 h back. The rule starts a
+// new period after a long absence and says "waiting for a watering" (the cloud says the same); the
+// receiver's OVERDUE override used to reach back to the watering before the silence.
+static void scenarioSilence()
+{
+  fresh();
+  plantAndRun(35);
+  CHECK(slot()->answer.ready && slot()->verdict == slope_rule::OVERDUE, "silence: OVERDUE on day 35 before it, not %s", verdictName());
+  for (int k = 0; k < 600; k++) step(false, true, false); // 100 h unheard
+  for (int k = 0; k < 72; k++) step(false);               // 12 h heard again
+  const SlopeSlot* sl = slot();
+  CHECK(!(sl->answer.ready && sl->verdict == slope_rule::OVERDUE),
+        "silence: no OVERDUE from a watering before a 100 h silence (got %s)", verdictName());
+  CHECK(sl->reason == slope_rule::REASON_WAITING, "silence: the rule's own 'waiting for a watering', not %s", verdictName());
+  // From here to two weeks on, with waterings, the receiver says exactly what the rule says.
+  int differ = 0;
+  for (int k = 0; k < 6 * 24 * 14; k++)
+  {
+    if (k % (6 * 24 * 4) == 6 * 24) w = 1.0; // a watering every 4 days
+    step(false);
+    if (k % 6 == 5 && !sameAsRule()) differ++;
+  }
+  CHECK(differ == 0, "silence: the receiver's answer is the rule's own for 2 weeks after (%d hours differ)", differ);
+  CHECK(slot()->answer.ready, "silence: and the rule is answering again by then (%s)", verdictName());
+}
+
+// Review 2026-12-08: 3 air hours at 13 pF then 7 at 15 pF. The rule's air reference is the median of
+// all of them (15 pF); the receiver used to keep the first value it could form (13 pF) for good.
+static void scenarioAirMedian()
+{
+  fresh();
+  airCdCenti = 1300;
+  for (int k = 0; k < 18; k++) step(true);
+  airCdCenti = 1500;
+  for (int k = 0; k < 42; k++) step(true);
+  CHECK(!(slot()->storedCdAir > 0), "air median: nothing kept while the probe is still in air (%.3f)", slot()->storedCdAir);
+  w = 0.95;
+  for (int k = 0; k < 6 * 24; k++) step(false);
+  const SlopeSlot* sl = slot();
+  CHECK(std::fabs(sl->storedCdAir - 15.00) < 0.01 && sl->cdAirLearned, "air median: kept 15.00 pF at insertion, not %.3f", sl->storedCdAir);
+  CHECK(std::fabs(sl->cdAirUsed - 15.00) < 0.01, "air median: the rule uses 15.00 pF, not %.3f", sl->cdAirUsed);
+}
+
+// Review 2026-12-08: the old save removed the good file before renaming the new one into place, and
+// deleted the new one too if the rename failed. Either way a restart found no record.
+static void scenarioInterruptedSave(bool powerCut)
+{
+  const char* what = powerCut ? "power cut at the rename" : "failed rename";
+  fresh();
+  plantAndRun(5);
+  const uint16_t before = slot()->count;
+  hostFaultTarget = "/slope-12.bin"; // the sensor's record, not the clock file
+  const int renames = hostRenames;
+  if (powerCut) hostPowerCutAtRename = true; else hostRenameFails = true;
+  for (int k = 0; k < 12 && (powerCut ? !hostPoweredOff : hostRenames == renames); k++) step(false);
+  CHECK(powerCut ? hostPoweredOff : hostRenames > renames, "%s: a save was attempted", what);
+  restart(0.5);
+  const SlopeSlot* sl = slot();
+  CHECK(sl != nullptr && sl->count + 2 >= before, "%s: the record survives (%u hours, %u before)", what,
+        sl ? (unsigned)sl->count : 0u, (unsigned)before);
+  CHECK(sl != nullptr && std::fabs(sl->storedCdAir - 13.50) < 0.01, "%s: so does the air reference", what);
+  // and the next saves put things right
+  for (int k = 0; k < 12; k++) step(false);
+  restart(0.2);
+  CHECK(slot() != nullptr && slot()->count + 2 >= before, "%s: and a later save and restart keep it", what);
 }

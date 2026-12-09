@@ -4,6 +4,7 @@ These checks do not claim that hardware was validated. They keep the recruiter-f
 versioned dashboard assets and contribution boundary internally consistent.
 """
 
+import re
 from pathlib import Path
 
 
@@ -48,8 +49,17 @@ def main() -> None:
     for phrase, reason in forbidden.items():
         require(phrase not in readme, reason)
 
-    require('src="assets/app.v23.js"' in dashboard_html, "HTML must load dashboard app v23")
-    require('"msv2-cloud-app-v23"' in service_worker, "service-worker cache must match dashboard app v23")
+    # The version comes from the HTML, so a dashboard release does not have to edit this check (it
+    # required v23 after v24 shipped, 2026-12-08 review); what must hold is that the three agree.
+    versions = re.findall(r'src="assets/app\.v(\d+)\.js"', dashboard_html)
+    require(len(versions) == 1, f"HTML must load exactly one versioned dashboard app, found {len(versions)}")
+    version = versions[0]
+    bundle = ROOT / "cloud" / "web" / "plant-dashboard" / "assets" / f"app.v{version}.js"
+    require(bundle.is_file(), f"the HTML loads app.v{version}.js, which does not exist")
+    require(f'"msv2-cloud-app-v{version}"' in service_worker, f"service-worker cache name must be msv2-cloud-app-v{version}")
+    require(f'"/assets/app.v{version}.js"' in service_worker, f"service worker must cache /assets/app.v{version}.js")
+    stale = sorted(set(re.findall(r"app\.v(\d+)\.js", service_worker)) - {version})
+    require(not stale, f"service worker still caches app v{', v'.join(stale)}")
     require("representative synthetic data, not live measurements" in dashboard_html, "demo must disclose synthetic data")
 
     print("PASS portfolio claims, evidence paths and dashboard asset versions are consistent")

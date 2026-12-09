@@ -224,6 +224,22 @@ resets the window (rather than accepting it) if DPIDR reads *differently*
 between checks — per the DPIDR-consistency note under "Hand-held test-point
 contact" above, that's noise passing the parity check, not a real link.
 
+Since 2026-12-08 the window must also END on evidence: the adapter's next
+`probe: holding contact, DPIDR = 0x...` heartbeat (every 20 attempts, about
+3.1 s) with the same DPIDR, read after the window is up, and then a confirmed
+`probe: stopped`. More than 5 s with no heartbeat counts as contact lost. An
+offline review showed the old gate counted 3 s from one `CONTACT MADE` line
+and needed nothing more, so one good read followed by a silent adapter passed
+it. Expect the gate to take 3-6 s of holding rather than exactly 3.
+
+The image is checked whole before the port is even opened: every record's
+length and checksum, a known record type, an EOF record with nothing after it,
+some data, and no overlapping records. The old parser accepted a bad-checksum
+record and a file with its EOF record cut off, so a truncated image could be
+mass-erased onto the target and then "verify OK" against the same incomplete
+bytes. All 76 `.hex` images in the repo pass the new check.
+`python scripts/test_swd_flash_hex.py` tests both, with a scripted fake adapter.
+
 Once contact holds for the full window, it **always** mass-erases regardless
 of `--mass-erase`/no flag (skipping it here is never correct, per the
 paragraph above), then flashes `arduino/Treebeard_ESP32_SWD_Flasher/bootloaders/pca10056_bootloader-0.11.0_s140_6.1.1.hex`

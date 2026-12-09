@@ -177,7 +177,27 @@ are encoded in the same dryBound/wetBound pair. A probe with no air reference re
 
 Version 43, the same evening, adds `airCdPf` to each MSV4 row: the probe's air Cd the rule used.
 The receiver keeps it for its own copy of the rule (DisplayCenter `SlopeLocal.h`, build
-slope-local-v2), which answers when the cloud does not.
+slope-local-v2 and later), which answers when the cloud does not.
+
+**Written 2026-12-08 night, NOT yet applied or deployed:** migration
+`047_msv4_slope_review_fixes.sql` and the matching `receiver-snapshot` change, from a review the same
+night. Apply 047, then deploy the function; the function also works before 047 (it falls back).
+- **Bounds around the displayed reading.** The MSV4 bounds were placed around the latest RAW reading
+  (`history.moisture`), but the dashboard and the receiver decode them with the DISPLAYED one
+  (`display_moisture`). On one observation an OK at 0 % (raw 32000, display 31500) decoded to -1 %,
+  WATER NOW. 047 serves `latestDisplayMoisture`; `slope.ts` places the bounds around it, falling back to
+  `latestMoisture` for rows from before 028.
+- **A calibration reset in soil kept the probe's air reference out.** The reset cuts `balanceRows`,
+  and with them the air hours the reference comes from (sensor 14's record: 23.7825 pF to none). 047
+  serves those air hours as `airRows` when a reset exists; a stored value still wins, and air hours
+  after the reset still come first.
+- **A late backlog never reached the model's hours.** Rows up to 90 days old are accepted, but once
+  the hourly cache is current the read refreshes only 48 h back. After storing a batch whose oldest
+  row is older than 46 h, the function now refreshes the cache from that row's hour (best effort).
+- Checked on a local PostgreSQL 17 with migrations 001-047 applied in order: with a reset in soil the
+  served rows hold no air hours and `airRows` gives 23.78 pF back; a 72-hour-old batch for a new sensor
+  had 0 cached hours, and the same refresh call the function now makes gave it its 2. All 8 function
+  test files pass (108 tests).
 
 On December 7, 2026 at 23:53 Pacific, Supabase activated `receiver-snapshot` version 41
 from commit `0ec2706`. For MSV4 sensors it withholds advice while a probe return or refill

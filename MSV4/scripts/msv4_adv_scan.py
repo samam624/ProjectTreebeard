@@ -751,16 +751,26 @@ async def read_build(address: str, timeout: float, rs_ohms: float = 5600.0) -> i
         # The hardware revision string is where application 262152 onward reports its boot-time
         # Cp calibration ("Cp 8.76 pF", with " default" if the calibration fell back to 12 pF).
         version = None
+        identity_missing = []
         for label, uuid in (("firmware revision", DIS_FIRMWARE_REVISION_UUID),
                             ("software revision", DIS_SOFTWARE_REVISION_UUID),
                             ("hardware revision", DIS_HARDWARE_REVISION_UUID)):
             try:
                 value = bytes(await client.read_gatt_char(uuid)).split(b"\x00")[0].decode("utf-8", "replace")
+                readable = True
             except Exception as error:  # noqa: BLE001
                 value = f"unreadable ({type(error).__name__})"
+                readable = False
             print(f"{label}: {value}", flush=True)
             if uuid == DIS_SOFTWARE_REVISION_UUID and value.isdigit():
                 version = int(value)
+            # 2026-12-08: the firmware and software revisions ARE the post-OTA identity proof. This
+            # used to exit 0 with both "unreadable", so a script checking the exit code accepted an
+            # unverified build. The hardware revision and everything below stay best-effort.
+            if uuid == DIS_FIRMWARE_REVISION_UUID and not (readable and value.strip()):
+                identity_missing.append(label)
+            if uuid == DIS_SOFTWARE_REVISION_UUID and version is None:
+                identity_missing.append(label if not readable else label + " (not a version number)")
         # Absent before application 262162, and "not checked" until a measurement wake has run.
         try:
             mask = bytes(await client.read_gatt_char(MASK_CHECK_UUID)).split(b"\x00")[0].decode("utf-8", "replace")
@@ -779,6 +789,10 @@ async def read_build(address: str, timeout: float, rs_ohms: float = 5600.0) -> i
             print(f"calibration experiment: {describe_calibration_experiment(exp)}", flush=True)
         except Exception as error:  # noqa: BLE001
             print(f"calibration experiment: not offered by this build ({type(error).__name__})", flush=True)
+    if identity_missing:
+        print("IDENTITY NOT PROVEN: " + ", ".join(identity_missing)
+              + ". Do not record this build as installed.", flush=True)
+        return 2
     return 0
 
 

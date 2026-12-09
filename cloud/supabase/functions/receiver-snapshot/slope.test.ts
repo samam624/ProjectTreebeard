@@ -151,3 +151,57 @@ test("no air reference is UNCERTAIN, not a silent 100 % until the backstop", () 
   assert.equal(forced.reason, "no air reference");
   assert.equal(forced.uncertain, true);
 });
+
+// 2026-12-08 review: the cloud placed the bounds around the latest RAW reading (history.moisture),
+// while the dashboard and the receiver decode them with the DISPLAYED reading (display_moisture). On
+// the same observation an OK at 0 % with raw 32000 and display 31500 decoded to -1 %: WATER NOW.
+const asRaw = (rows: BalanceRow[]) => rows.map((r) => [r.hour, r.n, r.open, r.y, r.cd ?? null, r.cm, r.rsoil, r.tip]);
+const readyCut = (rows: BalanceRow[], cdAir: number | null) => {
+  const hours = rows.map((r) => r.hour);
+  for (let end = Math.max(...hours); end > Math.min(...hours); end -= 7) {
+    const cut = rows.filter((r) => r.hour <= end);
+    const st = slopeStatus(cut, cdAir, end);
+    if (st.ready && st.verdict === "ok" && st.percent !== null && st.percent > 10 && st.percent < 90) return { cut, end };
+  }
+  throw new Error("no ready OK hour in the fixture");
+};
+
+test("the bounds are placed around the DISPLAYED reading, which is what both clients decode with", () => {
+  const { src } = load("slope-sensor10.json");
+  const { cut, end } = readyCut(src.rows, src.cdAir);
+  const raw = { sensorId: 10, scale: 4, latestMoisture: 32000, latestDisplayMoisture: 31500, airCdPf: src.cdAir, balanceRows: asRaw(cut) };
+  const row = slopeAutoCalRow(raw, (end + 0.5) * 3600000, true) as Record<string, number | boolean | string>;
+  assert.equal(row.ready, true);
+  const shown = decode(row.dryBound as number, row.wetBound as number, 31500);
+  assert.ok(Math.abs(shown - (row.slopePercent as number)) < 0.5, `display decodes to ${shown}, the rule says ${row.slopePercent}`);
+  // a row from before the field existed still uses the stored reading
+  const old = slopeAutoCalRow({ ...raw, latestDisplayMoisture: undefined }, (end + 0.5) * 3600000, true) as Record<string, number>;
+  assert.ok(Math.abs(decode(old.dryBound, old.wetBound, 32000) - old.slopePercent) < 0.5);
+});
+
+// 2026-12-08 review: a calibration reset made with the probe in soil cuts the served record at the
+// reset, so the air hours before the first insertion (the probe's air reference) were gone and the
+// rule read "no air reference" for good. The read now also serves those air hours (airRows).
+test("a calibration reset in soil keeps the probe's air reference", () => {
+  const { src } = load("slope-sensor14.json");
+  const rows = [...src.rows].sort((a, b) => a.hour - b.hour);
+  const firstSoil = rows.find((r) => !((r.open ?? 0) >= 0.5 || r.y === null || (r.rsoil !== null && r.rsoil > 50000)))!.hour;
+  const resetHour = firstSoil + 48;
+  const before = rows.filter((r) => r.hour < resetHour);
+  const after = rows.filter((r) => r.hour >= resetHour);
+  const expected = autoAirCd(rows);
+  assert.ok(expected !== null && expected > 0);
+  assert.equal(autoAirCd(after), null, "the fixture's post-reset rows hold no air hours");
+  const nowMs = (Math.max(...rows.map((r) => r.hour)) + 1) * 3600000;
+  const airRows = asRaw(before.slice(0, before.findIndex((r) => r.hour >= firstSoil)));
+  const row = slopeAutoCalRow({ sensorId: 14, scale: 4, latestMoisture: 10599, airCdPf: null, balanceRows: asRaw(after), airRows }, nowMs, true) as Record<string, unknown>;
+  assert.equal(row.airCdPf, expected);
+  assert.notEqual(row.slopeReason, "no air reference");
+  // a stored value still wins, and fresh air hours after the reset still come first
+  const stored = slopeAutoCalRow({ sensorId: 14, scale: 4, latestMoisture: 10599, airCdPf: 20, balanceRows: asRaw(after), airRows }, nowMs, true) as Record<string, unknown>;
+  assert.equal(stored.airCdPf, 20);
+  const fresh = after.map((r) => ({ ...r }));
+  const reAir = [0, 1, 2, 3].map((k) => ({ hour: resetHour - 10 + k, n: 6, open: 1, y: null, cd: 30, cm: 0, rsoil: null, tip: 20 }));
+  const withFresh = slopeAutoCalRow({ sensorId: 14, scale: 4, latestMoisture: 10599, airCdPf: null, balanceRows: asRaw([...reAir, ...fresh]), airRows }, nowMs, true) as Record<string, unknown>;
+  assert.equal(withFresh.airCdPf, 30);
+});

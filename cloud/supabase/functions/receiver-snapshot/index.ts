@@ -7,6 +7,7 @@ import {
   type AutoCalRow,
   isValidInt32,
   isValidRawFdcCount,
+  lateHistoryRefreshSince,
   mergeLatestPlants,
   observedAtIso,
   selectHistoryRows,
@@ -549,6 +550,19 @@ Deno.serve(async (request) => {
         stored = Number(data);
         if (!Number.isInteger(stored) || stored !== readings.length) {
           return jsonResponse({ ok: false, error: "history batch acknowledgement mismatch", historyAccepted }, 500);
+        }
+        // 2026-12-08 review: a late backlog (older than the read path's 48 h refresh) must reach the
+        // hourly cache the watering models read, or those hours stay missing for good. Best effort:
+        // the rows are stored either way, and a failure here is logged, not retried by the receiver.
+        const refreshSince = lateHistoryRefreshSince(readings.map((r) => r.receivedAt), historyServerNowMs);
+        if (refreshSince !== null) {
+          const { error: refreshError } = await supabase.rpc("msv2_refresh_sensor_hourly_moisture", {
+            p_receiver_id: receiverId,
+            p_since: refreshSince,
+          });
+          if (refreshError) {
+            console.error(`hourly refresh from ${refreshSince} after a late batch failed: ${refreshError.message}`);
+          }
         }
       }
       // Every row in the original batch is now accounted for: stored, or dropped as

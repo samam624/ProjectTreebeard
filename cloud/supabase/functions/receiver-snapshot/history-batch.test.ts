@@ -4,6 +4,8 @@ import test from "node:test";
 import {
   isValidInt32,
   isValidRawFdcCount,
+  LATE_HISTORY_REFRESH_AFTER_MS,
+  lateHistoryRefreshSince,
   MAX_ABSOLUTE_HISTORY_AGE_MS,
   MAX_HISTORY_ROWS_PER_UPLOAD,
   MAX_OBSERVED_FUTURE_SKEW_MS,
@@ -162,4 +164,21 @@ test("a batch with one malformed row still processes every other row (the receiv
   // historyAccepted (stored + malformedDropped) must equal the original row count so the
   // receiver's contiguous-prefix ack can safely advance past the whole batch.
   assert.equal(valid.length + malformedDropped, rows.length);
+});
+
+test("a late batch refreshes the hourly cache from its oldest row's hour; a current one does not", () => {
+  const now = Date.parse("2026-12-08T12:00:00.000Z");
+  const iso = (agoMs: number) => new Date(now - agoMs).toISOString();
+  const H = 3600000;
+  // a current batch: the read path's own 48 h refresh covers it
+  assert.equal(lateHistoryRefreshSince([iso(10 * 60000), iso(5 * H)], now), null);
+  assert.equal(lateHistoryRefreshSince([iso(LATE_HISTORY_REFRESH_AFTER_MS)], now), null);
+  // a 3-day-old row: refresh from the start of its hour
+  assert.equal(lateHistoryRefreshSince([iso(10 * 60000), iso(72 * H + 25 * 60000), iso(30 * H)], now),
+               "2026-12-05T11:00:00.000Z");
+  // the oldest the batch path accepts still refreshes
+  assert.ok(lateHistoryRefreshSince([iso(MAX_ABSOLUTE_HISTORY_AGE_MS)], now) !== null);
+  // nothing parseable: nothing to refresh
+  assert.equal(lateHistoryRefreshSince([null, undefined, "not a time"], now), null);
+  assert.equal(lateHistoryRefreshSince([], now), null);
 });

@@ -54,6 +54,12 @@ inline HostSerial Serial;
 #define FILE_READ "r"
 #define FILE_WRITE "w"
 inline std::map<std::string, std::vector<uint8_t>> hostFiles;
+// Fault injection for slopeSaveSlot()/slopeSaveClock():
+inline bool hostRenameFails = false;       // rename() returns false, the receiver keeps running
+inline bool hostPowerCutAtRename = false;  // power is cut as rename() is reached: it never happens
+inline bool hostPoweredOff = false;        // after the cut nothing more reaches the flash
+inline int hostRenames = 0;
+inline std::string hostFaultTarget;        // only a rename onto this path is faulted ("" = any)
 struct File
 {
   std::string path;
@@ -71,6 +77,7 @@ struct File
   }
   size_t write(const uint8_t* buf, size_t len)
   {
+    if (hostPoweredOff) return len;
     std::vector<uint8_t>& data = hostFiles[path];
     data.insert(data.end(), buf, buf + len);
     return len;
@@ -84,13 +91,18 @@ struct HostLittleFS
   {
     File f;
     f.path = p;
-    if (strcmp(mode, FILE_WRITE) == 0) { hostFiles[p].clear(); f.valid = true; f.writing = true; }
+    if (strcmp(mode, FILE_WRITE) == 0) { if (!hostPoweredOff) hostFiles[p].clear(); f.valid = true; f.writing = true; }
     else f.valid = hostFiles.count(p) != 0;
     return f;
   }
-  bool remove(const char* p) { return hostFiles.erase(p) != 0; }
+  bool remove(const char* p) { return hostPoweredOff ? true : hostFiles.erase(p) != 0; }
   bool rename(const char* a, const char* b)
   {
+    if (hostPoweredOff) return true;
+    const bool target = hostFaultTarget.empty() || hostFaultTarget == b;
+    if (hostPowerCutAtRename && target) { hostPoweredOff = true; return true; }
+    if (target) hostRenames++;
+    if (hostRenameFails && target) return false;
     auto it = hostFiles.find(a);
     if (it == hostFiles.end()) return false;
     hostFiles[b] = it->second;
