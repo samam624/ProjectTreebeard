@@ -179,9 +179,10 @@ Version 43, the same evening, adds `airCdPf` to each MSV4 row: the probe's air C
 The receiver keeps it for its own copy of the rule (DisplayCenter `SlopeLocal.h`, build
 slope-local-v2 and later), which answers when the cloud does not.
 
-**Written 2026-12-08 night, NOT yet applied or deployed:** migration
-`047_msv4_slope_review_fixes.sql` and the matching `receiver-snapshot` change, from a review the same
-night. Apply 047, then deploy the function; the function also works before 047 (it falls back).
+**Applied and deployed 2026-12-08 ~21:45 Pacific:** migration `047_msv4_slope_review_fixes.sql`
+(`db push`; 047 was the only pending one), then the matching `receiver-snapshot` change, from a review
+the same night. The main receiver's uploads return HTTP 200 on it. The function also works without 047
+(it falls back).
 - **Bounds around the displayed reading.** The MSV4 bounds were placed around the latest RAW reading
   (`history.moisture`), but the dashboard and the receiver decode them with the DISPLAYED one
   (`display_moisture`). On one observation an OK at 0 % (raw 32000, display 31500) decoded to -1 %,

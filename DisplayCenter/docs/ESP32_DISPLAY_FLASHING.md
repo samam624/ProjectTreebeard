@@ -18,7 +18,7 @@ uploads return 200. At 20:22 its own rule took sensor 14's air Cd from the cloud
 said "waiting for a watering", as it must with a record that starts at the flash. The cards still
 show the cloud's answer. Build two is still on water-balance-v1.
 
-**Built 2026-12-08 night, NOT yet flashed:** `slope-local-v3`, with four fixes from a review the same
+**Flashed 2026-12-08 ~21:50 to both receivers:** `slope-local-v3`, with four fixes from a review the same
 night (each reproduced on the host first, then fixed; see "Review fixes" below). v1, built earlier and
 never flashed, lost a probe's air reference on day 30.
 
@@ -85,7 +85,13 @@ local-only WiFi mode (which never pulls the cloud's answer) or one whose cloud a
     file.
   - Host test: `verify_slope_local.mjs` adds the three cases; each v2 behaviour, put back, fails it.
     `verify_slope_rule_cpp.mjs` still matches `slope.ts` on all 33,360 hours.
-- **Flash of v3:** waiting on the maintainer's go.
+- **Flash of v3 (2026-12-08 ~21:50):** main receiver (COM16, MAC 28:84:85:46:70:d8) first: `/device`
+  reports the v3 build; first upload HTTP 200 about 29 s after boot, through `receiver-snapshot` with
+  the 047 change. The v2 record survived: sensor 14's slot loaded and its wake counter measured the
+  time off (`clock: probe`, `timeOffMin: 4`), which needs the stored slot; air Cd 23.7825 pF (cloud),
+  "waiting for a watering". Then build two (COM4, MAC 28:84:85:27:9a:d8, default build without
+  `WiFiCredentials.h`): boot log shows the v3 build, `0 stored sensor(s)`, still in first-time setup
+  with BLE deferred, as it was left. Its local-only test needs setup finished in local-only mode.
 
 **Status 2026-12-07 night: both receivers** (main on COM16) runs `Treebeard runtime build 2026-12-07
 water-balance-v1`: window-states-v2 plus the cloud row's `soonerThanUsual` (the MSV4 water-balance

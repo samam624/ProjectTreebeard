@@ -1073,8 +1073,8 @@ Details: `DisplayCenter/docs/ESP32_DISPLAY_FLASHING.md` and `cloud/docs/SUPABASE
 
 - The hourly store, the clock and publishing have run on no hardware; the host test uses a simulated
   probe, not a recorded one.
-- slope-local-v2 is on the main receiver since 12-08 ~20:00; v3 is not flashed, 047 is not applied
-  and the function change is not deployed (each waiting on the maintainer).
+- slope-local-v3 is on both receivers since 12-08 ~21:50, and 047 plus the function change are live
+  (~21:45). Build two is still in first-time setup, so local-only mode has not run on hardware.
 - The local record starts at the flash. A probe already in soil reads UNCERTAIN ("no air reference")
   on its own until the cloud's `airCdPf` reaches it. A local-only unit never gets one, so its probes
   need 3 h powered in air near it before going into soil.
