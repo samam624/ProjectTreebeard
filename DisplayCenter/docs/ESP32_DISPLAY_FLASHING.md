@@ -92,6 +92,16 @@ local-only WiFi mode (which never pulls the cloud's answer) or one whose cloud a
   "waiting for a watering". Then build two (COM4, MAC 28:84:85:27:9a:d8, default build without
   `WiFiCredentials.h`): boot log shows the v3 build, `0 stored sensor(s)`, still in first-time setup
   with BLE deferred, as it was left. Its local-only test needs setup finished in local-only mode.
+- **Built 2026-12-08 ~23:40, NOT yet flashed: `slope-local-v4`.**
+  - Default title "Plant Monitoring Center" (maintainer). It replaces "Display Center", which stays the
+    app's name on the setup screen and the phone manifest. On boot a saved title still at an earlier
+    factory default ("MSV2 Garden" or "Display Center") is moved to the new default and the ui
+    version is bumped. A title someone typed is not touched. Checked on the host against ArduinoJson
+    7.4.3 (four cases).
+  - Seen on build two after setup in local-only mode: it had a saved clock but no stored probe, and
+    then held every reading for the full 30-minute timeout, because only a stored probe can measure
+    the time off. With no stored probe the clock now starts at once. A new host case covers this and
+    fails with the old line.
 
 **Status 2026-12-07 night: both receivers** (main on COM16) runs `Treebeard runtime build 2026-12-07
 water-balance-v1`: window-states-v2 plus the cloud row's `soonerThanUsual` (the MSV4 water-balance

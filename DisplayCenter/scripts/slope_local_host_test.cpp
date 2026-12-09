@@ -128,6 +128,7 @@ static void fresh()
 static void scenarioSilence();
 static void scenarioAirMedian();
 static void scenarioInterruptedSave(bool powerCut);
+static void scenarioClockWithoutProbe();
 
 int main(int argc, char** argv)
 {
@@ -220,6 +221,7 @@ int main(int argc, char** argv)
   scenarioAirMedian();
   scenarioInterruptedSave(true);
   scenarioInterruptedSave(false);
+  scenarioClockWithoutProbe();
 
   printf(failures ? "%d check(s) failed\n" : "SlopeLocal.h host test: all checks passed\n", failures);
   return failures ? 1 : 0;
@@ -324,4 +326,18 @@ static void scenarioInterruptedSave(bool powerCut)
   for (int k = 0; k < 12; k++) step(false);
   restart(0.2);
   CHECK(slot() != nullptr && slot()->count + 2 >= before, "%s: and a later save and restart keep it", what);
+}
+
+// Hardware 2026-12-08 (build two): set up, restarted before it had stored any probe. Its saved clock
+// file made it wait the full 30 minutes for a probe to measure the time off, but only a STORED probe
+// can do that, so every reading waited for nothing. With no stored probe the clock starts at once.
+static void scenarioClockWithoutProbe()
+{
+  fresh();
+  step(true, true, false); // on, nothing heard: the clock file is written, no probe slot
+  CHECK(slot() == nullptr, "clock only: no probe stored before the restart");
+  restart(0.2);
+  CHECK(slopeClockResolved, "clock only: a saved clock with no stored probe starts at once");
+  for (int k = 0; k < 3; k++) step(true);
+  CHECK(slot() != nullptr && slot()->hasAnswer, "clock only: the rule answers within the first readings, not after 30 min");
 }

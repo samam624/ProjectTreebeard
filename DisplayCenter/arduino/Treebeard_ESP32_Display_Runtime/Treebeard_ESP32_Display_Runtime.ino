@@ -37,7 +37,7 @@
 // own date/suffix rather than reusing the 2026-08-31 one, so the two prefixes never describe
 // the same tag - every historical record at or before 2026-08-31 legitimately reads
 // "MSV2 runtime build ..." because that is what those binaries actually reported.
-#define TREEBEARD_BUILD_TAG "Treebeard runtime build 2026-12-08 slope-local-v3"
+#define TREEBEARD_BUILD_TAG "Treebeard runtime build 2026-12-08 slope-local-v4"
 
 #ifndef TREEBEARD_FORCE_WIFI_SETUP
 #define TREEBEARD_FORCE_WIFI_SETUP 0
@@ -240,6 +240,8 @@ const char LOCAL_CONFIG_SOURCE[] = "receiver-local";
 #endif
 
 const char UI_PATH[] = "/ui.json";
+// The title a receiver shows until someone names it (maintainer, 2026-12-08).
+const char DEFAULT_UI_TITLE[] = "Plant Monitoring Center";
 const char WIFI_CONFIG_PATH[] = "/wifi.json";
 const char FORCE_WIFI_SETUP_UNLOCK_PATH[] = "/wifi-setup-unlock-v2.flag";
 const char WIFI_RETRY_STATE_PATH[] = "/wifi-retry.json";
@@ -3455,7 +3457,7 @@ void ensureDefaultUi()
   file.print(
     "{"
     "\"_meta\":{\"schema\":1,\"version\":1,\"updatedMs\":0,\"updatedBy\":\"factory-default\"},"
-    "\"title\":\"Display Center\","
+    "\"title\":\"Plant Monitoring Center\","
     "\"staleSeconds\":3900,"
     "\"rotation\":1,"
     "\"theme\":{\"background\":\"#0E141B\",\"surface\":\"#17212B\",\"text\":\"#F5F7FA\",\"muted\":\"#8FA3AD\",\"accent\":\"#20C997\",\"warning\":\"#FFB020\",\"danger\":\"#FF5A5F\"},"
@@ -3488,6 +3490,33 @@ void ensureUiMetadata()
   file.close();
   if (error)
   {
+    return;
+  }
+
+  // A title still at an earlier factory default ("MSV2 Garden" before 2026-11-20, "Display Center"
+  // until 2026-12-08) was never chosen by anyone: move it to the current default. A title someone
+  // typed is never touched.
+  char savedTitle[32];
+  strlcpy(savedTitle, doc["title"] | "", sizeof(savedTitle));
+  if (strcmp(savedTitle, "MSV2 Garden") == 0 || strcmp(savedTitle, "Display Center") == 0)
+  {
+    doc["title"] = DEFAULT_UI_TITLE;
+    // Bump the version so the change counts as newer than the copy it replaces.
+    const uint32_t oldVersion = doc["_meta"]["version"] | 0;
+    JsonObject meta = doc["_meta"].is<JsonObject>() ? doc["_meta"].as<JsonObject>() : doc["_meta"].to<JsonObject>();
+    meta["schema"] = 1;
+    meta["version"] = oldVersion + 1;
+    meta["updatedMs"] = millis();
+    meta["updatedBy"] = "default-title-migration";
+    file = LittleFS.open(UI_PATH, "w");
+    if (!file)
+    {
+      return;
+    }
+    serializeJson(doc, file);
+    file.close();
+    Serial.printf("[Treebeard ui] title \"%s\" was a factory default; now \"%s\"\n", savedTitle, DEFAULT_UI_TITLE);
+    cacheUiMetadata(doc["_meta"]);
     return;
   }
 
@@ -8084,7 +8113,7 @@ void renderUi()
 
   setCheckpoint("render: header draw");
   tft.fillScreen(backgroundColor);
-  const char* title = doc["title"] | "Display Center";
+  const char* title = doc["title"] | DEFAULT_UI_TITLE;
   drawTextLeft(title, 8, 8, 2, textColor, backgroundColor);
 #if TREEBEARD_ENABLE_WIFI
   if (!wifiSetupPortalActive)
@@ -8829,7 +8858,7 @@ String snapshotJsonWithHistory(const PendingHistoryReading* historyBatch, size_t
     uiFile.close();
     if (!uiError)
     {
-      config["title"] = uiDoc["title"] | "Display Center";
+      config["title"] = uiDoc["title"] | DEFAULT_UI_TITLE;
       JsonArray sourceCards = uiDoc["cards"].as<JsonArray>();
       if (!sourceCards.isNull())
       {

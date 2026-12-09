@@ -333,8 +333,10 @@ void slopeLocalBegin()
   slopeClockSavedMs = latest;
   // Until a probe measures the time off, the clock resumes where it was saved, from uptime 0.
   slopeClockBaseMs = latest;
-  // Nothing stored: nothing to line up with, start the clock here.
-  slopeClockResolved = !haveClock;
+  // Nothing stored: nothing to line up with, start the clock here. A saved clock with no stored
+  // probe can never be resolved either (only a stored probe's wake rate measures the time off),
+  // so it starts at once instead of holding every reading for the 30-minute timeout.
+  slopeClockResolved = !haveClock || loaded == 0;
   slopeLocalReady = true;
   Serial.printf("[Treebeard slope] %d stored sensor(s); clock %s at local %lld ms\n", loaded,
                 slopeClockResolved ? "started" : "waiting for a probe to measure the time off", (long long)latest);

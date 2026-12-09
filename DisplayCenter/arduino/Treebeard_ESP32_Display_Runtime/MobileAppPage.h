@@ -465,7 +465,7 @@ const char TREEBEARD_MOBILE_APP_HTML[] PROGMEM = R"rawliteral(
 </head>
 <body>
   <header>
-    <h1 id="appTitle">Display Center</h1>
+    <h1 id="appTitle">Plant Monitoring Center</h1>
     <div class="subhead">
       <span id="statusText">Loading...</span>
       <span id="saveState"></span>
@@ -1295,7 +1295,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       const response = await fetch("/ui", { cache: "no-store" });
       config = await response.json();
       config.cards = Array.isArray(config.cards) ? config.cards : [];
-      $("appTitle").textContent = config.title || "Display Center";
+      $("appTitle").textContent = config.title || "Plant Monitoring Center";
       $("titleInput").value = config.title || "";
       renderConfigMeta();
       renderEditors();
@@ -3232,7 +3232,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
 
     function collectConfig() {
       const next = JSON.parse(JSON.stringify(config));
-      next.title = $("titleInput").value.trim() || "Display Center";
+      next.title = $("titleInput").value.trim() || "Plant Monitoring Center";
       next.cards = Array.isArray(next.cards) ? next.cards : [];
       document.querySelectorAll("[data-field]").forEach((input) => {
         const index = Number(input.dataset.index);
