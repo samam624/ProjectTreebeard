@@ -1,0 +1,5 @@
+2026-12-11T15:28:51-08:00 CB:23:3B:C2:65:28 ? rssi -60 | sensor 11 #3021 3959 mV tip 21.50 C die 20.25 C | Rsoil 119795.5 ohm (111409.8 @25C) Cm 24.2 pF Cd 15.70 pF rms 0.0094 warm fit | fresh, connectable, DC/DC on, Cp NOT CALIBRATED this boot (Cd is on the build's Cp)
+2026-12-11T15:28:51-08:00 CB:23:3B:C2:65:28 sweep sensor 11 #3021 (low byte 205) |H| 0.9383 0.9213 0.8776 0.8128 0.7130 0.6122 0.4620 0.3656
+2026-12-11T15:29:50-08:00 CB:23:3B:C2:65:28 ? rssi -57 | sensor 11 #3022 3960 mV tip 21.50 C die 20.25 C | Rsoil 119795.5 ohm (111409.8 @25C) Cm 24.2 pF Cd 15.70 pF rms 0.0094 warm fit | repeat, short burst, DC/DC on, Cp NOT CALIBRATED this boot (Cd is on the build's Cp)
+2026-12-11T15:30:05-08:00 F9:18:9B:CA:10:B2 ? rssi -65 | sensor 10 #2523 3945 mV tip 23.25 C die 22.50 C | Rsoil 128270.3 ohm (123780.8 @25C) Cm 20.2 pF Cd 15.19 pF rms 0.0088 warm fit | repeat, short burst, DC/DC on, Cp NOT CALIBRATED this boot (Cd is on the build's Cp)
+Progress confirmed for sensor(s) [11].

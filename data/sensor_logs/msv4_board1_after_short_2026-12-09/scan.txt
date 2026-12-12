@@ -1,0 +1,1 @@
+2026-12-09T14:26:19-08:00 F6:26:7D:76:AD:95 ? rssi -59 | sensor 10 #2 3526 mV tip 22.00 C die 44.00 C | Rsoil 2964.2 ohm (2786.3 @25C) Cm 6553.5 pF Cd 0.01 pF rms 0.0255 full fit | repeat, connectable, DC/DC on, Cp NOT CALIBRATED this boot (Cd is on the build's Cp)

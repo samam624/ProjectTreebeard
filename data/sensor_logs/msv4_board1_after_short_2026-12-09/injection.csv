@@ -1,0 +1,5 @@
+time,sensor,counter,rssi,battery_mv,tip_c,moisture_valid,fresh,rsoil_ohm,rsoil_open,rsoil25_ohm,cm_pf,cp_pf,cp_default,fit_rms,ota_ok,die_c,cd_pf,connectable,dcdc,fit_warm,burn,cp_uncalibrated,saver
+2026-12-09T20:06:26-08:00,10,1,-69,,22.25,False,False,,False,,,,False,,True,32.5,,True,False,False,False,True,False
+2026-12-09T20:08:04-08:00,10,2,-72,,22.5,False,False,,False,,,,False,,True,33.5,,True,True,False,False,True,False
+2026-12-09T20:15:24-08:00,10,3,-64,,22.25,True,False,2353.6,False,2224.1519999999996,6553.5,,False,0.0255,True,34.25,0.01,True,True,False,False,True,False
+2026-12-09T20:17:24-08:00,10,5,-70,,22.25,True,False,2353.6,False,2224.1519999999996,6553.5,,False,0.0255,True,34.25,0.01,False,True,False,False,True,False

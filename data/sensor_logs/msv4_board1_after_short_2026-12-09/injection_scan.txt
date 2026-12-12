@@ -1,0 +1,10 @@
+2026-12-09T20:06:26-08:00 F6:26:7D:76:AD:95 ? rssi -69 | sensor 10 #1 battery ? tip 22.25 C die 32.50 C | moisture INVALID | repeat, connectable, DC/DC off, Cp NOT CALIBRATED this boot (Cd is on the build's Cp)
+2026-12-09T20:08:04-08:00 F6:26:7D:76:AD:95 MSV4-MOISTURE-010 rssi -72 | sensor 10 #2 battery ? tip 22.50 C die 33.50 C | moisture INVALID | repeat, connectable, DC/DC on, Cp NOT CALIBRATED this boot (Cd is on the build's Cp)
+2026-12-09T20:12:26-08:00 F6:26:7D:76:AD:95 sweep sensor 10 #1 (low byte 1) |H| 1.4139 1.1431 1.0197 1.3598 1.3172 1.2433 1.0864 0.7638
+2026-12-09T20:12:42-08:00 F6:26:7D:76:AD:95 sweep sensor 10 #1 (low byte 1) |H| 1.0345 1.4135 1.3262 0.8489 1.4135 1.4135 1.4005 1.0680
+2026-12-09T20:12:55-08:00 F6:26:7D:76:AD:95 sweep sensor 10 #1 (low byte 1) |H| 1.2226 1.0204 1.4142 0.5943 1.4139 1.1224 1.4139 0.5674
+2026-12-09T20:13:00-08:00 F6:26:7D:76:AD:95 sweep sensor 10 #1 (low byte 1) |H| 1.2546 1.0279 1.0109 0.7631 1.1798 1.4139 1.3262 1.1180
+2026-12-09T20:13:03-08:00 F6:26:7D:76:AD:95 sweep sensor 10 #1 (low byte 1) |H| 1.4139 1.0003 1.4139 1.1222 1.4142 1.0425 1.0247 0.9995
+2026-12-09T20:14:26-08:00 F6:26:7D:76:AD:95 sweep sensor 10 #2 (low byte 2) |H| 1.4135 1.0902 0.4440 0.5518 0.2731 1.1101 1.4135 0.6546
+2026-12-09T20:15:24-08:00 F6:26:7D:76:AD:95 ? rssi -64 | sensor 10 #3 battery ? tip 22.25 C die 34.25 C | Rsoil 2353.6 ohm (2224.2 @25C) Cm 6553.5 pF Cd 0.01 pF rms 0.0255 full fit | repeat, connectable, DC/DC on, Cp NOT CALIBRATED this boot (Cd is on the build's Cp)
+2026-12-09T20:17:24-08:00 F6:26:7D:76:AD:95 MSV4-MOISTURE-010 rssi -70 | sensor 10 #5 battery ? tip 22.25 C die 34.25 C | Rsoil 2353.6 ohm (2224.2 @25C) Cm 6553.5 pF Cd 0.01 pF rms 0.0255 full fit | repeat, short burst, DC/DC on, Cp NOT CALIBRATED this boot (Cd is on the build's Cp)
