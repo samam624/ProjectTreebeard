@@ -127,6 +127,19 @@ own hit-regions are mutually exclusive by construction (the drag check explicitl
 exact button boxes used at release time) - they used to overlap by a few pixels on each button's
 inner edge, which made a tap land on 0%/100% instead of stepping by 10.
 
+## December 12 dimming test on the parents' receiver
+
+Build two (`MSV2D89A27858428`, `unsmoothed-v1`) stayed on its Wi-Fi setup page throughout.
+The maintainer saw a clean image at 100% and a visibly dimmer, clean image at 10%.
+After a one-minute hold, `GET /display` still reported 10%. Its original 75% setting was
+restored and verified, and the maintainer confirmed the display looked fine. The speaker
+was muted and `GET /sound` confirmed it. The receiver stayed on the same firmware throughout.
+
+This establishes that dimming worked on build two under those conditions. The two receivers
+have yet to be compared with the same supply, cable, and static image. The main receiver's
+GPIO11 measurement establishes the PWM sent by the ESP32. The turn-off time at the module
+and the LED current during visible striping remain unmeasured.
+
 ## Local and remote settings protocol
 
 Display settings intentionally do not live inside `ui.json`. Plant layout/config and display
