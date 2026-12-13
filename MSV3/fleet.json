@@ -44,10 +44,18 @@
   ],
   "display_center_receivers": {
     "MSV2D89A27858428": {
-      "verified": "2026-12-07",
-      "source": "Maintainer: 'its plugged in'. During deployment verification on December 7, the host enumerated USB serial number 28:84:85:27:9A:D8 and observed its Display-Center access point.",
+      "firmware": {
+        "verified": "2026-12-12",
+        "source": "Read build and receiver ID from /device on the receiver's setup network.",
+        "installed_build": "unsmoothed-v1"
+      },
+      "verified": "2026-12-12",
+      "source": "Maintainer reports the parents' receiver is plugged in. Host USB enumeration confirms 28:84:85:27:9A:D8 on COM4.",
       "power": "Plugged in; USB connected on COM4 at verification.",
-      "network_observed": "Broadcasting Display-Center, BSSID 2A:84:85:27:9A:D8. Last cloud snapshot at verification was 2026-11-21 19:58 PST."
+      "network_observed": "Broadcasting Display-Center, BSSID 2A:84:85:27:9A:D8. Receiver ID confirmed at 192.168.4.1 on 2026-12-12.",
+      "sound_enabled": false,
+      "sound_source": "Muted at maintainer request on 2026-12-12 and confirmed by GET /sound.",
+      "dimming_test_2026_12_12": "On the Wi-Fi setup page, the maintainer saw a clean image at 100% and a visibly dimmer, clean image at 10%. GET /display still reported 10% after a one-minute hold. Original brightness restored and verified at 75%; the maintainer then confirmed the display looked fine. No reboot or firmware change."
     }
   },
   "component_reuse": {
