@@ -25,6 +25,8 @@
 // This translation unit compiles from MSV4/.arduino-build/msv4-bringup/sketch/, so the path climbs
 // four levels to the repository root. arduino_msv4_probe.ps1 fixes that build directory.
 #include "../../../../MSV3/arduino/MSV3_Moisture_BLE_Sleep/ResetSafeBLEDfu.cpp"
+#include "AdcZero.h"
+#include "WaterStatus.h"
 
 #if !defined(MSV4_VARIANT) || !defined(USE_LFXO) || defined(USE_LFRC)
 #error "MSV4 requires the tracked msv4_e73 variant (USE_LFXO). Build with MSV4/scripts/arduino_msv4_probe.ps1."
@@ -275,12 +277,14 @@ static const uint8_t UUID128_CHR_ADC_CAL[16] = {0x01, 0x00, 0x00, 0x00, 0x00, 0x
 static BLECharacteristic g_adcCalChar(UUID128_CHR_ADC_CAL);
 static bool g_adcCalCharReady = false;
 static char g_adcCalText[23] = "not checked";
-// The calibration experiment's counts, also in DIS (...0002); see saadcCalibrateArm().
-static const uint8_t UUID128_CHR_CAL_EXPERIMENT[16] = {0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0xa0,
-                                                       0x52, 0x4e, 0xc0, 0xad, 0x34, 0x56, 0x53, 0x4d};
-static BLECharacteristic g_calExpChar(UUID128_CHR_CAL_EXPERIMENT);
-static bool g_calExpCharReady = false;
-static char g_calExpText[23] = "not run";
+// The zero this boot learned and follows, also in DIS (...0003); see AdcZero.h. It stands where the
+// calibration experiment's string (...0002, applications 262165 to 262195) stood, so the handles
+// of everything after it, the DFU service included, do not move.
+static const uint8_t UUID128_CHR_ADC_LEVEL[16] = {0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0xa0,
+                                                  0x52, 0x4e, 0xc0, 0xad, 0x34, 0x56, 0x53, 0x4d};
+static BLECharacteristic g_adcLevelChar(UUID128_CHR_ADC_LEVEL);
+static bool g_adcLevelCharReady = false;
+static char g_adcLevelText[23] = "not learned";
 ResetSafeBLEDfu bledfu;
 static bool g_otaServiceReady = false;
 static volatile uint16_t g_otaConnectionHandle = BLE_CONN_HANDLE_INVALID;
@@ -288,7 +292,7 @@ static volatile uint16_t g_otaConnectionHandle = BLE_CONN_HANDLE_INVALID;
 // Counts ADVERTISEMENTS. The receiver calls this field "wake" and uses it to drop repeated frames
 // of one advertising window, so it must advance once per window and never otherwise.
 static uint32_t g_advertCount = 0;
-static uint32_t g_lastAdvertOkMs = 0;
+static TickType_t g_lastAdvertOkTick = 0;
 static uint32_t g_advertStallLimitMs = ADVERT_STALL_RESET_MS;
 
 static MoistureReading g_reading = {false, 0, 0, 0, 0, false};
@@ -652,13 +656,15 @@ static inline bool readAinMv(uint8_t ain, uint8_t osLog2, uint32_t tacqUs, float
 // earlier in setup()) read the same resting cell 13 mV higher, in the dark. A wake is a quiet,
 // repeatable moment, and recalibrating there also follows the offset's drift with temperature,
 // which a probe in a window sees every day.
-// OVERSAMPLE is forced to bypass first so every calibration is taken in the same configuration,
-// whatever the previous read left behind.
-// The oversample argument exists only for the calibration experiment (saadcCalibrateArm()).
-static bool saadcCalibrate(uint32_t oversample = SAADC_OVERSAMPLE_OVERSAMPLE_Bypass)
+// OVERSAMPLE is set first so every calibration is taken in the same configuration, whatever the
+// previous read left behind.
+// Always at 32x since 262196. The experiment of 262165 to 262193 tried five ways of taking it. No
+// way ended the second level everywhere, but this one had the fewest on every board: none on
+// boards 1 (0 of 896), 2 (0 of 140) and 5 (0 of 213), 22 of 74 on board 3 against 123 of 299.
+static bool saadcCalibrate()
 {
   NRF_SAADC->ENABLE = 0;
-  NRF_SAADC->OVERSAMPLE = oversample;
+  NRF_SAADC->OVERSAMPLE = SAADC_OVERSAMPLE_OVERSAMPLE_Over32x;
   NRF_SAADC->ENABLE = 1;
   NRF_SAADC->EVENTS_CALIBRATEDONE = 0;
   NRF_SAADC->TASKS_CALIBRATEOFFSET = 1;
@@ -741,6 +747,7 @@ static void releaseHfxo()
 // Stop order: PPI off, timer stopped, GPIOTE released, then pins forced to their safe level.
 static void frontEndStop()
 {
+  if (!g_feResourcesFree) return;
   sd_ppi_channel_enable_clr(PPI_MASK);
   FE_TIMER->TASKS_STOP = 1;
   FE_TIMER->TASKS_CLEAR = 1;
@@ -832,167 +839,66 @@ static void allSafe()
   setChopEnabled(false);
   setSwap(SwapState::Open);
   frontEndStop();
-  FE_TIMER->TASKS_SHUTDOWN = 1;
+  if (g_feResourcesFree) FE_TIMER->TASKS_SHUTDOWN = 1;
   pinOutput(PIN_VBAT_DIV_EN, false);
   pinOutput(PIN_TEMP_READ, false);
 }
 
 // ---------------------------------------------------------------- checked ADC calibration ----
-// The offset calibration is checked against a true zero since application version 262163.
-// Measured on board 1, 2585 one-minute wakes of 262161 (2026-10-08 to 2026-10-10): one
-// calibration in fifty lands about 9 LSB high, and every reading of that wake carries it. The
-// battery read 14-22 mV high and the tip thermistor 0.12 C low on those wakes and on no others;
-// the sweep is immune, since a constant drops out of its sum over phases. It is the 13 mV boot
-// of 2026-10-06 again, one wake at a time. Why a calibration lands there is not established.
+// The offset calibration is checked against a true zero since application version 262163, and that
+// zero is learned per board and subtracted since 262196 (AdcZero.h has the rule and the reason).
+// One calibration lands on either of two levels about 9 LSB apart, and every reading of that wake
+// carries it: the battery 14 to 22 mV, the tip thermistor 0.1 C. The sweep is immune, since a
+// constant drops out of its sum over phases, and it is not corrected. Nordic's account is a coarse
+// correction ("around +-8 LSB" at 12 bits) set from a reference that noise moves. Record:
+// MSV4/docs/MSV4_PRODUCTION_FIRMWARE_2026-10-06.md, addenda of 2026-10-10, 10-11 and 12-12.
 // The zero is the battery divider's own midpoint: with VBAT_DIV_EN low Q1 disconnects VBAT and
-// R9 holds AIN0 at ground. After each calibration that pin is read as a signed code, and a zero
-// SAADC_ZERO_MAX_LSB or more from where a good one sits means the calibration is taken again, up
-// to SAADC_CAL_TRIES in all. THE LAST ONE STANDS WHATEVER IT READS: if the zero is not where this
-// expects (Q1's leakage across R9, say), a wake costs two more calibrations and is otherwise
-// what it was before.
+// R9 holds AIN0 at ground. After each calibration that pin is read as a signed code, 64 samples.
 // The outcome is the text of g_adcCalChar, "z+1 n1 r27 b0": this wake's zero in LSB and how many
-// calibrations it took, then the wakes of this boot that needed more than one, and those whose
-// last zero was still out. That text is an ABI with MSV4/scripts/msv4_adv_scan.py --read-build.
-// MEASURED on board 1 with 262163 (2026-10-11, wakes 6 to 29 of that boot): after a good
-// calibration the zero reads -3 to -7 LSB, not nothing (-5 in the middle on the wakes where the
-// check did not pick the calibration), and the two wakes that ended at +4 and +6 were the high
-// kind (the +4 wake's battery read 21 mV above its neighbours). Board 2 then established that
-// this offset is a BOARD property: its good zero is around -11 LSB and its high kind is at or
-// above zero. A window centred only on board 1 made 694 of board 2's first 697 wakes retry and
-// 689 end outside the window, producing +17 to +27 mV battery spikes on 8.8% of stored wakes.
-// From 262169 the common window accepts -15..-1 LSB: both measured good populations are inside
-// and both measured high populations are outside. Why grounded inputs differ by board is not
-// established; the text below keeps reporting the actual zero.
-// The zero itself scatters about 2 LSB either way at 16 samples, and the battery read on the same
-// pin does not follow it (262163, wakes 6 to 27), so it is this reading's own noise. Since 262165
-// it is taken over 64 samples, which is why it is only ever used to tell the two kinds apart and
-// never subtracted from a reading.
-constexpr int32_t SAADC_ZERO_CENTRE_LSB = -8;
-constexpr int32_t SAADC_ZERO_MAX_LSB = 8;   // strict bounds: accept -15..-1, reject zero and above
+// calibrations it took (a boot's first wake: after the learning), then the wakes of this boot that
+// needed more than one, and those that ended off the level all the same and were corrected by
+// their own zero. That text is an ABI with MSV4/scripts/msv4_adv_scan.py --read-build, and so is
+// g_adcLevelChar's, "L-1.3 k7/12": the level now, and the share of the boot's calibrations on it.
 constexpr uint8_t SAADC_ZERO_OVERSAMPLE_LOG2 = 6;
-constexpr uint8_t SAADC_CAL_TRIES = 3;
 constexpr uint16_t SAADC_CAL_COUNT_MAX = 9999;   // what the text has room for
+static_assert(adc_zero::TRIES <= 9, "g_adcCalText shows the tries as one digit");
+static adc_zero::Level g_adcLevel;
+static uint8_t g_adcLevelShare = 0;
+static float g_adcOffsetLsb = 0.0f;              // subtracted by saadcReadTrueMv() on this wake
 static uint16_t g_calRepeatedWakes = 0;
 static uint16_t g_calBadWakes = 0;
 
-static bool saadcZeroOut(int32_t zero)
+static bool saadcCalibrateAndReadZero(int32_t& zero)
 {
-  const int32_t off = zero - SAADC_ZERO_CENTRE_LSB;
-  return off <= -SAADC_ZERO_MAX_LSB || off >= SAADC_ZERO_MAX_LSB;
+  return saadcCalibrate() &&
+         saadcReadCode(static_cast<uint8_t>(AIN_VBAT + 1), SAADC_ZERO_OVERSAMPLE_LOG2, 40, zero);
 }
 
-// ------------------------------------------------------ calibration experiment (TEST, 262165) --
-// What makes one calibration in fifty land high is not known, so the board is asked. What the
-// record says so far (board 1, 2026-10-06 to 10-11): the high ones are a second, separate outcome
-// 9 to 12 LSB above the usual one with nothing in between; they come on 2.0 % of wakes with the
-// DC/DC converter on and 0.7 % on the linear regulator; and they keep no rhythm, hour of day or
-// memory of the wake before. Nordic's own account of the calibration is a coarse correction
-// ("around +-8 LSB" at 12 bits) set from a reference that noise moves.
-// So each wake's FIRST calibration is taken one of five ways, in rotation, and the wakes on
-// which it landed high are counted per way:
-//   0  as built: at once, converter on, RC clock, no oversampling
-//   1  with OVERSAMPLE at 32x while it calibrates
-//   2  CAL_LATER_US later, the CPU kept awake until then
-//   3  with the DC/DC converter switched off for the calibration
-//   4  with the 32 MHz crystal running
-// A calibration that has to be taken again is always oversampled, the only arm with zero high
-// outcomes on both boards (0/896 board 1 and 0/140 board 2). The counts are the text of
-// g_calExpChar, "e5 0 6 2 4 w1440": high
-// first calibrations for ways 0 to 4, then the wakes so far (a fifth of them each). A way whose
-// calibration once failed to finish shows T instead of a count and is not tried again: nothing
-// says a calibration completes with oversampling set, and each failure costs 200 ms awake.
-// That text is an ABI with MSV4/scripts/msv4_adv_scan.py --read-build. A way that reaches a day
-// with none against the others' five or six is the answer; take this block out again once it
-// has given one.
-constexpr uint8_t CAL_ARM_AS_BUILT = 0;
-constexpr uint8_t CAL_ARM_OVERSAMPLED = 1;
-constexpr uint8_t CAL_ARM_LATER = 2;
-constexpr uint8_t CAL_ARM_NO_DCDC = 3;
-constexpr uint8_t CAL_ARM_CRYSTAL = 4;
-constexpr uint8_t CAL_ARMS = 5;
-constexpr uint32_t CAL_LATER_US = 5000;
-constexpr uint32_t CAL_REGULATOR_SETTLE_US = 200;
-constexpr uint8_t CAL_ARM_COUNT_MAX = 99;        // what the text has room for
-constexpr uint32_t CAL_WAKES_SHOWN_MAX = 99999;
-static uint8_t g_calArmHigh[CAL_ARMS] = {};
-static bool g_calArmTimedOut[CAL_ARMS] = {};
-static uint32_t g_calWakes = 0;
-
-static bool saadcCalibrateArm(uint8_t arm)
+static void saadcLearnZero()
 {
-  if (g_calArmTimedOut[arm]) return saadcCalibrate();
-  bool ok = false;
-  if (arm == CAL_ARM_OVERSAMPLED)
+  int32_t zeros[adc_zero::LEARN_CALS];
+  uint8_t count = 0;
+  for (uint8_t i = 0; i < adc_zero::LEARN_CALS; i++)
   {
-    ok = saadcCalibrate(SAADC_OVERSAMPLE_OVERSAMPLE_Over32x);
+    if (saadcCalibrateAndReadZero(zeros[count])) count++;
   }
-  else if (arm == CAL_ARM_LATER)
+  adc_zero::learn(g_adcLevel, zeros, count);
+  g_adcLevelShare = 0;
+  for (uint8_t i = 0; i < count; i++)
   {
-    busyWaitUs(CAL_LATER_US);
-    ok = saadcCalibrate();
+    if (adc_zero::onLevel(g_adcLevel, zeros[i])) g_adcLevelShare++;
   }
-  else if (arm == CAL_ARM_NO_DCDC && dcdcEnabled())
-  {
-    sd_power_dcdc_mode_set(NRF_POWER_DCDC_DISABLE);
-    busyWaitUs(CAL_REGULATOR_SETTLE_US);
-    ok = saadcCalibrate();
-    sd_power_dcdc_mode_set(NRF_POWER_DCDC_ENABLE);
-  }
-  else if (arm == CAL_ARM_CRYSTAL)
-  {
-    requestHfxo();
-    ok = saadcCalibrate();
-    releaseHfxo();
-  }
-  else
-  {
-    ok = saadcCalibrate();
-  }
-  if (!ok) g_calArmTimedOut[arm] = true;
-  return ok;
+  feedWatchdog();
 }
 
-static void saadcCalibrateChecked()
+static void publishAdcZero(bool zeroRead, int32_t zero, uint8_t tries)
 {
-  pinOutput(PIN_VBAT_DIV_EN, false);   // the zero: divider off, R9 to ground
-  const uint8_t arm = static_cast<uint8_t>(g_calWakes % CAL_ARMS);
-  g_calWakes++;
-  int32_t zero = 0;
-  uint8_t tries = 0;
-  bool zeroRead = false;
-  while (tries < SAADC_CAL_TRIES)
-  {
-    if (tries == 0) saadcCalibrateArm(arm);
-    else saadcCalibrate(SAADC_OVERSAMPLE_OVERSAMPLE_Over32x);
-    tries++;
-    zeroRead = saadcReadCode(static_cast<uint8_t>(AIN_VBAT + 1), SAADC_ZERO_OVERSAMPLE_LOG2, 40, zero);
-    if (tries == 1 && zeroRead && zero - SAADC_ZERO_CENTRE_LSB >= SAADC_ZERO_MAX_LSB &&
-        g_calArmHigh[arm] < CAL_ARM_COUNT_MAX)
-    {
-      g_calArmHigh[arm]++;
-    }
-    // A zero that cannot be read checks nothing: keep this calibration, as before 262163.
-    if (!zeroRead || !saadcZeroOut(zero)) break;
-  }
-  char cell[CAL_ARMS][4];
-  for (uint8_t i = 0; i < CAL_ARMS; i++)
-  {
-    if (g_calArmTimedOut[i]) snprintf(cell[i], sizeof(cell[i]), "T");
-    else snprintf(cell[i], sizeof(cell[i]), "%u", (unsigned)g_calArmHigh[i]);
-  }
-  snprintf(g_calExpText, sizeof(g_calExpText), "e%s %s %s %s %s w%lu", cell[0], cell[1], cell[2],
-           cell[3], cell[4],
-           (unsigned long)(g_calWakes > CAL_WAKES_SHOWN_MAX ? CAL_WAKES_SHOWN_MAX : g_calWakes));
-  if (g_calExpCharReady) g_calExpChar.write(g_calExpText, strlen(g_calExpText));
   if (!zeroRead)
   {
     snprintf(g_adcCalText, sizeof(g_adcCalText), "read failed");
   }
   else
   {
-    const bool out = saadcZeroOut(zero);
-    if (tries > 1 && g_calRepeatedWakes < SAADC_CAL_COUNT_MAX) g_calRepeatedWakes++;
-    if (out && g_calBadWakes < SAADC_CAL_COUNT_MAX) g_calBadWakes++;
     long shown = zero > 99 ? 99 : (zero < -99 ? -99 : zero);
     const char sign = shown < 0 ? '-' : '+';
     if (shown < 0) shown = -shown;
@@ -1000,6 +906,48 @@ static void saadcCalibrateChecked()
              (unsigned)tries, (unsigned)g_calRepeatedWakes, (unsigned)g_calBadWakes);
   }
   if (g_adcCalCharReady) g_adcCalChar.write(g_adcCalText, strlen(g_adcCalText));
+
+  if (g_adcLevel.known)
+  {
+    const int32_t s16 = g_adcLevel.sixteenths;
+    const unsigned tenths = (unsigned)(((s16 < 0 ? -s16 : s16) * 10 + 8) / 16);
+    snprintf(g_adcLevelText, sizeof(g_adcLevelText), "L%c%u.%u k%u/%u", s16 < 0 ? '-' : '+',
+             tenths / 10, tenths % 10, (unsigned)g_adcLevelShare, (unsigned)adc_zero::LEARN_CALS);
+  }
+  if (g_adcLevelCharReady) g_adcLevelChar.write(g_adcLevelText, strlen(g_adcLevelText));
+}
+
+static void saadcCalibrateChecked()
+{
+  pinOutput(PIN_VBAT_DIV_EN, false);   // the zero: divider off, R9 to ground
+  if (!g_adcLevel.known) saadcLearnZero();
+  int32_t zero = 0;
+  uint8_t tries = 0;
+  bool zeroRead = false;
+  while (tries < adc_zero::TRIES)
+  {
+    tries++;
+    zeroRead = saadcCalibrateAndReadZero(zero);
+    // A zero that cannot be read, or a board with no level, gives nothing to judge by.
+    if (!zeroRead || !g_adcLevel.known || adc_zero::onLevel(g_adcLevel, zero)) break;
+  }
+  if (tries > 1 && g_calRepeatedWakes < SAADC_CAL_COUNT_MAX) g_calRepeatedWakes++;
+  if (zeroRead && !adc_zero::onLevel(g_adcLevel, zero) && g_calBadWakes < SAADC_CAL_COUNT_MAX)
+    g_calBadWakes++;
+  g_adcOffsetLsb = adc_zero::offsetLsb(g_adcLevel, zeroRead, zero);
+  if (zeroRead) adc_zero::follow(g_adcLevel, zero);
+  publishAdcZero(zeroRead, zero, tries);
+}
+
+// saadcReadMv() with this wake's zero taken off. For the battery, the tip and VDD; the front end
+// keeps saadcReadMv(), so nothing about the moisture reading changes.
+static bool saadcReadTrueMv(uint8_t pselp, uint8_t osLog2, uint32_t tacqUs, float& mv)
+{
+  int32_t code = 0;
+  if (!saadcReadCode(pselp, osLog2, tacqUs, code)) return false;
+  const float trueCode = code - g_adcOffsetLsb;
+  mv = trueCode > 0.0f ? trueCode * 3600.0f / 4096.0f : 0.0f;
+  return true;
 }
 
 // ------------------------------------------------------------------------------ measurements --
@@ -1008,7 +956,7 @@ static bool measureVbatMv(float& vbatMv)
   float nodeMv = 0;
   pinOutput(PIN_VBAT_DIV_EN, true);
   delay(2);  // C9 is DNP: nothing to charge, only Q1's gate
-  const bool ok = readAinMv(AIN_VBAT, 4, 40, nodeMv);  // TACQ 40 us for the 50k source
+  const bool ok = saadcReadTrueMv(AIN_VBAT + 1, 4, 40, nodeMv);  // TACQ 40 us for the 50k source
   pinOutput(PIN_VBAT_DIV_EN, false);
   vbatMv = nodeMv * 2.0f;  // R5/R9 = 100k/100k
   return ok;
@@ -1021,8 +969,8 @@ static bool measureTemp(float& tempC)
   float tempMv = 0, vddMv = 0;
   pinOutput(PIN_TEMP_READ, true);
   delay(1);  // C16 1 nF x 5k = 5 us
-  bool ok = readAinMv(AIN_TEMP, 4, 10, tempMv);
-  ok = ok && saadcReadMv(PSEL_VDD, 4, 10, vddMv);
+  bool ok = saadcReadTrueMv(AIN_TEMP + 1, 4, 10, tempMv);
+  ok = ok && saadcReadTrueMv(PSEL_VDD, 4, 10, vddMv);
   pinOutput(PIN_TEMP_READ, false);
   if (!ok || vddMv <= 0.0f) return false;
   const float ratio = tempMv / vddMv;
@@ -1096,6 +1044,7 @@ static void formatDeciMv(char* out, size_t size, char plate, float mv)
 
 static void checkMask()
 {
+  if (!g_feResourcesFree) return;
   frontEndStop();   // DRV low, timer off, chopper select back on its pulldown
   setChopEnabled(true);
   setSwap(SwapState::Open);
@@ -1909,6 +1858,164 @@ static void ledAnnounceMeasurement()
   ledWrite(false);
 }
 
+// ------------------------------------------------------------------- WATER NOW on the LED ----
+// Only in an image built with -WaterBlink. After its advertising window a reporting wake listens up
+// to WATER_LISTEN_MS for the receiver's answer (WaterStatus.h) and, while that answer is WATER NOW,
+// blinks three times every 15 s through the sleep that follows, dark in the receiver's quiet hours.
+// The battery must read above 3800 mV on that wake for any of it to happen.
+//
+// The first wake of a boot never listens, so every boot offers an updater one full connectable
+// window before the scanner has run at all. And if the probe dies while it is listening, for any
+// reason, it stops listening for a day: GPREGRET2 is marked before the scanner starts and cleared
+// after it stops, it survives every reset but a power loss, and neither the bootloader nor the core
+// uses it. The boot that follows is then the plain production probe again.
+#ifdef MSV4_WATER_BLINK
+static_assert(FRESH_ONLY, "-WaterBlink counts reporting wakes: build it with -FreshOnly");
+static_assert(MSV4_SENSOR_ID <= water_status::MAX_SENSOR_ID, "the receiver's masks carry sensors 1..16");
+constexpr uint32_t WATER_LISTEN_MS = 1500;
+constexpr uint32_t WATER_BLINK_MS = 50;
+constexpr uint32_t WATER_GAP_MS = 150;
+constexpr uint8_t WATER_BLINKS = 3;
+static_assert(WATER_BLINKS * (WATER_BLINK_MS + WATER_GAP_MS) < water_status::BLINK_EVERY_MS / 2,
+              "a group must leave its interval mostly dark");
+constexpr uint8_t WATER_LISTENING_MARK = 0x57;
+static water_status::Link g_water;
+static volatile water_status::Answer g_waterAnswer = water_status::Answer::None;
+static volatile bool g_waterListening = false;
+static bool g_waterBlinkSleep = false;   // blink through the next sleep; sleepToNextWake() takes it
+
+// State for a person with a computer, in a service of its own begun after the DFU service so that
+// no existing handle moves: 4d535634-adc0-4e52-a001-000000000010, characteristic ...0011.
+static const uint8_t UUID128_SVC_WATER[16] = {0x10, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0xa0,
+                                              0x52, 0x4e, 0xc0, 0xad, 0x34, 0x56, 0x53, 0x4d};
+static const uint8_t UUID128_CHR_WATER[16] = {0x11, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0xa0,
+                                              0x52, 0x4e, 0xc0, 0xad, 0x34, 0x56, 0x53, 0x4d};
+static BLEService g_waterService(UUID128_SVC_WATER);
+static BLECharacteristic g_waterChar(UUID128_CHR_WATER);
+static bool g_waterCharReady = false;
+static char g_waterText[48];
+
+// "hold 6, heard 12, silent 3": wakes WATER NOW is still believed for, and how many listens did
+// and did not get an answer this boot. ", quiet" while that WATER NOW is
+// in quiet hours, ", fault N" while a fault keeps the scanner off.
+static void publishWater()
+{
+  const int n = snprintf(g_waterText, sizeof(g_waterText), "hold %u, heard %u, silent %u",
+                         g_water.hold, g_water.answers, g_water.silences);
+  if (g_water.hold && g_water.quiet && !g_water.faultHold && n > 0 && n < (int)sizeof(g_waterText))
+    snprintf(g_waterText + n, sizeof(g_waterText) - n, ", quiet");
+  if (g_water.faultHold && n > 0 && n < (int)sizeof(g_waterText))
+    snprintf(g_waterText + n, sizeof(g_waterText) - n, ", fault %u", g_water.faultHold);
+  if (g_waterCharReady) g_waterChar.write(g_waterText, strlen(g_waterText));
+}
+
+// On Bluefruit's callback task, which preempts loop(). The scanner pauses at every report until
+// resume(), so while listening every path out must call it, and once waterListen() is stopping the
+// scanner nothing may. No library filter is installed: see parseAdvertisement() for why.
+static void waterScanCallback(ble_gap_evt_adv_report_t* report)
+{
+  const water_status::Answer a =
+      water_status::parseAdvertisement(report->data.p_data, report->data.len, SENSOR_ID);
+  if (a != water_status::Answer::None) g_waterAnswer = a;
+  if (g_waterListening) Bluefruit.Scanner.resume();
+}
+
+static void waterBegin()
+{
+  uint32_t mark = 0;
+  if (sd_power_gpregret_get(1, &mark) == NRF_SUCCESS && (mark & 0xFF) == WATER_LISTENING_MARK)
+    g_water.faultHold = water_status::FAULT_HOLD_WAKES;
+  sd_power_gpregret_clr(1, 0xFF);
+
+  if (g_waterService.begin() == ERROR_NONE)
+  {
+    g_waterChar.setProperties(CHR_PROPS_READ);
+    g_waterChar.setPermission(SECMODE_OPEN, SECMODE_NO_ACCESS);
+    g_waterChar.setMaxLen(sizeof(g_waterText) - 1);
+    g_waterCharReady = g_waterChar.begin() == ERROR_NONE;
+  }
+  publishWater();
+
+  Bluefruit.Scanner.setRxCallback(waterScanCallback);
+  Bluefruit.Scanner.useActiveScan(false);
+  Bluefruit.Scanner.setIntervalMS(100, 100);
+  Bluefruit.Scanner.restartOnDisconnect(false);
+}
+
+static water_status::Answer waterListen()
+{
+  g_waterAnswer = water_status::Answer::None;
+  // Without the mark a fault here could repeat for ever, so no mark, no listening.
+  if (sd_power_gpregret_set(1, WATER_LISTENING_MARK) != NRF_SUCCESS) return g_waterAnswer;
+  g_waterListening = true;
+  // resume(): in case the last stop found the scanner paused on a report and left it so.
+  if (Bluefruit.Scanner.start(0) || Bluefruit.Scanner.resume())
+  {
+    const uint32_t start = millis();
+    while (g_waterAnswer == water_status::Answer::None && millis() - start < WATER_LISTEN_MS)
+    {
+      feedWatchdog();
+      delay(10);
+    }
+  }
+  // A scanner left running would draw milliamps through the sleep. The SoftDevice may answer "not
+  // scanning" to a stop that lands while it is paused on a report, and a resume() already under way
+  // would then start it again, so: no more resumes, stop, let the callback finish, stop again. What
+  // is left is stopped, or paused with nothing to resume it; the receiver is off either way.
+  g_waterListening = false;
+  Bluefruit.Scanner.stop();
+  delay(5);
+  Bluefruit.Scanner.stop();
+  sd_power_gpregret_clr(1, 0xFF);
+  return g_waterAnswer;
+}
+
+// Once per reporting wake, after its advertising window.
+static void waterService(bool vbatOk, float vbatMv)
+{
+  if (g_wakesSinceBoot <= 1) return;
+  const bool batteryOk = water_status::batteryAllows(vbatOk, vbatMv);
+  if (water_status::wantsToListen(g_water, batteryOk)) water_status::heard(g_water, waterListen());
+  publishWater();
+  g_waterBlinkSleep = water_status::shouldBlink(g_water, batteryOk);
+}
+
+// The sleep between wakes, with the LED's pattern in it when this wake asked for one. It ends when
+// the plain sleep would, so the pattern cannot move the measurement cadence.
+static void sleepToNextWake(uint32_t ms)
+{
+  const uint32_t start = millis();
+  const bool blink = g_waterBlinkSleep;
+  g_waterBlinkSleep = false;   // never carried past the wake that decided it
+  while (blink && water_status::groupFits(millis() - start, ms))
+  {
+    const uint32_t groupStart = millis();
+    for (uint8_t i = 0; i < WATER_BLINKS; i++)
+    {
+      ledWrite(true);
+      delay(WATER_BLINK_MS);
+      ledWrite(false);
+      delay(WATER_GAP_MS);
+    }
+    const uint32_t took = millis() - groupStart;
+    if (took < water_status::BLINK_EVERY_MS) sleepFeeding(water_status::BLINK_EVERY_MS - took);
+  }
+  const uint32_t gone = millis() - start;
+  sleepFeeding(gone < ms ? ms - gone : 1);
+}
+
+// Three blinks must not follow the measurement's two, or the count says nothing.
+static bool waterBlinksThisWake(bool vbatOk, float vbatMv)
+{
+  return water_status::shouldBlink(g_water, water_status::batteryAllows(vbatOk, vbatMv));
+}
+#else
+static void waterBegin() {}
+static void waterService(bool, float) {}
+static void sleepToNextWake(uint32_t ms) { sleepFeeding(ms); }
+static bool waterBlinksThisWake(bool, float) { return false; }
+#endif
+
 static void otaConnectCallback(uint16_t connHandle)
 {
   // Latched by Bluefruit's BLE event task: polling Bluefruit.connected() alone can miss a
@@ -2099,7 +2206,13 @@ void setup()
   // A dead crystal stalls inside begin() and the watchdog takes it. A begin() that returns false
   // gets the same treatment on purpose: with no radio this board cannot be reached at all, so let
   // the watchdog reset it and the boot counter decide.
+#ifdef MSV4_WATER_BLINK
+  // One central slot: Bluefruit's scanner needs it. No connection is ever made from this side. The
+  // same call runs on hardware in the MSV3 bring-up image, under this same linker script.
+  if (!Bluefruit.begin(1, 1))
+#else
   if (!Bluefruit.begin())
+#endif
   {
     for (;;) {}
   }
@@ -2146,14 +2259,15 @@ void setup()
   g_adcCalChar.setMaxLen(sizeof(g_adcCalText) - 1);
   g_adcCalCharReady = g_adcCalChar.begin() == ERROR_NONE;
   if (g_adcCalCharReady) g_adcCalChar.write(g_adcCalText, strlen(g_adcCalText));
-  // And the calibration experiment's counts. "not run" until the first wake has calibrated.
-  g_calExpChar.setProperties(CHR_PROPS_READ);
-  g_calExpChar.setPermission(SECMODE_OPEN, SECMODE_NO_ACCESS);
-  g_calExpChar.setMaxLen(sizeof(g_calExpText) - 1);
-  g_calExpCharReady = g_calExpChar.begin() == ERROR_NONE;
-  if (g_calExpCharReady) g_calExpChar.write(g_calExpText, strlen(g_calExpText));
+  // And the zero this boot learned. "not learned" until the first wake has calibrated.
+  g_adcLevelChar.setProperties(CHR_PROPS_READ);
+  g_adcLevelChar.setPermission(SECMODE_OPEN, SECMODE_NO_ACCESS);
+  g_adcLevelChar.setMaxLen(sizeof(g_adcLevelText) - 1);
+  g_adcLevelCharReady = g_adcLevelChar.begin() == ERROR_NONE;
+  if (g_adcLevelCharReady) g_adcLevelChar.write(g_adcLevelText, strlen(g_adcLevelText));
 
   g_otaServiceReady = bledfu.begin() == ERROR_NONE;
+  waterBegin();
   Bluefruit.Periph.setConnectCallback(otaConnectCallback);
   Bluefruit.Periph.setDisconnectCallback(otaDisconnectCallback);
 
@@ -2163,13 +2277,15 @@ void setup()
   delay(40);
   ledWrite(false);
 
-  g_lastAdvertOkMs = millis();
+  g_lastAdvertOkTick = xTaskGetTickCount();
 }
 
 void loop()
 {
   // No feed on a stalled radio: see ADVERT_STALL_RESET_MS.
-  if (millis() - g_lastAdvertOkMs > g_advertStallLimitMs)
+  // The 1024 Hz tick wraps before a uint32_t millisecond count would.
+  // Subtract in ticks so that a healthy wake spanning that wrap keeps its true age.
+  if (xTaskGetTickCount() - g_lastAdvertOkTick > pdMS_TO_TICKS(g_advertStallLimitMs))
   {
     for (;;) {}
   }
@@ -2216,7 +2332,7 @@ void loop()
 #endif
     // Announce only after the analog result is complete. The LED shares its rail with the front
     // end; putting these edges before the sweep made 262165's fitted Rsoil and Cm noisy.
-    ledAnnounceMeasurement();
+    if (!waterBlinksThisWake(vbatOk, vbatMv)) ledAnnounceMeasurement();
     // A failed sweep is retried on the next wake rather than left standing for the whole interval.
     g_wakesUntilMoisture = g_reading.valid && !FRESH_ONLY ? moistureEvery - 1 : 0;
     // After the sweep, so the DC step cannot be in the reading it follows. Once a day.
@@ -2254,9 +2370,10 @@ void loop()
       sleepFeeding(SHORT_ADV_MS);
       if (Bluefruit.Advertising.isRunning()) Bluefruit.Advertising.stop();
     }
-    g_lastAdvertOkMs = millis();
+    g_lastAdvertOkTick = xTaskGetTickCount();
     g_advertStallLimitMs = ADVERT_STALL_RESET_MS + (nextWakeMinutes - 1) * WAKE_PERIOD_MS;
     bootGuardNoteHealthyAdvert();
+    if (longWindow) waterService(vbatOk, vbatMv);
   }
 
   // Once per boot, with the first wake's radio window behind it; see g_dcdcRequested.
@@ -2271,5 +2388,5 @@ void loop()
   g_minutesSinceMaskCheck = min((uint16_t)(g_minutesSinceMaskCheck + nextWakeMinutes), MASK_CHECK_MINUTES);
   const uint32_t cycleMs = nextWakeMinutes * WAKE_PERIOD_MS;
   const uint32_t awakeMs = millis() - cycleStartMs;
-  sleepFeeding(awakeMs < cycleMs ? cycleMs - awakeMs : 1);
+  sleepToNextWake(awakeMs < cycleMs ? cycleMs - awakeMs : 1);
 }

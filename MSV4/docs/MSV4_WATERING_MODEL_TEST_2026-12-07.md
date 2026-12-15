@@ -1033,6 +1033,63 @@ reference, probe 0.53-0.60). In the large pot the blade's layer keeps drying fas
 - **As an absolute level across cycles:** no, as found earlier (offsets of +113-201 g between cycles).
 - The stored number per gram is noisier: 21-43 in Begonia 10-27, rising late, against capacitance's 0.040-0.051.
 
+## Rate and level together (2026-12-14, offline test, not built)
+
+The maintainer: "the drying can stop for other reasons like environmental changes, it's going to have to be a
+combination of both the rate and the actual values." Tested with `MSV4/scripts/msv4_rate_level_stall_test.py` on the nine
+recorded cycles, and on the same cycles with drying slowed to 10 % or 30 % for 3 days from 60, 84 or 108 h after
+the watering. The slow spell is simulated by stretching real readings in time. No backstop.
+
+"Level" is the 24 h median soil capacitance as a share of the wettest level (12-24 h after a watering) this pot has
+shown so far. It is a share, so it stays free of the signal's size.
+
+| Rule | Begonia, real alerts | Alocasia, real alerts | Simulated spells with an alert above 40 % of the wettest level |
+|---|---|---|---|
+| Rate <= 0.2 (live) | 157, 158, 153 h, level 25, 22, 21 % | 228 h, level 36 % | 2 of 24 and 20 of 30 |
+| Rate and level <= 40 % | the same | the same | 0 (by construction) |
+| Rate and level <= 35 % | the same | never | 0 (by construction) |
+| Rate and <= 40 % of this CYCLE's level | the same | never (it followed a top-up) | 0 |
+
+- **The weakness is real (simulated):** in the Alocasia the live rule could alert on day 5 with the soil at about 80 %.
+- **40 % changes none of the four real alerts,** but 36 % leaves little margin and four alerts in two pots are few.
+- **Not tested:** real weather spells; fertilizer (salt raises derived soil capacitance, x3.25 in the cup test, so a
+  fertilized pot can read wet for too long); a first watering that is only a top-up; knocks with the level condition.
+
+## Rate decides, value as a sanity check (2026-12-14, offline test, not built)
+
+The maintainer's revised design: the rate decides; the value only holds an alert while the soil is clearly too wet
+for the rate to be believed, and the alert comes once both agree. Tested with
+`MSV4/scripts/msv4_rate_level_check_test.py` (about 1 min) on the real sensor 10 and 11 records. **The records are
+measured. Every disturbance below is simulated.** "Check T" = 24 h median soil capacitance at or under T of the
+wettest level the pot has shown. "Blocked" = an alert the live rule gives on the same record that the check
+removes before the next watering. There is no backstop in this test. With the check, a blocked alert would wait
+for the 14-day CHECK SOIL.
+
+The undisturbed records reproduce the first run: all four real alerts at the same hour under every check.
+
+| Simulated | Begonia, 3 real alerts (21-25 %) | Alocasia, 1 real alert (10-30, 36 %) |
+|---|---|---|
+| Knock down 10 or 25 %, at 43, 100 or 140 h | No change, any T | No change, any T |
+| Knock up 10 or 25 % | Read as a watering: no alert under any rule, the live rule included (known gap) | Same |
+| Reseat x0.75 to x1.3, 1 h before a watering | No change | x1.1 and x1.3: **blocked at 0.4**, pass at 0.5 |
+| Salt as a lift, +10 % of the cycle's level | No change | **Blocked at 0.4** |
+| Salt, +25 % | 0.4: 2 of 3 late, up to 18 h | **Blocked at 0.5 and 0.4** |
+| Salt, +50 % | 0.5: 3 of 3 late, up to 40 h. 0.4: **3 of 3 blocked** | **Blocked at 0.5 and 0.4** |
+| Salt as a gain, x1.25 | No change | **Blocked at 0.4** |
+| Salt as a gain, x1.5 | No change | **Blocked at 0.5 and 0.4** |
+| The pot's first watering is a small one | Full first waterings pass: alerts at 25, 29, 34 % of the first cycle's level | 10-30 as the first watering: alert at 62 % of its level, **blocked at every T** |
+| 3-day slow spell: live alerts above 40 % | 2 of 24. 0.5 keeps both; 0.4 removes both (1 comes 102 h later) | 20 of 30. 0.5 removes 12 and keeps 8; 0.4 removes all 20, and 7 come later once the soil reaches 40 % (up to 157 h) |
+
+- **Every block lands on one alert:** the Alocasia 10-30 alert, after a small watering. It sits 0.14 under 0.5 and
+  0.04 under 0.4 of the pot's wettest level. A gain lifts it past T because the wettest level came from earlier,
+  unscaled cycles. It is the only real Alocasia alert in the record, so the Alocasia margin rests on one point.
+- **Knocks and reseats never matter at 0.5.** Downward knocks are spliced out before the level is read.
+- **The learning check is no better than a fixed line here.** It moves the Begonia to 0.40 (+0.15) or 0.35 (+0.10).
+  That pot had only 2 wet alerts in 24 spells, and at +0.10 it blocks one +25 % salt alert. The Alocasia, where
+  spells matter, has one alert to learn from, so it stays at 0.50 or 0.46 and behaves like 0.5 (12 or 13 of 20 removed).
+- **Not measured:** a real fertilized MSV4 watering (the cup test gave x3.25 in derived soil C, in water), a real
+  weather spell, and any Alocasia cycle after a full watering that reached the rate alert.
+
 ## Slope rule on the receiver (2026-12-08): for the no-internet setup
 
 The maintainer: "we gotta make sure that the no internet version can work also", because the parents

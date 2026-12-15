@@ -8,7 +8,8 @@
 //  - Each hour is in soil, in AIR, HOT (sun, a hot bath) or a GAP. Advice holds through them.
 //  - A step in the stored moisture number is an insertion (out of air), a watering (number,
 //    soil capacitance and contact capacitance all rose), an unconfirmed rise (taken as a watering,
-//    never teaches) or a shift (a knock, spliced out). A return to soil after an absence is spliced.
+//    never teaches) or a shift (a knock, spliced out). A return to soil after an unheard absence is
+//    spliced; after hours in AIR it is a new pot.
 //  - The first two confirmed waterings teach: the usual interval, the usual step, and how
 //    consistently each reading measured those two (full) refills.
 //  - After teaching, the pot is a running water balance: what the last watering left, plus the
@@ -57,8 +58,15 @@ export type BalanceStatus = {
 export const BALANCE = {
   AIR_CM_PF: 8.0,
   AIR_RSOIL_OHM: 30000.0,
-  AIR_RSOIL_ANY_OHM: 50000.0,
-  AIR_CS_PF: 2.0,
+  // Dry soil must never read as air: msv4_watering_model.py has the measurements behind these.
+  AIR_RSOIL_ANY_OHM: 85000.0,
+  AIR_CS_PF: 1.2,
+  AIR_SURE_RSOIL_OHM: 110000.0,
+  AIR_SURE_CS_PF: 0.5,
+  AIR_JUMP_HOURS: 6,
+  AIR_JUMP_READINGS: 3,
+  AIR_JUMP_CS_PF: 1.0,
+  AIR_JUMP_RSOIL: 1.35,
   HOT_ABOVE_C: 6.0,
   HOT_ABS_C: 32.0,
   CONTEXT_HOURS: 72,
@@ -69,7 +77,6 @@ export const BALANCE = {
   NOISE_FLOOR: 25.0,
   SETTLE_H: [12, 24] as const,
   STEP_AT: [12, 24] as const,
-  SPLICE_MIN_AGE_H: 24,
   SPLICE_MAX_GAP_H: 48,
   RETURN_SETTLE_H: 3,
   TEACH: 2,
@@ -225,6 +232,31 @@ export type BalanceRun = {
   cs: (number | null)[];                // soil capacitance, spliced like the stored number
 };
 
+// Whether hour i was measured in air; ctx is filled up to i. Sure, or likely AND reached in a jump: soil
+// dries over hours, a pull is sudden.
+function isAir(hours: Hour[], ctx: Ctx[], i: number): boolean {
+  const B = BALANCE;
+  const h = hours[i];
+  if ((h.open ?? 0) >= 0.5 || h.y === null) return true;
+  if (h.rsoil !== null && h.rsoil > B.AIR_SURE_RSOIL_OHM && (h.cs === null || h.cs < B.AIR_SURE_CS_PF)) return true;
+  const likely = (h.cs === null || h.cs < B.AIR_CS_PF) && (
+    (h.rsoil !== null && h.rsoil > B.AIR_RSOIL_ANY_OHM) ||
+    (h.cm !== null && h.cm < B.AIR_CM_PF && (h.rsoil === null || h.rsoil > B.AIR_RSOIL_OHM)));
+  if (!likely) return false;
+  // Already in air, or nothing recent in the soil to compare with: the limits decide.
+  const from = Math.max(0, i - B.AIR_JUMP_HOURS);
+  let last = i - 1;
+  while (last >= from && ctx[last] === "gap") last--;
+  if (last < from || ctx[last] === "air") return true;
+  const recent: Hour[] = [];
+  for (let j = i - 1; j >= from && recent.length < B.AIR_JUMP_READINGS; j--) if (ctx[j] === "soil") recent.push(hours[j]);
+  const wasCs = med(recent.map((r) => r.cs));
+  const wasRsoil = med(recent.map((r) => r.rsoil));
+  if (h.cs === null || wasCs === null) return true;
+  return wasCs - h.cs >= B.AIR_JUMP_CS_PF ||
+    (h.rsoil !== null && wasRsoil !== null && h.rsoil >= B.AIR_JUMP_RSOIL * wasRsoil);
+}
+
 export function runBalance(rows: BalanceRow[], cdAir: number | null): BalanceRun {
   const { first, hours } = denseHours(rows, cdAir);
   const n = hours.length;
@@ -233,10 +265,7 @@ export function runBalance(rows: BalanceRow[], cdAir: number | null): BalanceRun
   for (let i = 0; i < n; i++) {
     const h = hours[i];
     if (!h.n) continue;
-    const air = (h.open ?? 0) >= 0.5 || h.y === null ||
-      (h.rsoil !== null && h.rsoil > B.AIR_RSOIL_ANY_OHM && (h.cs === null || h.cs < B.AIR_CS_PF)) ||
-      (h.cm !== null && h.cm < B.AIR_CM_PF && (h.rsoil === null || h.rsoil > B.AIR_RSOIL_OHM));
-    ctx[i] = air ? "air" : "soil";
+    ctx[i] = isAir(hours, ctx, i) ? "air" : "soil";
   }
   for (let i = 0; i < n; i++) {
     const h = hours[i];
@@ -336,7 +365,12 @@ export function runBalance(rows: BalanceRow[], cdAir: number | null): BalanceRun
       let hotOnly = lastSoil !== null;
       if (lastSoil !== null) for (let j = lastSoil + 1; j < i; j++) if (ctx[j] !== "hot") { hotOnly = false; break; }
       if (lastSoil !== null && i - lastSoil > 1 && seg !== null && !hotOnly) {
-        pending = { ir: i, before: med(soilWindow(lastSoil - 2, lastSoil + 1)), rBefore: rate24(lastSoil), il: lastSoil, gap: i - lastSoil - 1 };
+        // A return that never settled (RETURN_SETTLE_H) does not end the absence: it runs on from the
+        // same last settled soil hour. 2026-12-12: one wet-blade hour on the bench counted as a return,
+        // and sensor 10's insertion a day later was spliced onto a pot it had left 22 days before.
+        pending = pending
+          ? { ...pending, ir: i, gap: i - pending.il - 1 }
+          : { ir: i, before: med(soilWindow(lastSoil - 2, lastSoil + 1)), rBefore: rate24(lastSoil), il: lastSoil, gap: i - lastSoil - 1 };
       }
       if (seg === null) {
         seg = { start: i, waterings: [], taught: null };
@@ -347,11 +381,12 @@ export function runBalance(rows: BalanceRow[], cdAir: number | null): BalanceRun
       }
       if (pending && i >= pending.ir + B.RETURN_SETTLE_H) {
         const { ir, before, rBefore, il, gap } = pending;
-        const age = il - seg.start;
         const after = med([i - 1, i].filter((j) => ctx[j] === "soil" && hours[j].y !== null).map((j) => hours[j].y));
         let unseen = true;
-        for (let j = il + 1; j < ir; j++) if (ctx[j] !== "gap" && ctx[j] !== "hot") { unseen = false; break; }
-        if ((age >= B.SPLICE_MIN_AGE_H || unseen) && gap <= B.SPLICE_MAX_GAP_H && before !== null && after !== null) {
+        for (let j = il + 1; j < ir; j++) if (ctx[j] === "air") { unseen = false; break; }
+        // Measured in AIR means handled, and nothing says it went back into the same pot: always a new
+        // segment (maintainer 2026-12-14). Only an unheard absence is spliced.
+        if (unseen && gap <= B.SPLICE_MAX_GAP_H && before !== null && after !== null) {
           const since = seg.waterings.length ? seg.waterings[seg.waterings.length - 1].i + B.SETTLE_H[0] : seg.start;
           const change = returnChange(il, i, since, ys);
           const expect = before + (change !== null ? change : (rBefore ?? 0) * (i - il));

@@ -37,7 +37,7 @@
 // own date/suffix rather than reusing the 2026-08-31 one, so the two prefixes never describe
 // the same tag - every historical record at or before 2026-08-31 legitimately reads
 // "MSV2 runtime build ..." because that is what those binaries actually reported.
-#define TREEBEARD_BUILD_TAG "Treebeard runtime build 2026-12-09 default-air-v1"
+#define TREEBEARD_BUILD_TAG "Treebeard runtime build 2026-12-15 settle-floor-v1"
 
 #ifndef TREEBEARD_FORCE_WIFI_SETUP
 #define TREEBEARD_FORCE_WIFI_SETUP 0
@@ -153,11 +153,22 @@ void loop()
 #if TREEBEARD_ENABLE_BLE
 #include <BLEDevice.h>
 #include <BLEScan.h>
+#include "QuietHours.h"
+#include "WaterBeacon.h"
 #include "BleScanFlush.h"
 #endif
 #include <esp_system.h>
 #include <esp_timer.h>
+#include <esp_partition.h>
+#include <esp_cpu.h>
+#include <soc/io_mux_reg.h>
+#include <soc/gpio_reg.h>
 #include <string.h>
+
+// Who told this boot the time (liveClockUtcMs()); a later one wins over an earlier. Up here because the
+// function declarations Arduino generates come before everything below.
+enum class ClockSource : uint8_t { None, Restart, Phone, Cloud };
+
 #if TREEBEARD_ENABLE_WIFI
 #include <LittleFS.h>
 // 2026-08-31: for the postErrno diagnostic in runCloudSnapshotUploader() - lwIP sets errno on
@@ -240,6 +251,10 @@ const char LOCAL_CONFIG_SOURCE[] = "receiver-local";
 #endif
 
 const char UI_PATH[] = "/ui.json";
+// Temp files for writeJsonFileAtomically(): one per writer (boot migration, local /ui, cloud pull).
+const char UI_BOOT_TEMP_PATH[] = "/ui.boot.tmp";
+const char UI_LOCAL_TEMP_PATH[] = "/ui.local.tmp";
+const char UI_CLOUD_TEMP_PATH[] = "/ui.cloud.tmp";
 // The title a receiver shows until someone names it (maintainer, 2026-12-08).
 const char DEFAULT_UI_TITLE[] = "Plant Monitoring Center";
 const char WIFI_CONFIG_PATH[] = "/wifi.json";
@@ -248,6 +263,7 @@ const char WIFI_RETRY_STATE_PATH[] = "/wifi-retry.json";
 const char DEVICE_CONFIG_PATH[] = "/device.json";
 const char CLOUD_CONFIG_PATH[] = "/cloud.json";
 const char DISPLAY_SETTINGS_PATH[] = "/display.json";
+const char DISPLAY_SETTINGS_TEMP_PATH[] = "/display.tmp";
 const char TOUCH_CALIBRATION_PATH[] = "/touch-calibration.json";
 const char SOUND_SETTINGS_PATH[] = "/sound.json";
 const char ORIENTATION_SETTINGS_PATH[] = "/orientation.json";
@@ -317,6 +333,26 @@ bool benchCommandAdvertising = false;
 // the first identify after a receiver reflash silently do nothing. See
 // benchCommandScanCallback()'s comment in MSV3_Probe_Bringup_Test.ino.
 uint16_t benchCommandSessionId = 0;
+
+// ---- WATER NOW for the probes' own LEDs: receiver -> MSV4 probe, connectionless (2026-12-12) ----
+//
+// An MSV4 probe built with -WaterBlink listens for up to 1.5 s once its 5 s advertising window has
+// closed. So each new MSV4 packet asks for this long on air, which covers a packet caught at the
+// very start of the window plus the listen. See serviceWaterBeacon() and WaterBeacon.h.
+const uint32_t WATER_BEACON_BROADCAST_MS = 8000;
+volatile bool waterBeaconRequested = false;   // set by the BLE callback, taken by loop()
+volatile uint32_t waterBeaconRequestedAtMs = 0;
+bool waterBeaconActive = false;
+uint32_t waterBeaconUntilMs = 0;
+uint16_t waterBeaconKnown = 0;                // masks last put on air, for GET /water-beacon
+uint16_t waterBeaconWater = 0;
+bool waterBeaconQuiet = false;
+uint32_t waterBeaconSends = 0;
+uint32_t waterBeaconLastSendMs = 0;
+// Bench check: says WATER NOW for one sensor for a while, on the beacon only (never on a card, in
+// the history or in the cloud). POST /water-beacon. 0 = off; a restart clears it.
+uint8_t waterBeaconTestSensor = 0;
+uint32_t waterBeaconTestUntilMs = 0;
 
 // MSV3 receiver-side temperature compensation. The probe continues to transmit only raw
 // observables; this model lives here so raw history is never replaced and the correction can
@@ -542,6 +578,7 @@ const size_t HISTORY_JOURNAL_FLUSH_RECORDS = 56;
 const size_t HISTORY_JOURNAL_EMERGENCY_RECORDS = 60;
 const uint32_t HISTORY_JOURNAL_MAX_STAGING_MS = 120000;
 const uint32_t HISTORY_FLASH_DISPLAY_QUIET_MS = 100;
+const uint32_t HISTORY_FLASH_QUIET_WAIT_MAX_MS = 15000;
 const size_t HISTORY_QUEUE_CAPACITY = 8192;
 // The backend accepts at most 128 rows. Ninety-six drains the measured ~24-row/minute bench
 // load with 4x headroom while retaining stack margin in the 16KB cloud task. Compact uploads
@@ -835,35 +872,18 @@ static void appendMsv4HistoryRawJson(String& output, uint32_t packed, uint16_t e
   appendMsv4RawJson(output, packed, (uint8_t)(rawFdcCounts >> 24), 0, dieTempValid, dieTempQuarterC);
 }
 
-
-// Five samples are enough to reject two isolated spikes while adding only four packets
-// of warm-up. The center, not either envelope of the noise cloud, feeds the low-pass.
-constexpr uint8_t MOISTURE_CENTER_WINDOW = 5;
-
 struct SensorReading
 {
   bool seen = false;
   uint32_t wake = 0;
-  // Presentation moisture is deliberately separate from the latest real measurement.
-  // Every display/web surface uses moisture; measuredMoisture remains untouched by the
-  // centered presentation filter and is what the cloud stores in the original history column for
-  // diagnostics and auto-calibration. The filter state is receiver-local and therefore
-  // applies uniformly to legacy, MSV2 raw-kHz, and MSV3 FDC packet formats.
+  // `moisture` is what every display/web surface shows and what the cloud stores as
+  // display_moisture; `measuredMoisture` is the derived reading, stored in the original history
+  // column. 2026-12-11: the display smoothing filter was removed at the maintainer's request (on a
+  // 10-minute MSV4 cadence it held a watering back for 30-40 minutes), so the two are now equal
+  // except on an MSV3 probe whose temperature compensation is Active, where `moisture` is the
+  // compensated equivalent. See DisplayCenter/docs/DISPLAY_MOISTURE_UNSMOOTHED_2026-12-11.md.
   uint16_t moisture = 0;
   uint16_t measuredMoisture = 0;
-  uint16_t moistureCenterWindow[MOISTURE_CENTER_WINDOW] = {};
-  uint8_t moistureCenterCount = 0;
-  uint8_t moistureCenterNext = 0;
-  // Q8 fixed point prevents a symmetric 1/8 EMA from rounding every small correction
-  // toward one side. `moisture` is the rounded integer presentation of this accumulator.
-  uint32_t moistureFilteredQ8 = 0;
-  // Counts consecutive robust-center readings above the watering threshold. The robust
-  // center already needs three of the last five packets to move, and this second gate
-  // prevents a short burst from being presented as watering.
-  uint8_t moistureWateringStreak = 0;
-  // MSV4 drying hold (2026-10-28): millis() since the tracked value has sat above the held
-  // display; 0 while it has not. See smoothMoistureForDisplay().
-  uint32_t moistureHoldAboveSinceMs = 0;
   uint8_t batteryPercent = BATTERY_UNKNOWN;
   int rssi = 0;
   uint32_t lastSeenMs = 0;
@@ -871,6 +891,12 @@ struct SensorReading
   // (the probe is reachable, its battery still updates), so it cannot say the moisture is fresh.
   bool moistureSeen = false;
   uint32_t lastMoistureMs = 0;
+  // MSV4 only: when the blade was really measured. The probe sends every minute but measures every
+  // 10th wake (production build) and repeats that result in between, so lastMoistureMs, which times
+  // the packet, called a 9-minute-old number new: on 2026-12-12 a probe already out of the water
+  // still read as in it. Display only. moistureStale() and the cloud stay on lastMoistureMs.
+  uint32_t msv4MeasuredMs = 0;
+  bool msv4MeasuredAtLeast = false;  // only repeats heard since boot: the true age is larger
   uint32_t missed = 0;
   uint32_t received = 0;
   uint32_t missedTotal = 0;
@@ -929,7 +955,7 @@ struct SensorReading
   uint8_t msv4Sweep[MSV4_SWEEP_POINT_BYTES] = {};
   // Receiver-derived shadow channel. This never overwrites rawFdcCounts or the original
   // measuredMoisture. In Active mode (and only after two accepted daily fits), the equivalent
-  // corrected count may feed the presentation filter; cloud history still receives both.
+  // corrected count is what the display shows; cloud history still receives both.
   bool temperatureCompensationValid = false;
   int32_t temperatureCompensatedLogRatioPpm = 0;
   uint16_t temperatureCompensatedEquivalentMoisture = 0;
@@ -1076,7 +1102,8 @@ bool validHistoryJournalRecord(const HistoryJournalRecord& record);
 bool validHistoryJournalState(const HistoryJournalState& state);
 bool readHistoryJournalState(const char* path, HistoryJournalState& state);
 bool persistHistoryJournalState();
-bool replaceHistoryJournalPrefix(uint32_t validBytes);
+bool rewriteHistoryJournalValidRecords(uint32_t oldHeadOffset, uint32_t expectedValidRecords,
+                                       uint32_t& newHeadOffset);
 bool enqueueHistoryReading(uint8_t sensorId, const SensorReading& reading);
 size_t copyHistoryUploadBatch(PendingHistoryReading* destination, size_t capacity);
 size_t acknowledgeHistoryUploadBatch(const PendingHistoryReading* uploaded, size_t count);
@@ -1135,6 +1162,8 @@ struct AutoCalState
   // 2026-12-07: the cloud saw the probe disturbed after it had learned (region.ts rule 6). Not
   // ready either way; the card says UNCERTAIN instead of LEARNING until the next watering.
   bool uncertain = false;
+  // 2026-12-14: an MSV4 probe's latest readings are in air. Not ready; the card says NOT IN SOIL.
+  bool outOfSoil = false;
   // 2026-12-07 (MSV4 water-balance model): the cloud's WATER NOW came within a third of the usual
   // interval since the last watering. A note and no blink or buzzer; the advice is unchanged.
   bool soonerThanUsual = false;
@@ -1162,16 +1191,24 @@ const int TFT_BACKLIGHT = 11;
 const int TFT_DC = 14;
 const int TFT_RST = 15;
 const int TFT_CS = 16;
+// 1000 Hz since August. 2026-12-11: briefly 600 Hz after an on-screen sweep looked clean at 300 and
+// 600 Hz, but later sweeps showed the stripes at every frequency, every level below 100 %, with
+// Bluetooth scanning paused and with Wi-Fi modem sleep off. Frequency is not the lever; see
+// DISPLAY_TOUCH_BRIGHTNESS_IMPLEMENTATION.md.
 const uint32_t BACKLIGHT_PWM_FREQUENCY_HZ = 1000;
 const uint8_t BACKLIGHT_PWM_RESOLUTION_BITS = 10;
 const uint16_t BACKLIGHT_PWM_MAX = (1U << BACKLIGHT_PWM_RESOLUTION_BITS) - 1;
 const uint8_t DEFAULT_BRIGHTNESS_PERCENT = 75;
-// XPT2046_Touchscreen's polling-mode update() (see the comment on touchScreen below)
-// performs a real SPI transaction on every touched() call, forever, whether or not a
-// finger is present - this is new bus traffic since touch was added, interleaved with
-// display writes on every loop() iteration. Widened from 16ms to reduce how often the
-// bus switches devices per second; still comfortably responsive for a slider drag (30Hz).
-const uint32_t TOUCH_POLL_INTERVAL_MS = 32;
+// How often handleTouchInput() samples T_IRQ. Was 32 ms while every poll was a touched() SPI
+// transaction; since the 2026-08-30 IRQ-primary redesign a poll is a free GPIO read and SPI reads
+// have their own spacing (TOUCH_POST_SPI_BLACKOUT_MS, TOUCH_CONFIRM_SETTLE_MS). 2026-12-12 review,
+// host-run handleTouchInput(): at 32 ms the confirming read needed two consecutive LOW polls, so a
+// 50 ms tap starting 1 ms after a poll got zero reads and was dropped. At 8 ms a contact is seen
+// within 8 ms and read once it has settled.
+const uint32_t TOUCH_POLL_INTERVAL_MS = 8;
+// T_IRQ must have been LOW this long before the gesture's one coordinate read, so the read is
+// not taken on the raw first-contact edge. Was implicitly one 32 ms poll (up to 64 ms).
+const uint32_t TOUCH_CONFIRM_SETTLE_MS = 16;
 // 2026-08-30 gesture redesign: open the receiver brightness controls with a long-press
 // (hold, no lift) anywhere on the dashboard, replacing the old double-tap-anywhere gesture.
 // The double-tap version required this resistive panel to reliably tell "two clean release
@@ -1195,7 +1232,13 @@ const uint32_t TOUCH_LONG_PRESS_MS = 550;
 // half-drawn, or a tap silently toggling back to its prior state). 160ms = the ~120ms bounce
 // ceiling plus one TOUCH_POLL_INTERVAL_MS (32ms) of polling-phase margin, rounded up - still
 // far below the old 650ms, so a genuine tap still feels immediate.
+// 2026-12-12: this now only RE-ARMS the panel. The tap itself acts on the press.
 const uint32_t TOUCH_RELEASE_STABLE_MS = 160;
+// T_IRQ high for this long breaks a hold: contact that returns later is timed as a new hold, so
+// bounce at the end of a slow tap can't open the brightness window. A shorter flicker is ignored, so
+// one bad sample can't cost a real hold its timing. Contact that returns before
+// TOUCH_RELEASE_STABLE_MS of quiet still belongs to the same gesture and can't tap again.
+const uint32_t TOUCH_HOLD_BREAK_MS = 24;
 // 2026-08-30 IRQ-primary redesign, phone-a-friend consultation "display-touch-corruption-
 // 2026-08-30": confirmed by isolation test (touch SPI fully disabled -> zero card-art
 // corruption over an extended watch) that touch SPI transactions during active gestures, not
@@ -1210,7 +1253,8 @@ const uint32_t TOUCH_RELEASE_STABLE_MS = 160;
 // on both the down and release side, before trusting the T_IRQ level again - XPT2046's PENIRQ
 // can glitch/deassert during and immediately after a conversion (this is documented ADC
 // behavior, not a hardware fault), so a release must never be evaluated from a GPIO sample
-// taken inside this window. Value = TOUCH_POLL_INTERVAL_MS (one full poll's worth of margin).
+// taken inside this window. Value = the original 32 ms poll interval; kept at 32 ms when the
+// poll went to 8 ms (2026-12-12), since this is the bus guard, not a polling artifact.
 const uint32_t TOUCH_POST_SPI_BLACKOUT_MS = 32;
 const int TOUCH_TARGET_MARGIN = 48;
 // Arduino_GFX defaults an ESP32 SPI bus to 40MHz. That was fine when the ST7796S was the
@@ -1307,6 +1351,11 @@ uint32_t pendingHistoryHighWaterMark = 0;
 uint32_t historyQueueBootId = 0;
 uint64_t cloudTimeAnchorEpochMs = 0;
 uint32_t cloudTimeAnchorMillis = 0;
+// Clock for the quiet hours, as the offset from esp_timer (0 = this boot has not been told): the
+// cloud's time, or with no cloud (local-only mode) a phone with the receiver's page open. SlopeLocal.h
+// keeps it across a restart. History timestamps stay with the cloud's time alone.
+int64_t liveClockOffsetMs = 0;
+ClockSource liveClockSource = ClockSource::None;
 portMUX_TYPE historyQueueMux = portMUX_INITIALIZER_UNLOCKED;
 // Guards every sensors[] read/write. Readers take a short value copy and release the
 // lock before rendering or JSON allocation; the BLE callback publishes one complete
@@ -1316,8 +1365,16 @@ portMUX_TYPE sensorsMux = portMUX_INITIALIZER_UNLOCKED;
 // Model persistence/config changes run on the main/cloud tasks while BLE updates the learner.
 // Copy state under this short lock, do floating-point work outside it, then publish atomically.
 portMUX_TYPE temperatureCompensationMux = portMUX_INITIALIZER_UNLOCKED;
+enum class BeaconCardMode : uint8_t { Absent, Manual, Auto };
+BeaconCardMode beaconCardModes[MAX_SENSOR_ID + 1] = {};
+// 2026-12-15: each MSV4 plant's water-now line (card moisture.waterLine, percent of the reference drying
+// rate; 0 = the default 20 %). Read by SlopeLocal.h and sent to the cloud with the autocal pull, so both
+// paths run the rule with the same line. Guarded by temperatureCompensationMux.
+uint8_t cardWaterLinePercent[MAX_SENSOR_ID + 1] = {};
+const uint8_t WATER_LINE_MIN_PERCENT = 5;
+const uint8_t WATER_LINE_MAX_PERCENT = 60;
 // runCloudAutoCalPull() writes on the cloud task while rendering, /data serialization,
-// and BLE presentation filtering read on other tasks/cores. Treat each state as one
+// and BLE packet handling read on other tasks/cores. Treat each state as one
 // record for the same reason as sensors[].
 portMUX_TYPE autoCalMux = portMUX_INITIALIZER_UNLOCKED;
 
@@ -1355,6 +1412,11 @@ portMUX_TYPE benchMux = portMUX_INITIALIZER_UNLOCKED;
 // subscribing, so nothing in firmware consumes this today; it is kept because it is the natural
 // hook for a future push/SSE endpoint and costs one byte.
 volatile bool benchDataDirty = false;
+// True on the BLE scan task while ble_scan_flush::deliverStoredResults() re-reports the scan's stored
+// devices. 2026-12-11 review: every bench probe heard in a scan was delivered again at its end, which
+// counted one packet twice and stamped lastSeenMs up to a scan length after the probe went quiet.
+// Only that pass is filtered: a probe repeating an unchanged payload live is still a live probe.
+volatile bool bleRedeliveringStoredResults = false;
 
 // Manual prototypes for every bench function whose signature names the struct above.
 // REQUIRED, not stylistic: the .ino preprocessor inserts auto-generated prototypes immediately
@@ -1544,6 +1606,7 @@ bool loadAutoCalCache()
     restored[sensorId].dryBoundTrendingLower = row["trend"] | false;
     restored[sensorId].region = row["region"] | false;
     restored[sensorId].uncertain = row["unc"] | false;
+    restored[sensorId].outOfSoil = row["out"] | false;
   }
 
   portENTER_CRITICAL(&autoCalMux);
@@ -1573,6 +1636,7 @@ bool saveAutoCalCache()
     row["trend"] = learned.dryBoundTrendingLower;
     row["region"] = learned.region;
     row["unc"] = learned.uncertain;
+    row["out"] = learned.outOfSoil;
   }
 
   String nextJson;
@@ -1649,6 +1713,8 @@ float temperatureCompensationSeedReferenceC(uint8_t sensorId)
 void cacheTemperatureCompensationModes(JsonVariantConst config)
 {
   uint8_t nextModes[MAX_SENSOR_ID + 1];
+  BeaconCardMode nextCards[MAX_SENSOR_ID + 1] = {};
+  uint8_t nextLines[MAX_SENSOR_ID + 1] = {};
   for (uint8_t sensorId = 0; sensorId <= MAX_SENSOR_ID; sensorId++)
   {
     // Shadow learning is safe for existing configurations because it never changes the
@@ -1659,15 +1725,26 @@ void cacheTemperatureCompensationModes(JsonVariantConst config)
   JsonArrayConst cards = config["cards"].as<JsonArrayConst>();
   for (JsonObjectConst card : cards)
   {
-    uint8_t sensorId = card["sensor"] | 0;
-    if (sensorId == 0 || sensorId > MAX_SENSOR_ID) continue;
+    const int sensorId = card["sensor"] | 0;
+    if (sensorId < 1 || sensorId > MAX_SENSOR_ID) continue;
     JsonObjectConst moisture = card["moisture"].as<JsonObjectConst>();
+    // If several cards show this sensor, any auto card can display WATER NOW.
+    if (moisture["auto"] | false) nextCards[sensorId] = BeaconCardMode::Auto;
+    else if (nextCards[sensorId] == BeaconCardMode::Absent) nextCards[sensorId] = BeaconCardMode::Manual;
     nextModes[sensorId] = parseTemperatureCompensationMode(
         moisture["temperatureCompensation"] | "learning");
+    // Several cards on one probe: the first card that sets a line wins.
+    const float line = moisture["waterLine"] | 0.0f;
+    if (nextLines[sensorId] == 0 && isfinite(line) && line > 0)
+    {
+      nextLines[sensorId] = (uint8_t)lroundf(constrain(line, (float)WATER_LINE_MIN_PERCENT, (float)WATER_LINE_MAX_PERCENT));
+    }
   }
 
   portENTER_CRITICAL(&temperatureCompensationMux);
   memcpy(temperatureCompensationMode, nextModes, sizeof(nextModes));
+  memcpy(beaconCardModes, nextCards, sizeof(nextCards));
+  memcpy(cardWaterLinePercent, nextLines, sizeof(nextLines));
   portEXIT_CRITICAL(&temperatureCompensationMux);
 }
 
@@ -2233,39 +2310,67 @@ bool persistHistoryJournalState()
   return true;
 }
 
-bool replaceHistoryJournalPrefix(uint32_t validBytes)
+// 2026-12-11 review: recovery used to keep only the records BEFORE the first bad one and truncate
+// the file there, so one corrupt record in the middle threw away every good row after it. Records
+// are fixed-size and self-checking (magic, version, payload size, checksum), so each one stands on
+// its own: this copies every valid record, in order, into a temp file and renames it over the
+// journal. oldHeadOffset is the recovered head in the ORIGINAL file; newHeadOffset is where the same
+// position lands once the bad records are gone (valid records before the old head stay sent).
+// This only writes HISTORY_JOURNAL_COMPACT_PATH; the caller renames it into place. A read error
+// leaves the journal exactly as it is: nothing is discarded on an I/O failure.
+bool rewriteHistoryJournalValidRecords(uint32_t oldHeadOffset, uint32_t expectedValidRecords,
+                                       uint32_t& newHeadOffset)
 {
+  newHeadOffset = 0;
   File source = LittleFS.open(HISTORY_JOURNAL_PATH, FILE_READ);
+  if (!source)
+  {
+    return false;
+  }
   File compact = LittleFS.open(HISTORY_JOURNAL_COMPACT_PATH, FILE_WRITE);
   if (!compact)
   {
-    if (source) source.close();
+    source.close();
     return false;
   }
 
-  uint8_t buffer[256];
-  uint32_t copied = 0;
+  const uint32_t slotCount = (uint32_t)source.size() / sizeof(HistoryJournalRecord);
+  HistoryJournalRecord record = {};
+  uint32_t kept = 0;
+  uint32_t keptBeforeHead = 0;
   bool ok = true;
-  while (source && copied < validBytes)
+  for (uint32_t i = 0; i < slotCount; i++)
   {
-    size_t wanted = min((size_t)(validBytes - copied), sizeof(buffer));
-    size_t got = source.read(buffer, wanted);
-    if (got != wanted || compact.write(buffer, got) != got)
+    if (source.read(reinterpret_cast<uint8_t*>(&record), sizeof(record)) != sizeof(record))
     {
       ok = false;
       break;
     }
-    copied += got;
+    if (!validHistoryJournalRecord(record))
+    {
+      continue;
+    }
+    if (compact.write(reinterpret_cast<const uint8_t*>(&record), sizeof(record)) != sizeof(record))
+    {
+      ok = false;
+      break;
+    }
+    if (i * sizeof(HistoryJournalRecord) < oldHeadOffset)
+    {
+      keptBeforeHead++;
+    }
+    kept++;
   }
-  if (source) source.close();
+  source.close();
   compact.flush();
   compact.close();
-  if (!ok || copied != validBytes || !LittleFS.rename(HISTORY_JOURNAL_COMPACT_PATH, HISTORY_JOURNAL_PATH))
+  if (!ok || kept != expectedValidRecords)
   {
     LittleFS.remove(HISTORY_JOURNAL_COMPACT_PATH);
     return false;
   }
-  return true;
+  newHeadOffset = keptBeforeHead * sizeof(HistoryJournalRecord);
+  return true;  // the caller persists the new head, then renames (see initializeHistoryJournal)
 }
 
 bool initializeHistoryJournal()
@@ -2304,45 +2409,85 @@ bool initializeHistoryJournal()
     return false;
   }
   const uint32_t fileBytes = (uint32_t)file.size();
-  uint32_t validBytes = 0;
+  const uint32_t slotCount = fileBytes / sizeof(HistoryJournalRecord);
+  const uint32_t tailBytes = fileBytes - slotCount * sizeof(HistoryJournalRecord);
+  uint32_t validRecords = 0;
+  uint32_t invalidRecords = 0;
+  bool readError = false;
   HistoryJournalRecord record = {};
-  while (validBytes + sizeof(record) <= fileBytes)
+  for (uint32_t i = 0; i < slotCount; i++)
   {
-    if (file.read(reinterpret_cast<uint8_t*>(&record), sizeof(record)) != sizeof(record) ||
-        !validHistoryJournalRecord(record))
+    if (file.read(reinterpret_cast<uint8_t*>(&record), sizeof(record)) != sizeof(record))
     {
+      readError = true;
       break;
     }
-    validBytes += sizeof(record);
-  }
-  file.close();
-
-  if (validBytes != fileBytes)
-  {
-    Serial.print("[Treebeard history] removing torn journal tail bytes=");
-    Serial.println(fileBytes - validBytes);
-    if (!replaceHistoryJournalPrefix(validBytes))
+    if (validHistoryJournalRecord(record))
     {
-      historyJournalStorageErrors++;
-      return false;
+      validRecords++;
+    }
+    else
+    {
+      invalidRecords++;
     }
   }
+  file.close();
+  if (readError)
+  {
+    // Not evidence of corruption: leave every byte in place and try again later
+    // (serviceHistoryJournal re-runs this while historyJournalReady is false).
+    Serial.println("[Treebeard history] journal read failed; left untouched");
+    historyJournalStorageErrors++;
+    return false;
+  }
 
+  historyJournalStateGeneration = (hasA || hasB) ? recoveredState.generation : 0;
+  portENTER_CRITICAL(&historyQueueMux);
+  pendingHistoryDropped = (hasA || hasB) ? recoveredState.dropped : pendingHistoryDropped;
+  portEXIT_CRITICAL(&historyQueueMux);
   uint32_t recoveredHead = (hasA || hasB) ? recoveredState.headOffset : 0;
-  if (recoveredHead > validBytes || recoveredHead % sizeof(HistoryJournalRecord) != 0)
+  if (recoveredHead > slotCount * sizeof(HistoryJournalRecord) || recoveredHead % sizeof(HistoryJournalRecord) != 0)
   {
     // Replaying from zero is lossless and safe because observation ids are idempotent.
     recoveredHead = 0;
   }
+  if (invalidRecords > 0 || tailBytes > 0)
+  {
+    Serial.print("[Treebeard history] dropping bad journal records=");
+    Serial.print(invalidRecords);
+    Serial.print(" tailBytes=");
+    Serial.print(tailBytes);
+    Serial.print(" keeping=");
+    Serial.println(validRecords);
+    uint32_t newHead = 0;
+    if (!rewriteHistoryJournalValidRecords(recoveredHead, validRecords, newHead))
+    {
+      historyJournalStorageErrors++;
+      return false;
+    }
+    // As compactHistoryJournal: persist the new head BEFORE the rename. newHead is never past the
+    // old head, so a power cut between the two at worst replays rows (observation ids are
+    // idempotent); the reverse order could leave a head pointing past unsent rows.
+    portENTER_CRITICAL(&historyQueueMux);
+    historyJournalHeadOffset = newHead;
+    portEXIT_CRITICAL(&historyQueueMux);
+    if (!persistHistoryJournalState() ||
+        !LittleFS.rename(HISTORY_JOURNAL_COMPACT_PATH, HISTORY_JOURNAL_PATH))
+    {
+      LittleFS.remove(HISTORY_JOURNAL_COMPACT_PATH);
+      historyJournalStorageErrors++;
+      return false;
+    }
+    recoveredHead = newHead;
+  }
+  const uint32_t validBytes = validRecords * sizeof(HistoryJournalRecord);
   portENTER_CRITICAL(&historyQueueMux);
   historyJournalHeadOffset = recoveredHead;
   historyJournalValidBytes = validBytes;
   durableHistoryCount = (validBytes - recoveredHead) / sizeof(HistoryJournalRecord);
-  pendingHistoryDropped = (hasA || hasB) ? recoveredState.dropped : pendingHistoryDropped;
   pendingHistoryHighWaterMark = max((uint32_t)(durableHistoryCount + pendingHistoryCount),
                                     (hasA || hasB) ? recoveredState.highWaterMark : 0U);
   portEXIT_CRITICAL(&historyQueueMux);
-  historyJournalStateGeneration = (hasA || hasB) ? recoveredState.generation : 0;
   historyJournalReady = true;
   if (!(hasA || hasB))
   {
@@ -2507,7 +2652,12 @@ void serviceHistoryJournal()
   // A normal commit can wait for a quiet display/touch window. Capacity emergencies cannot:
   // dropping a row is worse than one bounded pause, and the larger RTC staging ring makes
   // this branch exceptional rather than the steady-state path.
-  if (!capacityEmergency &&
+  // An age-due commit waits for quiet at most HISTORY_FLASH_QUIET_WAIT_MAX_MS past its due time,
+  // then goes ahead like an emergency (2026-12-11 review: a busy dashboard could otherwise hold
+  // readings in RTC staging, exposed to power loss, until the ring was nearly full).
+  const bool quietWaitExpired = ageDue &&
+      (uint32_t)(now - oldestCapturedMs) >= HISTORY_JOURNAL_MAX_STAGING_MS + HISTORY_FLASH_QUIET_WAIT_MAX_MS;
+  if (!capacityEmergency && !quietWaitExpired &&
       (touchAcquisitionPending ||
        (uint32_t)(now - lastDisplaySpiActivityMs) < HISTORY_FLASH_DISPLAY_QUIET_MS))
   {
@@ -2832,9 +2982,9 @@ struct PlantArtSlot
   int wet = 175;
   bool calibrated = false; // bounds are auto-cal-derived (ready), not manual/preset
   bool region = false; // ...and they are the cloud's water-now region (AutoCalState::region)
-  bool rangeTrendWarn = false; // dry bound has been trending lower across recent windows
   bool pending = false; // auto mode on but not enough history yet: LEARNING, no percent or advice
   bool uncertain = false; // auto mode on, disturbed after learning: UNCERTAIN, no percent or advice
+  bool outOfSoil = false; // auto mode on, the probe reads air: NOT IN SOIL, no percent or advice
   // Inputs to refreshSlotMoistureBounds(), cached once from ui.json since they can't
   // change without a full renderUi() rebuild anyway. autoCal[] itself (read using these)
   // is live, updated by a background cloud task - see refreshSlotMoistureBounds().
@@ -2858,6 +3008,7 @@ struct PlantArtSlot
   bool lastMoistureRegion = false;
   bool lastMoisturePending = false;
   bool lastMoistureUncertain = false;
+  bool lastMoistureOutOfSoil = false;
   uint16_t lastMoistureColor = 0;
   uint8_t lastBatteryPct = 0;
   // MSV3-only, nullable - a probe without board-temp diagnostics (every MSV2 sensor, or an
@@ -2882,12 +3033,11 @@ struct PlantArtSlot
   uint16_t lastDetailSignalColor = 0;
   char lastDetailRssiText[10] = "";
   char lastDetailAgeText[12] = "";
+  char lastDetailMeasuredText[12] = "";
   char lastDetailWakeText[12] = "";
   char lastDetailLossText[8] = "";
   char lastDetailReceivedText[12] = "";
   char lastDetailMissedText[12] = "";
-  char lastDetailRangeText[16] = "";
-  bool lastDetailRangeTrendWarn = false;
   char lastDetailRawText[16] = "";
   bool lastDetailCharging = false;
   // See DETAIL_FULL_RESYNC_MS's own comment - set whenever this slot's detail view is
@@ -2901,8 +3051,23 @@ struct PlantArtSlot
 // so the two can never drift out of sync on what a given row's "current value" is. Defined
 // up here (not next to computeDetailStats()/drawPlantCardDetail() where it's actually used)
 // for the same reason as the DashboardGrid/PlantArtSlot prototypes below - see that comment.
-// Room for a card's moisture text: "UNCERTAIN" and "WATER NOW" (formatMoistureText()) are the longest.
+// Room for a card's moisture text: "NOT IN SOIL" (formatMoistureText()) is the longest, 11 characters.
 const size_t MOISTURE_TEXT_SIZE = 12;
+
+// The brightness hold window's geometry, shared by its paint and its touch hit-tests (see
+// brightnessOverlayLayout()). Defined up here so the Arduino-generated prototype of a function
+// returning it compiles - same reason as PlantDetailStats below.
+struct BrightnessOverlayLayout
+{
+  int panelX, panelY, panelW, panelH;
+  int stepY, stepW, stepH, minusX, plusX;
+  int levelX, levelW, meterY;
+  int flipX, flipY, flipW, flipH;
+  int buttonY, buttonW, buttonH, screenX, soundX, closeX;
+};
+// Hand-written prototype: with it here, the Arduino builder does not generate its own above the
+// struct (where it would not compile).
+BrightnessOverlayLayout brightnessOverlayLayout();
 
 struct PlantDetailStats
 {
@@ -2916,13 +3081,14 @@ struct PlantDetailStats
   bool hasSignal;
   uint16_t signalColor;
   const char* signalLabel;
+  uint8_t signalBars; // 0 (no data) to 4, drawn by drawSignalBars()
   char rssiText[10];
   char ageText[12];
+  char measuredText[12];  // MSV4 only, empty otherwise - see SensorReading::msv4MeasuredMs
   char wakeText[12];
   char lossText[8];
   char receivedText[12];
   char missedText[12];
-  char rangeText[16];
   char probeText[8];
   bool hasRaw;
   char rawText[16];
@@ -3018,6 +3184,17 @@ volatile bool wifiStationConnected = false;
 volatile bool wifiStationDesired = false;
 bool wifiLocalOnly = false;
 bool wifiSetupPortalActive = false;
+// 2026-12-11 review: a router that was down when the receiver booted sent it, after the two retry
+// reboots, into the setup portal for good: BLE never started and nothing was collected until someone
+// power-cycled it. Now, when SAVED credentials fail, the portal runs as an AP+station, BLE collects
+// as usual, the saved network is retried every WIFI_PORTAL_RETRY_INTERVAL_MS (never while a phone is
+// on the setup hotspot), and a successful join switches to normal mode in place - no reboot, so the
+// readings queued meanwhile keep their ages (a reboot would reset them; see appendHistoryOutboxRowJson).
+bool wifiPortalRetryingSavedNetwork = false;
+const uint32_t WIFI_PORTAL_RETRY_INTERVAL_MS = 60000;
+uint32_t wifiPortalRetryLastAttemptMs = 0;
+uint32_t wifiPortalRetryLastCheckMs = 0;
+uint32_t wifiPortalRetryAttempts = 0;
 bool storedWifiLoaded = false;
 char configuredWifiSsid[64] = "";
 char configuredWifiPassword[96] = "";
@@ -3044,28 +3221,93 @@ char uiUpdatedBy[24] = "unknown";
 // reopens the window, matching how other consumer IoT devices gate local admin access to
 // "physically present shortly after a (re)boot" rather than "on my network, ever."
 const unsigned long ADMIN_GRACE_WINDOW_MS = 15UL * 60UL * 1000UL;
-unsigned long adminUnlockUntilMs = 0;
+// 64-bit milliseconds since boot (esp_timer), not millis(). 2026-12-11 review: the signed 32-bit
+// (now - deadline) test below wrapped 2^31 ms (24.9 days) after the window closed, so a receiver up
+// for 25+ days silently reopened admin access until the next wrap. A 64-bit clock never wraps.
+int64_t adminUnlockUntilMs = 0;
+
+static int64_t adminClockMs()
+{
+  return esp_timer_get_time() / 1000;
+}
 
 // Sliding expiry: an already-valid window gets extended by each successful admin
 // action, so an in-progress editing session (e.g. tuning several plant cards in one
 // sitting) doesn't get disruptively cut off mid-session. This doesn't weaken the
 // security property above - an already-expired window can't extend itself, so someone
 // who missed the post-boot period still can never gain admin access without a reboot.
-bool isAdminActionAllowed()
+// 2026-12-11 review: LittleFS.begin(true) formats the partition whenever a mount fails, so one
+// transient or recoverable mount error erased the queued history, Wi-Fi, cloud identity and every
+// setting. Now a mount is retried without formatting; the only automatic format is of a partition
+// that has never held a filesystem (every byte of it erased; until 2026-12-12 only the first two
+// 4 KB blocks, the superblock pair, were checked). Anything else is left exactly as found and reported (littleFsMountFailed on
+// /device); POST /format-storage (admin window, confirm=erase-all) erases it deliberately.
+bool littleFsMountFailed = false;
+
+bool littleFsPartitionIsBlank()
 {
-  // Rollover-safe comparison (matches the (int32_t)(now - deadline) idiom used
-  // elsewhere in this file, e.g. scheduleCloudSyncSoon()) - a plain millis() >=
-  // adminUnlockUntilMs comparison would misfire once millis() wraps at ~49.7 days:
-  // post-wrap, a small live millis() briefly reads as "less than" the small
-  // adminUnlockUntilMs left over from boot, so the window would look still-open
-  // (or freshly reopened) on a receiver that's been up for weeks, defeating the
-  // whole post-boot-only admin gate.
-  const uint32_t now = millis();
-  if ((int32_t)(now - adminUnlockUntilMs) >= 0)
+  const esp_partition_t* partition =
+      esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_ANY, "spiffs");
+  if (partition == nullptr)
   {
     return false;
   }
-  adminUnlockUntilMs = now + ADMIN_GRACE_WINDOW_MS;
+  // 2026-12-12 review: the WHOLE partition, not just the superblock pair. Erased superblocks with
+  // journal records or settings still in later blocks are recoverable data, not a blank part.
+  // Runs only after three failed mounts; a full read is well under a second.
+  uint32_t buffer[256];
+  const size_t partitionBytes = (size_t)partition->size;
+  for (size_t offset = 0; offset < partitionBytes; offset += sizeof(buffer))
+  {
+    const size_t chunk = min(sizeof(buffer), partitionBytes - offset);
+    if (esp_partition_read(partition, offset, buffer, chunk) != ESP_OK)
+    {
+      return false;  // cannot tell: treat as holding data
+    }
+    for (size_t i = 0; i < chunk / sizeof(buffer[0]); i++)
+    {
+      if (buffer[i] != 0xFFFFFFFFUL)
+      {
+        return false;
+      }
+    }
+    if ((offset & 0xFFFF) == 0)
+    {
+      delay(0);
+    }
+  }
+  return true;
+}
+
+bool mountLittleFsKeepingData()
+{
+  for (uint8_t attempt = 0; attempt < 3; attempt++)
+  {
+    if (LittleFS.begin(false))
+    {
+      return true;
+    }
+    delay(50);
+  }
+  if (littleFsPartitionIsBlank())
+  {
+    Serial.println("[Treebeard storage] blank partition; formatting a new filesystem");
+    return LittleFS.begin(true);
+  }
+  Serial.println("[Treebeard storage] mount failed on a partition that holds data; NOT formatting");
+  return false;
+}
+
+bool isAdminActionAllowed()
+{
+  // A plain comparison on the 64-bit clock: it cannot wrap (see adminUnlockUntilMs), so neither the
+  // millis() rollover at ~49.7 days nor the signed-difference wrap at ~24.9 days can reopen the window.
+  const int64_t now = adminClockMs();
+  if (now >= adminUnlockUntilMs)
+  {
+    return false;
+  }
+  adminUnlockUntilMs = now + (int64_t)ADMIN_GRACE_WINDOW_MS;
   return true;
 }
 // Each network function owns a short-lived client. A retained client did avoid repeated
@@ -3166,7 +3408,6 @@ SemaphoreHandle_t displaySettingsFileMutex = nullptr;
 bool touchReady = false;
 bool brightnessOverlayOpen = false;
 bool touchWasDown = false;
-bool touchGestureChangedBrightness = false;
 bool touchWakeOnlyThisGesture = false;
 int16_t lastTouchX = -1;
 int16_t lastTouchY = -1;
@@ -3218,15 +3459,14 @@ uint32_t lastTouchSpiMs = 0;
 // Since TOUCH_POST_SPI_BLACKOUT_MS == TOUCH_POLL_INTERVAL_MS, that read-then-immediate-write
 // adjacency repeated on every single poll for as long as a finger was moving on the slider -
 // the exact adjacency condition already proven to corrupt the display for taps, just recurring
-// dozens of times per drag instead of once per tap. See sliderPaintPending below for the fix:
-// split the read and its paint across two separate polls so they're never adjacent, reusing
-// this same proven blackout window symmetrically instead of guessing a smaller number with no
-// bench/scope evidence to justify it.
+// dozens of times per drag instead of once per tap. The fix (sliderPaintPending) split the read
+// and its paint across two separate polls so they were never adjacent. 2026-12-11: the slider
+// and that state were removed; brightness now steps with - / + buttons, a plain tap gesture.
 volatile bool touchAcquisitionPending = false;
 volatile uint32_t lastDisplaySpiActivityMs = 0;
-// Set true the instant a long-press opens the overlay; blocks that SAME held contact from
-// also being read as a slider-drag on the panel that just appeared under it. Reset on the
-// next fresh touch-down.
+// Set true the instant a long-press opens the overlay, for the rest of that held contact. Reset
+// on the next fresh touch-down. (Until 2026-12-11 it also kept that contact from being read as a
+// slider drag; the slider is gone.)
 bool overlayOpenedThisGesture = false;
 // 2026-08-30 latched-target fix, phone-a-friend consultation "display-touch-corruption-
 // 2026-08-30": field-reported twice - rapid-mashing the brightness "-" button could close the
@@ -3243,17 +3483,28 @@ bool overlayOpenedThisGesture = false;
 // coordinate (see touchPendingConfirm's use of it), and never reclassified from a later,
 // possibly-drifted sample - the release handler dispatches on this latched target instead of
 // re-deriving one from lastTouchX/lastTouchY.
-enum class OverlayTouchTarget : uint8_t { None, Minus, Plus, Slider, Screen, Sound, Flip, Close };
+enum class OverlayTouchTarget : uint8_t { None, Minus, Plus, Screen, Sound, Flip, Close };
 OverlayTouchTarget overlayTouchTarget = OverlayTouchTarget::None;
-// True from the moment a slider touch read (the confirmed press itself, or a later drag
-// sample) has a coordinate waiting to be painted, until previewTouchBrightness() actually
-// paints it - see the 2026-08-31 comment on lastDisplaySpiActivityMs above for why this
-// exists: it lets the read and its paint land on two different polls instead of one, so
-// they're never SPI-adjacent. lastTouchX/lastTouchY carry the pending value - no separate
-// storage needed. Reset false on every new confirmed press and on release, so a gesture that
-// ends between its read and its paint just silently drops that last sample (displaySettings
-// stays at whatever was last actually painted) instead of leaking into the next gesture.
-bool sliderPaintPending = false;
+// 2026-12-12: every press acts at the confirmed contact, not after the release debounce (- and +
+// first, then the rest of the window, then plant cards as the maintainer felt the difference). - and +
+// change the backlight in the same poll as the coordinate read. Everything that paints waits here
+// until TOUCH_POST_SPI_BLACKOUT_MS after that read, so the read and the TFT write are never
+// adjacent. The release then only re-arms.
+bool pressActionPending = false;
+// This contact started on the open brightness window, so its press was its whole action: it can't
+// also long-press, or tap the card underneath after Close.
+bool pressHandledThisGesture = false;
+// The card that was open (-1 = none) when this contact began. A card opens or closes on the press,
+// before a hold can be told from a tap, so a hold that registers puts this back first.
+int8_t expandedCardSlotAtPress = -1;
+// 2026-12-11 review: XPT2046_Touchscreen 1.4 returns pressure 0 for a contact too light to measure
+// but keeps the LAST valid X/Y, so an unchecked light tap on + could act at the previous tap's
+// spot (the - button). A confirming read now needs pressure, and gets this many tries before the
+// gesture is abandoned and ignored until the finger lifts, so a feather-light hold can no longer
+// keep display writes deferred indefinitely.
+const uint8_t TOUCH_CONFIRM_MAX_ATTEMPTS = 4;
+uint8_t touchConfirmAttempts = 0;
+bool touchIgnoreUntilRelease = false;
 // 2026-08-30 ISOLATION TEST, phone-a-friend consultation "display-touch-corruption-2026-08-30":
 // DisplayCenter/docs/DISPLAY_ANIMATION_ART_CORRUPTION_2026-08-12.md's "Not yet tried" section
 // flagged this as the highest-value untried diagnostic and it was never actually run before two
@@ -3441,6 +3692,65 @@ void cacheUiMetadata(JsonVariantConst meta)
   strlcpy(uiUpdatedBy, updatedBy, sizeof(uiUpdatedBy));
 }
 
+// 2026-12-11 review: every settings file was rewritten in place (open "w" truncates first), so a
+// power cut or a full filesystem mid-write left a truncated ui.json or display.json, and the next
+// boot fell back to defaults. These write a temp file, check its size against what was meant to be
+// written, then rename it over the real file; LittleFS rename replaces the destination atomically
+// (the history journal has relied on that since 2026-08). Each writer passes its own temp path so
+// the cloud task and the web server can never write into the same temp file.
+bool finishAtomicFileWrite(const char* path, const char* tempPath, size_t expectedBytes, size_t writtenBytes)
+{
+  bool ok = writtenBytes == expectedBytes;
+  if (ok)
+  {
+    File check = LittleFS.open(tempPath, FILE_READ);
+    ok = check && (size_t)check.size() == expectedBytes;
+    if (check) check.close();
+  }
+  if (!ok || !LittleFS.rename(tempPath, path))
+  {
+    LittleFS.remove(tempPath);
+    return false;
+  }
+  return true;
+}
+
+bool writeJsonFileAtomically(const char* path, const char* tempPath, const JsonDocument& doc)
+{
+  const size_t expected = measureJson(doc);
+  File file = LittleFS.open(tempPath, FILE_WRITE);
+  if (!file)
+  {
+    return false;
+  }
+  const size_t written = serializeJson(doc, file);
+  file.flush();
+  file.close();
+  return finishAtomicFileWrite(path, tempPath, expected, written);
+}
+
+// For a file only one task ever writes: the temp file is "<path>.tmp".
+bool writeJsonFileAtomically(const char* path, const JsonDocument& doc)
+{
+  char tempPath[40];
+  snprintf(tempPath, sizeof(tempPath), "%s.tmp", path);
+  return writeJsonFileAtomically(path, tempPath, doc);
+}
+
+bool writeTextFileAtomically(const char* path, const char* tempPath, const char* text)
+{
+  const size_t expected = strlen(text);
+  File file = LittleFS.open(tempPath, FILE_WRITE);
+  if (!file)
+  {
+    return false;
+  }
+  const size_t written = file.write(reinterpret_cast<const uint8_t*>(text), expected);
+  file.flush();
+  file.close();
+  return finishAtomicFileWrite(path, tempPath, expected, written);
+}
+
 void ensureDefaultUi()
 {
   if (LittleFS.exists(UI_PATH))
@@ -3448,13 +3758,7 @@ void ensureDefaultUi()
     return;
   }
 
-  File file = LittleFS.open(UI_PATH, "w");
-  if (!file)
-  {
-    return;
-  }
-
-  file.print(
+  writeTextFileAtomically(UI_PATH, UI_BOOT_TEMP_PATH,
     "{"
     "\"_meta\":{\"schema\":1,\"version\":1,\"updatedMs\":0,\"updatedBy\":\"factory-default\"},"
     "\"title\":\"Plant Monitoring Center\","
@@ -3474,7 +3778,6 @@ void ensureDefaultUi()
     "]"
     "}"
   );
-  file.close();
 }
 
 void ensureUiMetadata()
@@ -3508,13 +3811,10 @@ void ensureUiMetadata()
     meta["version"] = oldVersion + 1;
     meta["updatedMs"] = millis();
     meta["updatedBy"] = "default-title-migration";
-    file = LittleFS.open(UI_PATH, "w");
-    if (!file)
+    if (!writeJsonFileAtomically(UI_PATH, UI_BOOT_TEMP_PATH, doc))
     {
       return;
     }
-    serializeJson(doc, file);
-    file.close();
     Serial.printf("[Treebeard ui] title \"%s\" was a factory default; now \"%s\"\n", savedTitle, DEFAULT_UI_TITLE);
     cacheUiMetadata(doc["_meta"]);
     return;
@@ -3533,13 +3833,10 @@ void ensureUiMetadata()
   meta["updatedMs"] = millis();
   meta["updatedBy"] = "metadata-migration";
 
-  file = LittleFS.open(UI_PATH, "w");
-  if (!file)
+  if (!writeJsonFileAtomically(UI_PATH, UI_BOOT_TEMP_PATH, doc))
   {
     return;
   }
-  serializeJson(doc, file);
-  file.close();
   cacheUiMetadata(doc["_meta"]);
 }
 
@@ -3607,15 +3904,11 @@ bool writeUiJson(const String& body)
   meta["updatedMs"] = millis();
   meta["updatedBy"] = LOCAL_CONFIG_SOURCE;
 
-  File file = LittleFS.open(UI_PATH, "w");
-  if (!file)
+  if (!writeJsonFileAtomically(UI_PATH, UI_LOCAL_TEMP_PATH, validation))
   {
     server.send(500, "application/json", "{\"ok\":false,\"error\":\"could not write ui.json\"}");
     return false;
   }
-
-  serializeJson(validation, file);
-  file.close();
   staleSeconds = validation["staleSeconds"] | DEFAULT_STALE_SECONDS;
   cacheTemperatureCompensationModes(validation.as<JsonVariantConst>());
   cacheUiMetadata(validation["_meta"]);
@@ -3665,15 +3958,7 @@ bool writeDeviceIdentity()
   doc["receiverSecret"] = receiverSecret;
   doc["claimCode"] = receiverClaimCode;
 
-  File file = LittleFS.open(DEVICE_CONFIG_PATH, "w");
-  if (!file)
-  {
-    return false;
-  }
-
-  serializeJson(doc, file);
-  file.close();
-  return true;
+  return writeJsonFileAtomically(DEVICE_CONFIG_PATH, doc);
 }
 
 bool loadDeviceIdentity()
@@ -3818,14 +4103,7 @@ void saveWifiRetryCount(uint8_t count)
   doc["count"] = count;
   doc["updatedMs"] = millis();
 
-  File file = LittleFS.open(WIFI_RETRY_STATE_PATH, "w");
-  if (!file)
-  {
-    return;
-  }
-
-  serializeJson(doc, file);
-  file.close();
+  writeJsonFileAtomically(WIFI_RETRY_STATE_PATH, doc);
 }
 
 bool loadCloudConfig()
@@ -3932,7 +4210,7 @@ String cloudConfigJson()
   tlsFailure["freeHeapBytes"] = cloudLastTlsFailFreeHeapBytes;
   tlsFailure["countThisBoot"] = cloudTlsConnectFailuresThisBoot;
   JsonObject stallRestart = upload.createNestedObject("stallRestart");
-  stallRestart["afterMs"] = CLOUD_STALL_RESTART_AFTER_MS;
+  stallRestart["afterMs"] = cloudStallRestartAfterMs();
   stallRestart["spacingMs"] = CLOUD_STALL_RESTART_SPACING_MS;
   stallRestart["bootWasStallRestart"] = bootWasCloudStallRestart;
   JsonObject tasking = doc.createNestedObject("tasking");
@@ -3976,15 +4254,7 @@ bool persistCloudConfig()
   stored["syncIntervalSeconds"] = cloudSyncIntervalSeconds;
   stored["syncIntervalMigratedV2"] = true;
 
-  File file = LittleFS.open(CLOUD_CONFIG_PATH, "w");
-  if (!file)
-  {
-    return false;
-  }
-
-  serializeJson(stored, file);
-  file.close();
-  return true;
+  return writeJsonFileAtomically(CLOUD_CONFIG_PATH, stored);
 }
 
 bool writeCloudConfigJson(const String& body)
@@ -4091,6 +4361,8 @@ String wifiStatusJson()
   doc["configuredSsid"] = configuredWifiSsid;
   doc["localOnly"] = wifiLocalOnly;
   doc["setupPortalActive"] = wifiSetupPortalActive;
+  doc["setupPortalRetryingSavedNetwork"] = wifiPortalRetryingSavedNetwork;
+  doc["setupPortalRetryAttempts"] = wifiPortalRetryAttempts;
 #if TREEBEARD_ENABLE_WIFI
   doc["connectedSsid"] = wifiStationConnected ? WiFi.SSID() : "";
   doc["rssi"] = wifiStationConnected ? WiFi.RSSI() : 0;
@@ -4150,14 +4422,11 @@ bool writeWifiConfigJson(const String& body)
   stored["ssid"] = hasSsid ? ssid : "";
   stored["password"] = passwordToSave;
 
-  File file = LittleFS.open(WIFI_CONFIG_PATH, "w");
-  if (!file)
+  if (!writeJsonFileAtomically(WIFI_CONFIG_PATH, stored))
   {
     server.send(500, "application/json", "{\"ok\":false,\"error\":\"could not write wifi config\"}");
     return false;
   }
-  serializeJson(stored, file);
-  file.close();
 
   wifiLocalOnly = localOnly;
   strlcpy(configuredWifiSsid, hasSsid ? ssid : "", sizeof(configuredWifiSsid));
@@ -4242,8 +4511,268 @@ void applyBacklightFromSettings()
   ledcWrite(TFT_BACKLIGHT, brightnessPercentToDuty(effectiveBrightnessPercent()));
 }
 
+// 2026-12-11 TEMPORARY: measures the waveform actually on the backlight pin (GPIO11) by reading
+// its own pad (input enable on; the LEDC output routing is untouched) in a tight loop against the
+// CPU cycle counter, for 20 ms with this core's interrupts off. pct >= 0 drives that brightness
+// for the measurement only (a ~30 ms flash), then restores the saved setting.
+String probeBacklightPin(int pct)
+{
+  if (pct >= 0)
+  {
+    ledcWrite(TFT_BACKLIGHT, brightnessPercentToDuty((uint8_t)pct));
+    delay(5);
+  }
+  REG_SET_BIT(IO_MUX_GPIO11_REG, FUN_IE);
+  const uint32_t mask = 1UL << TFT_BACKLIGHT;
+  const uint32_t mhz = getCpuFrequencyMhz();
+  const uint32_t windowCycles = mhz * 20000UL;
+  static uint32_t edgeAt[600];
+  static uint8_t edgeLevel[600];
+  size_t edges = 0;
+  uint32_t samples = 0;
+  uint32_t maxGap = 0;
+  portMUX_TYPE probeMux = portMUX_INITIALIZER_UNLOCKED;
+  portENTER_CRITICAL(&probeMux);
+  const uint32_t start = esp_cpu_get_cycle_count();
+  uint32_t prev = start;
+  bool level = (REG_READ(GPIO_IN_REG) & mask) != 0;
+  const bool startLevel = level;
+  for (;;)
+  {
+    const uint32_t t = esp_cpu_get_cycle_count();
+    const bool now = (REG_READ(GPIO_IN_REG) & mask) != 0;
+    samples++;
+    if (t - prev > maxGap) maxGap = t - prev;
+    prev = t;
+    if (now != level)
+    {
+      if (edges < 600)
+      {
+        edgeAt[edges] = t - start;
+        edgeLevel[edges] = now ? 1 : 0;
+        edges++;
+      }
+      level = now;
+    }
+    if (t - start >= windowCycles) break;
+  }
+  portEXIT_CRITICAL(&probeMux);
+  if (pct >= 0)
+  {
+    applyBacklightFromSettings();
+  }
+
+  const uint8_t usedPct = pct >= 0 ? (uint8_t)pct : effectiveBrightnessPercent();
+  String out;
+  out.reserve(2400);
+  out += "pct=" + String(usedPct) + " duty=" + String(brightnessPercentToDuty(usedPct)) + "/" + String(BACKLIGHT_PWM_MAX);
+  out += " ledcFreq=" + String(ledcReadFreq(TFT_BACKLIGHT)) + "Hz cpu=" + String(mhz) + "MHz\n";
+  out += "samples=" + String(samples) + " meanStep=" + String((float)windowCycles / samples / mhz * 1000.0f, 0) +
+         "ns maxGap=" + String((float)maxGap / mhz, 2) + "us startLevel=" + String(startLevel) + " edges=" + String(edges) + "\n";
+  uint32_t periodMin = UINT32_MAX, periodMax = 0, highMin = UINT32_MAX, highMax = 0, rises = 0;
+  uint64_t periodSum = 0, highSum = 0;
+  uint32_t lastRise = 0;
+  bool haveRise = false;
+  String highs = "high us:";
+  String periods = "period us:";
+  for (size_t i = 0; i < edges; i++)
+  {
+    if (edgeLevel[i] == 1)
+    {
+      if (haveRise)
+      {
+        const uint32_t period = edgeAt[i] - lastRise;
+        periodMin = min(periodMin, period); periodMax = max(periodMax, period); periodSum += period;
+        if (rises < 24) periods += " " + String((float)period / mhz, 1);
+      }
+      lastRise = edgeAt[i];
+      haveRise = true;
+      rises++;
+    }
+    else if (haveRise)
+    {
+      const uint32_t high = edgeAt[i] - lastRise;
+      highMin = min(highMin, high); highMax = max(highMax, high); highSum += high;
+      if (rises <= 24) highs += " " + String((float)high / mhz, 2);
+    }
+  }
+  out += "rises=" + String(rises);
+  if (rises > 1)
+  {
+    out += " period min/mean/max us=" + String((float)periodMin / mhz, 2) + "/" +
+           String((float)periodSum / (rises - 1) / mhz, 2) + "/" + String((float)periodMax / mhz, 2);
+  }
+  if (highMax > 0)
+  {
+    out += " high min/max us=" + String((float)highMin / mhz, 2) + "/" + String((float)highMax / mhz, 2);
+  }
+  out += "\n" + highs + "\n" + periods + "\n";
+  return out;
+}
+
+// 2026-12-11 TEMPORARY, with GET /backlight-test?cycle=1: steps the backlight PWM through these
+// frequencies, BACKLIGHT_CYCLE_DWELL_MS each, with a letter and the frequency drawn top-left, then
+// returns to BACKLIGHT_PWM_FREQUENCY_HZ and repaints. Nothing is saved. A is the shipped 1 kHz.
+const uint16_t BACKLIGHT_CYCLE_HZ[] = {1000, 300, 600, 1500, 2000, 3000, 5000, 10000};
+const uint8_t BACKLIGHT_CYCLE_COUNT = sizeof(BACKLIGHT_CYCLE_HZ) / sizeof(BACKLIGHT_CYCLE_HZ[0]);
+const uint32_t BACKLIGHT_CYCLE_DWELL_MS = 8000;
+volatile int8_t backlightCycleIndex = -1;
+volatile bool backlightCyclePendingShow = false;
+volatile int8_t backlightCyclePct = -1;  // >= 0: drive this brightness during the cycle only
+// ?levels=1: hold the frequency (?hz=, default the shipped one) and step the brightness instead.
+const uint8_t BACKLIGHT_LEVEL_SWEEP[] = {90, 80, 70, 60, 50, 40, 30, 20, 10, 5};
+const uint8_t BACKLIGHT_LEVEL_SWEEP_COUNT = sizeof(BACKLIGHT_LEVEL_SWEEP);
+volatile bool backlightCycleLevels = false;
+// ?suspects=1: hold the brightness (?pct=, default 30) and switch radio activity, to find what
+// puts the stripes on a dimmed screen. Restored at the end.
+struct BacklightSuspectStep { const char* label; bool bleOff; bool wifiAwake; };
+const BacklightSuspectStep BACKLIGHT_SUSPECTS[] = {
+  {"1 normal", false, false},
+  {"2 BLE off", true, false},
+  {"3 normal", false, false},
+  {"4 WiFi awake", false, true},
+  {"5 BLE off+awake", true, true},
+  {"6 normal", false, false},
+};
+const uint8_t BACKLIGHT_SUSPECT_COUNT = sizeof(BACKLIGHT_SUSPECTS) / sizeof(BACKLIGHT_SUSPECTS[0]);
+volatile bool backlightCycleSuspects = false;
+volatile bool backlightTestBlePaused = false;  // read by bleScanTask
+volatile uint16_t backlightCycleLevelHz = 0;
+uint32_t backlightCycleStepMs = 0;
+
+void showBacklightCycleStep()
+{
+  if (backlightCycleSuspects)
+  {
+    const BacklightSuspectStep& step = BACKLIGHT_SUSPECTS[backlightCycleIndex];
+    ledcWrite(TFT_BACKLIGHT, brightnessPercentToDuty((uint8_t)backlightCyclePct));
+    backlightTestBlePaused = step.bleOff;
+#if TREEBEARD_ENABLE_BLE
+    if (step.bleOff && bleScan != nullptr) bleScan->stop();
+#endif
+    WiFi.setSleep(!step.wifiAwake);
+#if TREEBEARD_ENABLE_DISPLAY
+    char label[24];
+    snprintf(label, sizeof(label), "%s %d%%", step.label, (int)backlightCyclePct);
+    tft.fillRect(0, 0, 330, 34, TFT_BLACK);
+    drawTextLeft(label, 6, 6, 3, TFT_WHITE, TFT_BLACK);
+    lastDisplaySpiActivityMs = millis();
+#endif
+    Serial.printf("[Treebeard backlight] suspect step %s\n", step.label);
+    return;
+  }
+  const uint16_t hz = backlightCycleLevels ? backlightCycleLevelHz : BACKLIGHT_CYCLE_HZ[backlightCycleIndex];
+  ledcChangeFrequency(TFT_BACKLIGHT, hz, BACKLIGHT_PWM_RESOLUTION_BITS);
+  if (backlightCycleLevels)
+  {
+    ledcWrite(TFT_BACKLIGHT, brightnessPercentToDuty(BACKLIGHT_LEVEL_SWEEP[backlightCycleIndex]));
+  }
+  else if (backlightCyclePct >= 0)
+  {
+    ledcWrite(TFT_BACKLIGHT, brightnessPercentToDuty((uint8_t)backlightCyclePct));
+  }
+  else
+  {
+    applyBacklightFromSettings();
+  }
+#if TREEBEARD_ENABLE_DISPLAY
+  char label[16];
+  if (backlightCycleLevels)
+  {
+    snprintf(label, sizeof(label), "%u%% %uHz", (unsigned)BACKLIGHT_LEVEL_SWEEP[backlightCycleIndex], (unsigned)hz);
+  }
+  else
+  {
+    snprintf(label, sizeof(label), "%c %u Hz", 'A' + backlightCycleIndex, (unsigned)hz);
+  }
+  tft.fillRect(0, 0, 220, 34, TFT_BLACK);
+  drawTextLeft(label, 6, 6, 3, TFT_WHITE, TFT_BLACK);
+  lastDisplaySpiActivityMs = millis();
+#endif
+  Serial.printf("[Treebeard backlight] cycle %c: %u Hz\n", 'A' + backlightCycleIndex, (unsigned)hz);
+}
+
+// Called from the web handler; the drawing happens in loop() (serviceBacklightFrequencyCycle).
+void startBacklightFrequencyCycle(uint32_t now, int pct, bool levels, uint16_t levelHz, bool suspects)
+{
+  // 2026-12-12 review: a suspects sweep may have paused BLE scanning and turned modem sleep off.
+  // Replacing it overwrote backlightCycleSuspects, so the end-of-sweep cleanup that undoes both
+  // was skipped and collection stayed paused. Undo them here whenever a running sweep is
+  // replaced; a new suspects sweep sets its own state again at its first step. Runs on loopTask
+  // (server.handleClient()), the same task as serviceBacklightFrequencyCycle().
+  if (backlightCycleIndex >= 0 && backlightCycleSuspects)
+  {
+    backlightTestBlePaused = false;
+    WiFi.setSleep(true);  // the shipped default, as in serviceBacklightFrequencyCycle()
+  }
+  backlightCycleSuspects = suspects;
+  backlightCyclePct = (int8_t)pct;
+  backlightCycleLevels = levels;
+  backlightCycleLevelHz = levelHz;
+  backlightCycleStepMs = now;
+  backlightCycleIndex = 0;
+  backlightCyclePendingShow = true;
+}
+
+void serviceBacklightFrequencyCycle(uint32_t now)
+{
+  if (backlightCycleIndex < 0)
+  {
+    return;
+  }
+  if (backlightCyclePendingShow)
+  {
+    backlightCyclePendingShow = false;
+    backlightCycleStepMs = now;
+    showBacklightCycleStep();
+    return;
+  }
+  if (now - backlightCycleStepMs < BACKLIGHT_CYCLE_DWELL_MS)
+  {
+    return;
+  }
+  backlightCycleStepMs = now;
+  backlightCycleIndex = backlightCycleIndex + 1;
+  if (backlightCycleIndex < (int8_t)(backlightCycleSuspects ? BACKLIGHT_SUSPECT_COUNT
+                                     : backlightCycleLevels ? BACKLIGHT_LEVEL_SWEEP_COUNT : BACKLIGHT_CYCLE_COUNT))
+  {
+    showBacklightCycleStep();
+    return;
+  }
+  backlightCycleIndex = -1;
+  backlightCyclePct = -1;
+  backlightCycleLevels = false;
+  if (backlightCycleSuspects)
+  {
+    backlightCycleSuspects = false;
+    backlightTestBlePaused = false;
+    WiFi.setSleep(true);  // the shipped default: modem sleep on (see maintainWifiConnection())
+  }
+  ledcChangeFrequency(TFT_BACKLIGHT, BACKLIGHT_PWM_FREQUENCY_HZ, BACKLIGHT_PWM_RESOLUTION_BITS);
+  applyBacklightFromSettings();
+  Serial.println("[Treebeard backlight] cycle done; back to the shipped frequency");
+#if TREEBEARD_ENABLE_DISPLAY
+  if (brightnessOverlayOpen)
+  {
+    drawBrightnessOverlay();
+    lastDisplaySpiActivityMs = millis();
+  }
+  else
+  {
+    displayDirty = true;
+  }
+#endif
+}
+
 bool persistDisplaySettings()
 {
+  // 2026-12-11 review: the snapshot used to be taken BEFORE waiting for the file mutex, so two
+  // savers could each snapshot, and the one holding the OLDER snapshot could write last and put
+  // the earlier setting back. Taking the snapshot inside the mutex makes the last write the newest.
+  if (displaySettingsFileMutex != nullptr && xSemaphoreTake(displaySettingsFileMutex, pdMS_TO_TICKS(1000)) != pdTRUE)
+  {
+    return false;
+  }
   DisplaySettings snapshot;
   portENTER_CRITICAL(&displaySettingsMux);
   snapshot = displaySettings;
@@ -4258,20 +4787,9 @@ bool persistDisplaySettings()
   doc["localGeneration"] = snapshot.localGeneration;
   doc["updatedBy"] = snapshot.updatedBy;
 
-  if (displaySettingsFileMutex != nullptr && xSemaphoreTake(displaySettingsFileMutex, pdMS_TO_TICKS(1000)) != pdTRUE)
-  {
-    return false;
-  }
-  File file = LittleFS.open(DISPLAY_SETTINGS_PATH, "w");
-  if (!file)
-  {
-    if (displaySettingsFileMutex != nullptr) xSemaphoreGive(displaySettingsFileMutex);
-    return false;
-  }
-  serializeJson(doc, file);
-  file.close();
+  const bool written = writeJsonFileAtomically(DISPLAY_SETTINGS_PATH, DISPLAY_SETTINGS_TEMP_PATH, doc);
   if (displaySettingsFileMutex != nullptr) xSemaphoreGive(displaySettingsFileMutex);
-  return true;
+  return written;
 }
 
 bool loadDisplaySettings()
@@ -4308,7 +4826,7 @@ bool loadDisplaySettings()
   return true;
 }
 
-void setDisplaySettingsLocal(uint8_t brightnessPercent, bool screenOn, const char* source)
+void updateDisplaySettingsInMemory(uint8_t brightnessPercent, bool screenOn, const char* source)
 {
   portENTER_CRITICAL(&displaySettingsMux);
   displaySettings.brightnessPercent = (uint8_t)clampInt(brightnessPercent, 1, 100);
@@ -4319,9 +4837,64 @@ void setDisplaySettingsLocal(uint8_t brightnessPercent, bool screenOn, const cha
   portEXIT_CRITICAL(&displaySettingsMux);
 
   applyBacklightFromSettings();
+}
+
+void setDisplaySettingsLocal(uint8_t brightnessPercent, bool screenOn, const char* source)
+{
+  updateDisplaySettingsInMemory(brightnessPercent, screenOn, source);
   persistDisplaySettings();
   scheduleCloudSnapshotAfterStateChange();
   nextCloudDisplaySyncMs = millis();
+}
+
+// 2026-12-12: a - / + step on the receiver saves later, not inline. persistDisplaySettings() is a
+// LittleFS temp-write + rename, and flash pauses here measure 29-240 ms (see
+// HISTORY_JOURNAL_FLUSH_RECORDS), all of which sat between the tap and the new percentage. The
+// step takes effect in RAM and on the backlight at once (pendingCloudUpdate is set, so a cloud
+// pull cannot overwrite it); the save runs once the steps stop, outside any gesture and after
+// display quiet, so mashing + costs one flash write instead of one per step. A reboot inside
+// the delay loses only that last step.
+const uint32_t DISPLAY_SETTINGS_TOUCH_PERSIST_DELAY_MS = 1500;
+bool displaySettingsPersistPending = false;
+uint32_t displaySettingsPersistAfterMs = 0;
+
+void applyDisplaySettingsFromTouch(uint8_t brightnessPercent, bool screenOn)
+{
+  updateDisplaySettingsInMemory(brightnessPercent, screenOn, "receiver-touch");
+  displaySettingsPersistPending = true;
+  displaySettingsPersistAfterMs = millis() + DISPLAY_SETTINGS_TOUCH_PERSIST_DELAY_MS;
+}
+
+void flushDeferredDisplaySettings()
+{
+  if (!displaySettingsPersistPending)
+  {
+    return;
+  }
+  displaySettingsPersistPending = false;
+  persistDisplaySettings();
+  scheduleCloudSnapshotAfterStateChange();
+  nextCloudDisplaySyncMs = millis();
+}
+
+void serviceDeferredDisplaySettingsPersist(uint32_t now)
+{
+  if (!displaySettingsPersistPending || (int32_t)(now - displaySettingsPersistAfterMs) < 0)
+  {
+    return;
+  }
+#if TREEBEARD_ENABLE_DISPLAY
+  // Same quiet rule as the history journal's flash commits, with the same bound: card animation
+  // can keep the display busy, and must not hold the save off for good.
+  const bool quietWaitExpired =
+      (uint32_t)(now - displaySettingsPersistAfterMs) >= HISTORY_FLASH_QUIET_WAIT_MAX_MS;
+  if (touchWasDown || touchPendingConfirm || touchAcquisitionPending ||
+      (!quietWaitExpired && (uint32_t)(now - lastDisplaySpiActivityMs) < HISTORY_FLASH_DISPLAY_QUIET_MS))
+  {
+    return;
+  }
+#endif
+  flushDeferredDisplaySettings();
 }
 
 // Sound mute state is purely local receiver config, not part of the cloud-synced
@@ -4344,13 +4917,7 @@ void persistSoundSettings()
   doc["volume"] = soundVolumePercent;
   doc["startup"] = STARTUP_SOUNDS[startupSoundIndex].key;
   doc["water"] = WATER_SOUNDS[waterSoundIndex].key;
-  File file = LittleFS.open(SOUND_SETTINGS_PATH, "w");
-  if (!file)
-  {
-    return;
-  }
-  serializeJson(doc, file);
-  file.close();
+  writeJsonFileAtomically(SOUND_SETTINGS_PATH, doc);
 }
 
 void loadSoundSettings()
@@ -4524,13 +5091,7 @@ void persistOrientationSettings()
 {
   StaticJsonDocument<64> doc;
   doc["flipped"] = displayFlipped;
-  File file = LittleFS.open(ORIENTATION_SETTINGS_PATH, "w");
-  if (!file)
-  {
-    return;
-  }
-  serializeJson(doc, file);
-  file.close();
+  writeJsonFileAtomically(ORIENTATION_SETTINGS_PATH, doc);
 }
 
 void loadOrientationSettings()
@@ -4592,10 +5153,11 @@ void setDisplayFlippedLocal(bool flipped)
     return;
   }
   displayFlipped = flipped;
-  persistOrientationSettings();
   Serial.print("[Treebeard display] flipped=");
   Serial.println(displayFlipped ? "true" : "false");
+  // Repaint first: the flash write can take up to 240 ms and only delayed what the user sees.
   repaintCurrentScreen();
+  persistOrientationSettings();
 }
 
 // Boot recovery repaint (2026-11-20). After the board has been unpowered for a while, the panel
@@ -4695,6 +5257,7 @@ void startRssiBeacon(uint32_t seconds)
     Serial.println("[Treebeard beacon] no advertiser");
     return;
   }
+  stopWaterBeacon();
   BLEAdvertisementData advertisementData;
   advertisementData.setFlags(0x06);  // LE General Discoverable, BR/EDR not supported
   advertisementData.setName("MSV2-DISPLAY");
@@ -4795,6 +5358,117 @@ void setSoundVolumeLocal(uint8_t volumePercent)
   persistSoundSettings();
 }
 
+// The cloud's time always wins over a phone's.
+void setLiveClock(uint64_t utcMs, ClockSource source)
+{
+  const int64_t offset = (int64_t)utcMs - esp_timer_get_time() / 1000;
+  portENTER_CRITICAL(&historyQueueMux);
+  if (source >= liveClockSource)
+  {
+    liveClockOffsetMs = offset;
+    liveClockSource = source;
+  }
+  portEXIT_CRITICAL(&historyQueueMux);
+}
+
+bool liveClockUtcMs(uint64_t& utcMs)
+{
+  portENTER_CRITICAL(&historyQueueMux);
+  const int64_t offset = liveClockOffsetMs;
+  portEXIT_CRITICAL(&historyQueueMux);
+  if (offset == 0) return false;
+  utcMs = (uint64_t)(esp_timer_get_time() / 1000 + offset);
+  return true;
+}
+
+// UTC now: from the cloud or a phone this boot, or else kept from before the restart (SlopeLocal.h,
+// once a probe has reported). False while none of them can say.
+bool localClockUtcMs(uint64_t& utcMs)
+{
+#if TREEBEARD_ENABLE_WIFI
+  bool pending = false;
+  return liveClockUtcMs(utcMs) || slopeRestoredUtcMs(utcMs, pending);
+#else
+  return liveClockUtcMs(utcMs);
+#endif
+}
+
+const char* localClockSource()
+{
+  uint64_t utcMs = 0;
+  switch (liveClockSource)
+  {
+    case ClockSource::Cloud: return "cloud";
+    case ClockSource::Phone: return "phone";
+    case ClockSource::Restart: return "restart";
+    default: return localClockUtcMs(utcMs) ? "kept" : "none";
+  }
+}
+
+// The time across the receiver's own restarts (WiFi saved, update, crash), which take about a second
+// and need no probe: choosing local-only mode restarts it before any probe is stored. After a power
+// cut the time off is unknown, so only these reset reasons count (SlopeLocal.h covers power cuts).
+struct RtcKeptClock
+{
+  uint32_t magic;
+  uint32_t check;
+  uint64_t utcMs;
+};
+RTC_NOINIT_ATTR RtcKeptClock rtcKeptClock;
+const uint32_t RTC_KEPT_CLOCK_MAGIC = 0x4B434C4BUL;  // "KCLK"
+
+uint32_t rtcKeptClockCheck(uint64_t utcMs)
+{
+  return ~((uint32_t)utcMs ^ (uint32_t)(utcMs >> 32) ^ RTC_KEPT_CLOCK_MAGIC);
+}
+
+void serviceKeptClock(uint32_t now)
+{
+  static uint32_t lastMs = 0;
+  if (lastMs != 0 && now - lastMs < 1000) return;
+  lastMs = now == 0 ? 1 : now;
+  uint64_t utcMs = 0;
+  const bool known = localClockUtcMs(utcMs);
+  rtcKeptClock.magic = 0;
+  if (!known) return;
+  rtcKeptClock.utcMs = utcMs;
+  rtcKeptClock.check = rtcKeptClockCheck(utcMs);
+  rtcKeptClock.magic = RTC_KEPT_CLOCK_MAGIC;
+}
+
+// Once, from setup().
+void restoreKeptClock(esp_reset_reason_t reason)
+{
+  const bool ownRestart = reason == ESP_RST_SW || reason == ESP_RST_PANIC || reason == ESP_RST_INT_WDT ||
+                          reason == ESP_RST_TASK_WDT || reason == ESP_RST_WDT;
+  const RtcKeptClock kept = rtcKeptClock;
+  rtcKeptClock.magic = 0;
+  if (!ownRestart || kept.magic != RTC_KEPT_CLOCK_MAGIC || kept.check != rtcKeptClockCheck(kept.utcMs)) return;
+  setLiveClock(kept.utcMs + esp_timer_get_time() / 1000, ClockSource::Restart);
+}
+
+// LEDs dark: the hours say so, or the kept time is still waiting for a probe after a restart.
+bool ledsQuietNow()
+{
+  uint64_t utcMs = 0;
+  if (localClockUtcMs(utcMs)) return quiet_hours::ledDark(utcMs);
+#if TREEBEARD_ENABLE_WIFI
+  bool pending = false;
+  slopeRestoredUtcMs(utcMs, pending);
+  return pending;
+#else
+  return false;
+#endif
+}
+
+// The receiver makes no sound of any kind from 8 pm to 10 am (the maintainer, 2026-12-12). A boot
+// that does not know the time yet is silent too: a power cut at 3 am must not end in a chime.
+bool soundsMutedNow()
+{
+  uint64_t utcMs = 0;
+  return !localClockUtcMs(utcMs) || quiet_hours::soundMuted(utcMs);
+}
+
 void buzzerBeginStep(uint32_t now)
 {
   const BuzzerStep& step = buzzerState.steps[buzzerState.stepIndex];
@@ -4810,7 +5484,7 @@ void buzzerBeginStep(uint32_t now)
 // player would reintroduce the exact stalls the cloud/BLE tasks were split out to avoid.
 void startBuzzerPattern(const BuzzerStep* steps, uint8_t count, uint8_t repeatCount, uint16_t interRepeatGapMs)
 {
-  if (!buzzerReady || !soundEnabled || steps == nullptr || count == 0 || repeatCount == 0)
+  if (soundsMutedNow() || !buzzerReady || !soundEnabled || steps == nullptr || count == 0 || repeatCount == 0)
   {
     return;
   }
@@ -4835,12 +5509,37 @@ void playBuzzerSound(const BuzzerSound& sound)
 void playStartupSound() { playBuzzerSound(STARTUP_SOUNDS[startupSoundIndex]); }
 void playWaterSound() { playBuzzerSound(WATER_SOUNDS[waterSoundIndex]); }
 
+// The boot chime waits for the time, which arrives with the first cloud reply, so that a restart in
+// quiet hours stays silent. If it is not known within STARTUP_SOUND_WAIT_MS, this boot has no chime.
+const uint32_t STARTUP_SOUND_WAIT_MS = 180000UL;
+bool startupSoundPending = false;
+
+void serviceStartupSound(uint32_t now)
+{
+  if (!startupSoundPending) return;
+  uint64_t utcMs = 0;
+  if (localClockUtcMs(utcMs))
+  {
+    startupSoundPending = false;
+    playStartupSound();  // silent if it is quiet hours
+  }
+  else if (now >= STARTUP_SOUND_WAIT_MS)
+  {
+    startupSoundPending = false;
+  }
+}
+
 // Advances whatever pattern startBuzzerPattern() started, purely by comparing millis()
 // against scheduled deadlines - no delay() anywhere. Call every loop() iteration.
 void serviceBuzzer(uint32_t now)
 {
   if (buzzerState.phase == BuzzerPhase::Idle)
   {
+    return;
+  }
+  if (soundsMutedNow())
+  {
+    buzzerSilence();
     return;
   }
 
@@ -4892,6 +5591,12 @@ void serviceWaterAlert(uint32_t now, bool anyCardNeedsAlert)
     return;
   }
   if (waterAlertActive && (int32_t)(now - nextWaterAlertMs) < 0)
+  {
+    return;
+  }
+  // Due, but in quiet hours or over the boot chime: it stays due, so a plant that went thirsty
+  // overnight is announced when the quiet hours end.
+  if (soundsMutedNow() || buzzerState.phase != BuzzerPhase::Idle)
   {
     return;
   }
@@ -5166,14 +5871,7 @@ bool persistTouchCalibration()
   bottomLeft["x"] = touchCalibration.bottomLeftX;
   bottomLeft["y"] = touchCalibration.bottomLeftY;
 
-  File file = LittleFS.open(TOUCH_CALIBRATION_PATH, "w");
-  if (!file)
-  {
-    return false;
-  }
-  serializeJson(doc, file);
-  file.close();
-  return true;
+  return writeJsonFileAtomically(TOUCH_CALIBRATION_PATH, doc);
 }
 
 bool mapRawTouchToScreen(int16_t rawX, int16_t rawY, int16_t& screenX, int16_t& screenY)
@@ -5423,7 +6121,7 @@ bool pointInside(int16_t x, int16_t y, int left, int top, int width, int height)
   return x >= left && x < left + width && y >= top && y < top + height;
 }
 
-// A tap, acted on immediately at release (see handleTouchInput()) - either closes the
+// A tap, acted on at the press (see handleTouchInput(); a hold undoes it) - either closes the
 // currently expanded detail card (tapping anywhere while one is open) or, if none is open,
 // expands whichever plant card the tap landed on. Mirrors the brightness overlay's "no hidden
 // control activates unless dashboardControlsAllowed" guard.
@@ -5453,84 +6151,114 @@ void handleDashboardSingleTap(int16_t x, int16_t y)
   }
 }
 
-// Redraws only the live-value text and the slider track/fill/knob, not the rest of the
-// modal chrome. drawBrightnessOverlay() calls this once for the initial paint;
-// previewTouchBrightness() calls it on every drag sample instead of repainting the whole
-// panel - a full-panel fillRoundRect on every touch poll saturated the shared
-// display/touch SPI bus badly enough that the knob looked frozen (only a couple of the
-// slow full redraws ever completed during a typical drag) and the whole modal appeared to
-// flash on each sample.
-void drawBrightnessSliderRow(uint8_t brightness, bool screenOn)
+// 2026-12-11 (maintainer): the brightness slider was hard to drag on this resistive panel, so
+// the hold window now steps brightness with two large - and + buttons instead. The value and a
+// 10-segment level bar sit between them; the percentage used to share the top-right corner with
+// the Flip button and was drawn over it. One layout function (BrightnessOverlayLayout, declared
+// near PlantDetailStats) feeds both the paint and the touch hit-tests, so the two cannot drift.
+BrightnessOverlayLayout brightnessOverlayLayout()
 {
-  const int panelX = 34;
-  const int panelY = 54;
-  const int panelW = tft.width() - panelX * 2;
-  const int sliderX = panelX + 58;
-  const int sliderY = panelY + 82;
-  const int sliderW = panelW - 116;
-
-  char value[16];
-  snprintf(value, sizeof(value), "%u%%", brightness);
-  // Fixed width covers the longest possible value ("100%"), so dragging from a wider value
-  // (e.g. "100%") down to a narrower one (e.g. "9%") can't leave the old leading digit(s)
-  // behind - drawTextRight()/tft.print() only clears each glyph cell it actually draws, and
-  // right-aligned text shifts its start position right as the string shrinks, exposing
-  // whatever was left of that start point. Without this, the old "1" (or "10") from "100%"
-  // stayed on screen next to the new value, reading like the brightness had gone over 100%.
-  const int valueRightX = panelX + panelW - 16;
-  const int valueMaxWidth = textPixelWidth("100%", 2);
-  tft.fillRect(valueRightX - valueMaxWidth, panelY + 16, valueMaxWidth, 16, TFT_SURFACE);
-  drawTextRight(value, valueRightX, panelY + 16, 2, screenOn ? TFT_ACCENT : TFT_MUTED, TFT_SURFACE);
-
-  // Erase wide enough to cover the knob's full travel range (11px radius) at both ends,
-  // but clamped so it can never paint over the +/- buttons sitting right next to the
-  // track - their own edges are panelX+50 and panelX+panelW-50 (see the button
-  // fillRoundRect calls below). Without the clamp, dragging to either extreme bit a
-  // visible notch out of the adjacent button on every redraw.
-  const int minusButtonRight = panelX + 50;
-  const int plusButtonLeft = panelX + panelW - 50;
-  int eraseLeft = max(sliderX - 14, minusButtonRight);
-  int eraseRight = min(sliderX + sliderW + 14, plusButtonLeft);
-  tft.fillRoundRect(eraseLeft, sliderY - 11, eraseRight - eraseLeft, 38, 8, TFT_SURFACE);
-
-  tft.fillRoundRect(sliderX, sliderY, sliderW, 16, 8, TFT_SURFACE_2);
-  int fillW = max(8, sliderW * brightness / 100);
-  tft.fillRoundRect(sliderX, sliderY, fillW, 16, 8, screenOn ? TFT_ACCENT : TFT_MUTED);
-  int knobX = sliderX + sliderW * brightness / 100;
-  tft.fillCircle(knobX, sliderY + 8, 11, TFT_WHITE);
+  BrightnessOverlayLayout l;
+  l.panelX = 34;
+  l.panelY = 54;
+  l.panelW = tft.width() - l.panelX * 2;
+  l.panelH = tft.height() - l.panelY - 24;
+  l.stepY = l.panelY + 72;
+  l.stepW = 76;
+  l.stepH = 60;
+  l.minusX = l.panelX + 16;
+  l.plusX = l.panelX + l.panelW - 16 - l.stepW;
+  l.levelX = l.minusX + l.stepW + 14;
+  l.levelW = l.plusX - 14 - l.levelX;
+  l.meterY = l.stepY + 40;
+  l.flipW = 88;
+  l.flipH = 30;
+  l.flipX = l.panelX + l.panelW - 16 - l.flipW;
+  l.flipY = l.panelY + 10;
+  l.buttonY = l.panelY + l.panelH - 50;
+  // Three equal buttons across the bottom, evenly spaced between the panel's 16 px margins.
+  l.buttonW = 116;
+  l.buttonH = 34;
+  const int buttonGap = (l.panelW - 32 - 3 * l.buttonW) / 2;
+  l.screenX = l.panelX + 16;
+  l.soundX = l.screenX + l.buttonW + buttonGap;
+  l.closeX = l.soundX + l.buttonW + buttonGap;
+  return l;
 }
 
-// Redraws only the "Screen on/off" button - not the rest of the modal. Mirrors
-// drawBrightnessSliderRow()'s split: drawBrightnessOverlay() calls this once for the initial
-// paint, handleTouchInput()'s screen-button release handler calls it after toggling instead of
-// repainting the whole panel.
+const uint8_t BRIGHTNESS_STEPS[] = { 5, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100 };
+
+// The next step below (down) or above (up) the current value. A value set between steps from the
+// phone app moves to the neighbouring step; at either end it stays where it is.
+uint8_t steppedBrightness(uint8_t current, bool up)
+{
+  const size_t count = sizeof(BRIGHTNESS_STEPS) / sizeof(BRIGHTNESS_STEPS[0]);
+  if (up)
+  {
+    for (size_t i = 0; i < count; i++)
+      if (BRIGHTNESS_STEPS[i] > current) return BRIGHTNESS_STEPS[i];
+    return current;
+  }
+  for (size_t i = count; i-- > 0;)
+    if (BRIGHTNESS_STEPS[i] < current) return BRIGHTNESS_STEPS[i];
+  return current;
+}
+
+// Redraws only the value text and the level bar - not the buttons or the rest of the modal.
+// drawBrightnessOverlay() calls it once for the first paint and handleTouchInput() calls it after
+// each - / + step (see pressActionPending and the display-surgical-redraw skill).
+void drawBrightnessLevelRow(uint8_t brightness, bool screenOn)
+{
+  const BrightnessOverlayLayout l = brightnessOverlayLayout();
+  const uint16_t litColor = screenOn ? TFT_ACCENT : TFT_MUTED;
+
+  char value[8];
+  snprintf(value, sizeof(value), "%u%%", brightness);
+  // Fixed-width clear for the widest value ("100%") so a narrower one never leaves a digit behind.
+  const int valueMaxWidth = textPixelWidth("100%", 3);
+  const int centerX = l.levelX + l.levelW / 2;
+  tft.fillRect(centerX - valueMaxWidth / 2 - 2, l.stepY + 4, valueMaxWidth + 4, 24, TFT_SURFACE);
+  drawTextCenter(value, centerX, l.stepY + 4, 3, litColor, TFT_SURFACE);
+
+  const int gap = 4;
+  const int segW = (l.levelW - gap * 9) / 10;
+  const int meterW = segW * 10 + gap * 9;
+  const int meterX = l.levelX + (l.levelW - meterW) / 2;
+  const int lit = brightness == 0 ? 0 : max(1, ((int)brightness + 5) / 10);
+  for (int i = 0; i < 10; i++)
+  {
+    tft.fillRoundRect(meterX + i * (segW + gap), l.meterY, segW, 14, 3, i < lit ? litColor : TFT_SURFACE_2);
+  }
+}
+
+// Redraws only the "Screen on/off" button - not the rest of the modal. drawBrightnessOverlay()
+// calls this once for the initial paint, handleTouchInput()'s screen-button release handler calls
+// it after toggling instead of repainting the whole panel.
 void drawBrightnessScreenButtonRow(bool screenOn)
 {
-  const int panelX = 34;
-  const int panelY = 54;
-  const int panelH = tft.height() - panelY - 24;
+  const BrightnessOverlayLayout l = brightnessOverlayLayout();
   // Button text is size 1 (8px glyph height) in a 34px-tall button, so the vertical offset
-  // that centers it is (34 - 8) / 2 = 13, not 9 - the old value sat visibly high.
-  const int buttonY = panelY + panelH - 50;
-  tft.fillRoundRect(panelX + 16, buttonY, 112, 34, 6, screenOn ? TFT_WARNING : TFT_ACCENT);
-  drawTextCenter(screenOn ? "Screen off" : "Screen on", panelX + 72, buttonY + 13, 1, TFT_BLACK, screenOn ? TFT_WARNING : TFT_ACCENT);
+  // that centers it is (34 - 8) / 2 = 13.
+  tft.fillRoundRect(l.screenX, l.buttonY, l.buttonW, l.buttonH, 6, screenOn ? TFT_WARNING : TFT_ACCENT);
+  drawTextCenter(screenOn ? "Screen off" : "Screen on", l.screenX + l.buttonW / 2, l.buttonY + 13, 1, TFT_BLACK, screenOn ? TFT_WARNING : TFT_ACCENT);
 }
 
 // Redraws only the "Sound on/off" button - see drawBrightnessScreenButtonRow()'s comment,
 // same split for the same reason.
 void drawBrightnessSoundButtonRow(bool soundOn)
 {
-  const int panelX = 34;
-  const int panelY = 54;
-  const int panelW = tft.width() - panelX * 2;
-  const int panelH = tft.height() - panelY - 24;
-  const int buttonY = panelY + panelH - 50;
-  // Centered in the gap between the screen and close buttons - same tap-target-describes-
-  // action convention as the screen button (label names what tapping it will do).
-  const int soundButtonW = 110;
-  const int soundButtonX = panelX + (panelW - soundButtonW) / 2;
-  tft.fillRoundRect(soundButtonX, buttonY, soundButtonW, 34, 6, soundOn ? TFT_WARNING : TFT_ACCENT);
-  drawTextCenter(soundOn ? "Sound off" : "Sound on", soundButtonX + soundButtonW / 2, buttonY + 13, 1, TFT_BLACK, soundOn ? TFT_WARNING : TFT_ACCENT);
+  const BrightnessOverlayLayout l = brightnessOverlayLayout();
+  // Same tap-target-describes-action convention as the screen button (the label names what
+  // tapping it will do).
+  tft.fillRoundRect(l.soundX, l.buttonY, l.buttonW, l.buttonH, 6, soundOn ? TFT_WARNING : TFT_ACCENT);
+  drawTextCenter(soundOn ? "Sound off" : "Sound on", l.soundX + l.buttonW / 2, l.buttonY + 13, 1, TFT_BLACK, soundOn ? TFT_WARNING : TFT_ACCENT);
+}
+
+void drawBrightnessStepButton(int x, int y, int w, int h, const char* symbol)
+{
+  tft.fillRoundRect(x, y, w, h, 8, TFT_SURFACE_2);
+  // Size 4 glyphs are 24 x 28 px of ink in a 32 px cell; centre the ink, not the cell.
+  drawTextCenter(symbol, x + w / 2, y + (h - 28) / 2, 4, TFT_WHITE, TFT_SURFACE_2);
 }
 
 void drawBrightnessOverlay()
@@ -5542,31 +6270,22 @@ void drawBrightnessOverlay()
   screenOn = displaySettings.screenOn;
   portEXIT_CRITICAL(&displaySettingsMux);
 
-  const int panelX = 34;
-  const int panelY = 54;
-  const int panelW = tft.width() - panelX * 2;
-  const int panelH = tft.height() - panelY - 24;
-  const int sliderY = panelY + 82;
-  tft.fillRoundRect(panelX, panelY, panelW, panelH, 10, TFT_SURFACE);
-  tft.drawRoundRect(panelX, panelY, panelW, panelH, 10, TFT_SURFACE_2);
-  drawTextLeft("Display brightness", panelX + 16, panelY + 14, 2, TFT_WHITE, TFT_SURFACE);
-  // Same x/width as the Close button below so the right-hand column lines up. Its label never
-  // changes (a flip is obvious on its own), so it has no separate data-only redraw.
-  tft.fillRoundRect(panelX + panelW - 104, panelY + 10, 88, 30, 6, TFT_SURFACE_2);
-  drawTextCenter("Flip screen", panelX + panelW - 60, panelY + 21, 1, TFT_WHITE, TFT_SURFACE_2);
+  const BrightnessOverlayLayout l = brightnessOverlayLayout();
+  tft.fillRoundRect(l.panelX, l.panelY, l.panelW, l.panelH, 10, TFT_SURFACE);
+  tft.drawRoundRect(l.panelX, l.panelY, l.panelW, l.panelH, 10, TFT_SURFACE_2);
+  drawTextLeft("Brightness", l.panelX + 16, l.panelY + 18, 2, TFT_WHITE, TFT_SURFACE);
+  // Its label never changes (a flip is obvious on its own), so it has no data-only redraw.
+  tft.fillRoundRect(l.flipX, l.flipY, l.flipW, l.flipH, 6, TFT_SURFACE_2);
+  drawTextCenter("Flip screen", l.flipX + l.flipW / 2, l.flipY + 11, 1, TFT_WHITE, TFT_SURFACE_2);
 
-  drawBrightnessSliderRow(brightness, screenOn);
+  drawBrightnessStepButton(l.minusX, l.stepY, l.stepW, l.stepH, "-");
+  drawBrightnessStepButton(l.plusX, l.stepY, l.stepW, l.stepH, "+");
+  drawBrightnessLevelRow(brightness, screenOn);
 
-  tft.fillRoundRect(panelX + 12, sliderY - 8, 38, 34, 6, TFT_SURFACE_2);
-  drawTextCenter("-", panelX + 31, sliderY, 2, TFT_WHITE, TFT_SURFACE_2);
-  tft.fillRoundRect(panelX + panelW - 50, sliderY - 8, 38, 34, 6, TFT_SURFACE_2);
-  drawTextCenter("+", panelX + panelW - 31, sliderY, 2, TFT_WHITE, TFT_SURFACE_2);
-
-  const int buttonY = panelY + panelH - 50;
   drawBrightnessScreenButtonRow(screenOn);
   drawBrightnessSoundButtonRow(soundEnabled);
-  tft.fillRoundRect(panelX + panelW - 104, buttonY, 88, 34, 6, TFT_SURFACE_2);
-  drawTextCenter("Close", panelX + panelW - 60, buttonY + 13, 1, TFT_MUTED, TFT_SURFACE_2);
+  tft.fillRoundRect(l.closeX, l.buttonY, l.buttonW, l.buttonH, 6, TFT_SURFACE_2);
+  drawTextCenter("Close", l.closeX + l.buttonW / 2, l.buttonY + 13, 1, TFT_WHITE, TFT_SURFACE_2);
 }
 
 // ---- Bench probe data helpers -------------------------------------------------------------
@@ -5671,6 +6390,9 @@ bool benchSendCommand(uint8_t targetSensorId, uint8_t opcode)
     return false;
   }
 
+  // One advertiser, and a person is waiting for this command: the water beacon gives way.
+  stopWaterBeacon();
+
   if (benchCommandSessionId == 0)
   {
     // esp_random() is seeded by the RF/entropy hardware once WiFi or BLE is up, which it is by
@@ -5750,20 +6472,26 @@ void serviceBenchCommandBroadcast()
 #endif
 }
 
-void previewTouchBrightness(int16_t x)
+// A hold took over from the press that opened or closed a card: put the cards back as they were.
+// Painted now, not left to the window's close, because the cards show around the window's edges.
+// The bounds check covers a layout change that arrived during the hold.
+void restoreCardStateAtPress()
 {
-  const int panelX = 34;
-  const int panelW = tft.width() - panelX * 2;
-  const int sliderX = panelX + 58;
-  const int sliderW = panelW - 116;
-  uint8_t brightness = (uint8_t)clampInt(1 + (x - sliderX) * 99 / sliderW, 1, 100);
-  portENTER_CRITICAL(&displaySettingsMux);
-  displaySettings.brightnessPercent = brightness;
-  displaySettings.screenOn = true;
-  portEXIT_CRITICAL(&displaySettingsMux);
-  applyBacklightFromSettings();
-  touchGestureChangedBrightness = true;
-  drawBrightnessSliderRow(brightness, true);
+  if (expandedCardSlot == expandedCardSlotAtPress)
+  {
+    return;
+  }
+  if (expandedCardSlot >= 0)
+  {
+    const int8_t slotToCollapse = expandedCardSlot;
+    expandedCardSlot = -1;
+    collapsePlantCardInPlace(artSlots[slotToCollapse]);
+  }
+  if (expandedCardSlotAtPress >= 0 && expandedCardSlotAtPress < artSlotCount && artSlots[expandedCardSlotAtPress].enabled)
+  {
+    expandedCardSlot = expandedCardSlotAtPress;
+    expandPlantCardInPlace(artSlots[expandedCardSlot]);
+  }
 }
 
 // 2026-08-30 gesture redesign - see TOUCH_LONG_PRESS_MS's own comment for why long-press
@@ -5782,74 +6510,115 @@ void handleDashboardLongPress()
   {
     return;
   }
+  restoreCardStateAtPress();
   brightnessOverlayOpen = true;
   drawBrightnessOverlay();
 }
 
+// A press outside the brightness window, from handleTouchInput(), TOUCH_POST_SPI_BLACKOUT_MS after
+// its read. Uses the gesture's one confirmed press coordinate.
+void dispatchDashboardTap()
+{
+  if (brightnessOverlayOpen)
+  {
+    return;
+  }
+#if TREEBEARD_ENABLE_WIFI
+  if (pendingRestartMs != 0)
+  {
+    return;
+  }
+  if (wifiSetupPortalActive)
+  {
+    // The setup screen's only control. A generous margin around the drawn button, since a
+    // corner of a resistive panel inside an enclosure lip is not a precise place to tap.
+    int flipX, flipY, flipW, flipH;
+    setupFlipButtonRect(flipX, flipY, flipW, flipH);
+    if (pointInside(lastTouchX, lastTouchY, flipX - 12, flipY - 12, flipW + 24, flipH + 20))
+    {
+      setDisplayFlippedLocal(!displayFlipped);
+    }
+    return;
+  }
+#endif
+  handleDashboardSingleTap(lastTouchX, lastTouchY);
+  lastDisplaySpiActivityMs = millis();
+}
+
+// The painting half of a brightness-window press, TOUCH_POST_SPI_BLACKOUT_MS after its read.
+void dispatchOverlayTarget()
+{
+  uint8_t brightness;
+  bool screenOn;
+  portENTER_CRITICAL(&displaySettingsMux);
+  brightness = displaySettings.brightnessPercent;
+  screenOn = displaySettings.screenOn;
+  portEXIT_CRITICAL(&displaySettingsMux);
+
+  // Dispatch on the target LATCHED at this gesture's one confirmed press (see
+  // overlayTouchTarget's own comment) - never re-derived from lastTouchX/lastTouchY here.
+  // Re-deriving from the current (possibly-drifted, or merged-gesture-stale) coordinate was
+  // the actual bug: a button-origin gesture could resolve here as "outside the panel" and
+  // close the overlay instead of acting on the button the user was still on.
+  switch (overlayTouchTarget)
+  {
+    case OverlayTouchTarget::Minus:
+    case OverlayTouchTarget::Plus:
+      // Already stepped at the press. Only the value and level bar changed - see
+      // drawBrightnessLevelRow()'s comment.
+      drawBrightnessLevelRow(brightness, screenOn);
+      lastDisplaySpiActivityMs = millis();
+      break;
+    case OverlayTouchTarget::Screen:
+    {
+      bool newScreenOn = !screenOn;
+      applyDisplaySettingsFromTouch(brightness, newScreenOn);
+      if (!screenOn)
+      {
+        // Only this button's own color/label changed - see
+        // drawBrightnessScreenButtonRow()'s comment.
+        drawBrightnessScreenButtonRow(newScreenOn);
+        lastDisplaySpiActivityMs = millis();
+      }
+      break;
+    }
+    case OverlayTouchTarget::Sound:
+      // Only this button's own color/label changed - see drawBrightnessSoundButtonRow()'s
+      // comment. Painted before the change is saved, so the flash write can't delay it.
+      drawBrightnessSoundButtonRow(!soundEnabled);
+      lastDisplaySpiActivityMs = millis();
+      setSoundEnabledLocal(!soundEnabled);
+      break;
+    case OverlayTouchTarget::Flip:
+      // Leaves the overlay open, repainted the new way up, so a wrong guess is one more tap
+      // on the same button (which is now on the opposite physical side).
+      setDisplayFlippedLocal(!displayFlipped);
+      break;
+    case OverlayTouchTarget::Close:
+      brightnessOverlayOpen = false;
+      // Not displayDirty=true - that would force a full renderUi() (re-read/parse ui.json,
+      // fillScreen, redraw the header, rebuild every card) purely to erase this modal, which
+      // is exactly the "whole display refreshes"/visible flash the surgical-redraw rule
+      // exists to avoid. restoreCardsFromCache() gets the same visual result (every card's
+      // real content is back, correctly) from PlantArtSlot's own cache alone - see its
+      // comment. Also a genuinely large write burst, so tracked by lastDisplaySpiActivityMs
+      // the same as loop()'s three periodic writers.
+      restoreCardsFromCache();
+      lastDisplaySpiActivityMs = millis();
+      break;
+    case OverlayTouchTarget::None:
+    default:
+      // Dead space inside the panel - a no-op.
+      break;
+  }
+}
+
 void handleTouchInput(uint32_t now)
 {
-  // Slider-drag fast path, phone-a-friend consultation "treebeard-slider-fix-20260831" -
-  // runs on EVERY call, ahead of the TOUCH_POLL_INTERVAL_MS gate below, instead of sharing
-  // that gate's ~32ms-quantized cadence. Read/paint are still hard-limited to at most one
-  // transaction per TOUCH_POST_SPI_BLACKOUT_MS by the real elapsed-time checks inside this
-  // block - only the CHECKING frequency changes. This matters because lastTouchSpiMs and
-  // lastDisplaySpiActivityMs are now stamped with the transaction's actual completion time
-  // (see their own comments), not the poll's start time - a blackout that clears mid-poll-
-  // interval (the common case, since a real SPI transaction takes measurably nonzero time)
-  // would otherwise miss that poll-interval boundary and wait a full extra ~32ms for the
-  // next quantized one, roughly doubling the slider's real read-to-paint and paint-to-read
-  // cadence versus what TOUCH_POST_SPI_BLACKOUT_MS alone requires. Checking every call
-  // (loop() cycles every ~1-2ms while brightnessOverlayOpen, via its own `delay(1)`) lets a
-  // cleared blackout get acted on almost immediately instead of rounded up. No SPI is spent
-  // by the check itself - digitalRead(TOUCH_IRQ) and the two timestamp comparisons below are
-  // free - so this doesn't reintroduce the SPI-polling cost the T_IRQ redesign eliminated.
-  if (touchReady && !TOUCH_SPI_DIAGNOSTIC_DISABLE_ALL && touchWasDown &&
-      overlayTouchTarget == OverlayTouchTarget::Slider && !touchWakeOnlyThisGesture &&
-      digitalRead(TOUCH_IRQ) == LOW)
-  {
-    const bool sliderInPostSpiBlackout = now - lastTouchSpiMs < TOUCH_POST_SPI_BLACKOUT_MS;
-    if (sliderPaintPending)
-    {
-      // A read is waiting to be painted (from this gesture's confirmed-press classification,
-      // or an earlier call through this same fast path). Wait for ITS post-SPI blackout to
-      // clear before spending the display write, so the read and the write are never
-      // SPI-adjacent - this was the actual glitch: previously both happened in one poll with
-      // no gap at all, repeating on every ~32ms poll for as long as the drag continued.
-      if (!sliderInPostSpiBlackout)
-      {
-        // Force both CS lines high before this transaction, same defensive reasoning as the
-        // read side below and the confirmed-press read above - don't assume the touch
-        // library left its own CS state exactly how the TFT library expects to find it.
-        digitalWrite(TFT_CS, HIGH);
-        digitalWrite(TOUCH_CS, HIGH);
-        previewTouchBrightness(lastTouchX);
-        lastDisplaySpiActivityMs = millis();
-        sliderPaintPending = false;
-      }
-    }
-    else if (!sliderInPostSpiBlackout && now - lastDisplaySpiActivityMs >= TOUCH_POST_SPI_BLACKOUT_MS)
-    {
-      // Symmetric to the confirmed-press read: force both CS lines high before this
-      // transaction so neither controller can still be mid-address-window, and require the
-      // display side quiet too (the previous phase's paint, if any) before spending it.
-      digitalWrite(TFT_CS, HIGH);
-      digitalWrite(TOUCH_CS, HIGH);
-      touchSpiTransactionCount++;
-      TS_Point point = touchScreen.getPoint();
-      // Re-read the clock rather than using this call's `now` - getPoint() is a real SPI
-      // transaction; stamping before it starts understates how recently touch was active.
-      lastTouchSpiMs = millis();
-      int16_t x = -1;
-      int16_t y = -1;
-      if (mapRawTouchToScreen(point.x, point.y, x, y))
-      {
-        lastTouchX = x;
-        lastTouchY = y;
-        sliderPaintPending = true;
-      }
-    }
-  }
-
+  // 2026-12-12: loop()'s top-of-iteration `now` can predate a lastDisplaySpiActivityMs stamped
+  // during server.handleClient(); (now - stamp) would then wrap to "long quiet" and let a touch
+  // read land beside that write. A fresh clock can never be older than any stamp.
+  now = millis();
   if (!touchReady || now - lastTouchPollMs < TOUCH_POLL_INTERVAL_MS)
   {
     return;
@@ -5877,13 +6646,39 @@ void handleTouchInput(uint32_t now)
     touchAcquisitionPending = false;
   }
 
+  // A press waiting to act (see pressActionPending): carry it out once the read that produced it is
+  // a full blackout window old. Nothing else this poll, so a new gesture's read can't follow
+  // this write without its own display-quiet check seeing the fresh stamp.
+  if (pressActionPending && !inPostSpiBlackout)
+  {
+    pressActionPending = false;
+    if (brightnessOverlayOpen)
+    {
+      dispatchOverlayTarget();
+    }
+    else
+    {
+      dispatchDashboardTap();
+    }
+    return;
+  }
+
   if (!touchWasDown && !touchPendingConfirm)
   {
     // Fully idle: watch T_IRQ only, zero SPI transactions.
     releaseCandidatePending = false;
+    if (touchIgnoreUntilRelease)
+    {
+      if (!irqLow)
+      {
+        touchIgnoreUntilRelease = false;
+      }
+      return;
+    }
     if (irqLow)
     {
       touchPendingConfirm = true;
+      touchConfirmAttempts = 0;
       touchDownStartMs = now;
       // Start deferring loop()'s periodic display writes immediately - see
       // touchAcquisitionPending's comment. Better to hold off a card's animation tick for a
@@ -5898,12 +6693,19 @@ void handleTouchInput(uint32_t now)
     if (!irqLow)
     {
       // Released/bounced before a confirmed sample was ever taken - noise, not a gesture.
+      // touchAcquisitionPending is left for the check at the top of this function to clear: a
+      // pressure-0 retry read may have run a moment ago, and clearing it here let loop()'s
+      // writers run in the same iteration, right beside that read (2026-12-12 review).
       touchPendingConfirm = false;
-      touchAcquisitionPending = false;
       return;
     }
 
-    // Held LOW for one full poll interval - ready to spend this gesture's one SPI read, but
+    if (now - touchDownStartMs < TOUCH_CONFIRM_SETTLE_MS)
+    {
+      return;
+    }
+
+    // Held LOW for TOUCH_CONFIRM_SETTLE_MS - ready to spend this gesture's one SPI read, but
     // only once BOTH sides of the bus have been quiet for a full blackout window. Guards
     // against touch's own recent activity (inPostSpiBlackout) as well as the display's -
     // loop() has been deferring its writes since touchAcquisitionPending went true above, so
@@ -5928,24 +6730,37 @@ void handleTouchInput(uint32_t now)
     lastTouchSpiMs = millis();
     int16_t x = -1;
     int16_t y = -1;
-    if (!mapRawTouchToScreen(point.x, point.y, x, y))
+    // point.z == 0 is the library's "too light to measure", with stale X/Y - see
+    // TOUCH_CONFIRM_MAX_ATTEMPTS.
+    if (point.z == 0 || !mapRawTouchToScreen(point.x, point.y, x, y))
     {
       // Bad sample while still genuinely held down (irqLow just confirmed it) - retry next
       // poll without resetting touchDownStartMs, so one noisy reading can't cost a real
       // long-press its timing. touchAcquisitionPending stays true so display writes remain
-      // deferred for the retry too.
+      // deferred for the retry, but only for a bounded number of tries.
+      if (++touchConfirmAttempts >= TOUCH_CONFIRM_MAX_ATTEMPTS)
+      {
+        // touchAcquisitionPending stays set: this read was just taken, and the top of this
+        // function clears it only after TOUCH_POST_SPI_BLACKOUT_MS. Clearing it here let loop()
+        // write to the TFT in the same iteration as the read - the one path where a light press
+        // bypassed the bus guard (2026-12-12 review, host test: writes permitted right after
+        // read 4).
+        touchPendingConfirm = false;
+        touchIgnoreUntilRelease = true;
+      }
       return;
     }
 
     touchPendingConfirm = false;
     touchWasDown = true;
-    touchGestureChangedBrightness = false;
     touchWakeOnlyThisGesture = false;
     longPressFired = false;
     overlayOpenedThisGesture = false;
+    pressHandledThisGesture = false;
+    pressActionPending = false;
+    expandedCardSlotAtPress = expandedCardSlot;
     releaseCandidatePending = false;
     overlayTouchTarget = OverlayTouchTarget::None;
-    sliderPaintPending = false;
     lastTouchX = x;
     lastTouchY = y;
 
@@ -5957,7 +6772,7 @@ void handleTouchInput(uint32_t now)
     portEXIT_CRITICAL(&displaySettingsMux);
     if (!screenOn)
     {
-      setDisplaySettingsLocal(brightness, true, "receiver-touch");
+      applyDisplaySettingsFromTouch(brightness, true);
       displayDirty = true;
       touchWakeOnlyThisGesture = true;
       return; // Wake-only first touch; never activate a hidden control.
@@ -5968,49 +6783,49 @@ void handleTouchInput(uint32_t now)
       // Classified exactly once, from this gesture's one confirmed press coordinate - see
       // overlayTouchTarget's own comment for why this must never be redone from a later
       // sample. Geometry matches the release handler's own hit-tests further down exactly.
-      const int panelX = 34;
-      const int panelY = 54;
-      const int panelW = tft.width() - panelX * 2;
-      const int panelH = tft.height() - panelY - 24;
-      const int sliderX = panelX + 58;
-      const int sliderY = panelY + 82;
-      const int sliderW = panelW - 116;
-      const int buttonY = panelY + panelH - 50;
-      if (pointInside(x, y, panelX + 4, sliderY - 14, 52, 48))
+      const BrightnessOverlayLayout l = brightnessOverlayLayout();
+      const int panelX = l.panelX;
+      const int panelY = l.panelY;
+      const int panelW = l.panelW;
+      const int panelH = l.panelH;
+      const int buttonY = l.buttonY;
+      if (pointInside(x, y, l.minusX - 8, l.stepY - 8, l.stepW + 16, l.stepH + 16))
       {
         overlayTouchTarget = OverlayTouchTarget::Minus;
       }
-      else if (pointInside(x, y, panelX + panelW - 56, sliderY - 14, 52, 48))
+      else if (pointInside(x, y, l.plusX - 8, l.stepY - 8, l.stepW + 16, l.stepH + 16))
       {
         overlayTouchTarget = OverlayTouchTarget::Plus;
       }
-      else if (pointInside(x, y, sliderX - 12, sliderY - 20, sliderW + 24, 56))
-      {
-        // Paint deferred to a later poll instead of done inline here - see
-        // sliderPaintPending's own comment. x/y are already this gesture's confirmed-press
-        // read (just stored into lastTouchX/lastTouchY above), so no extra SPI transaction
-        // is needed to have a value ready to paint.
-        overlayTouchTarget = OverlayTouchTarget::Slider;
-        sliderPaintPending = true;
-      }
-      else if (pointInside(x, y, panelX + 8, buttonY - 6, 128, 46))
+      else if (pointInside(x, y, l.screenX - 6, buttonY - 6, l.buttonW + 12, l.buttonH + 12))
       {
         overlayTouchTarget = OverlayTouchTarget::Screen;
       }
-      else if (pointInside(x, y, panelX + (panelW - 110) / 2 - 4, buttonY - 6, 118, 46))
+      else if (pointInside(x, y, l.soundX - 6, buttonY - 6, l.buttonW + 12, l.buttonH + 12))
       {
         overlayTouchTarget = OverlayTouchTarget::Sound;
       }
-      else if (pointInside(x, y, panelX + panelW - 112, panelY + 4, 104, 42))
+      else if (pointInside(x, y, l.flipX - 8, l.flipY - 6, l.flipW + 16, l.flipH + 12))
       {
         overlayTouchTarget = OverlayTouchTarget::Flip;
       }
-      else if (pointInside(x, y, panelX + panelW - 112, buttonY - 6, 104, 46) || !pointInside(x, y, panelX, panelY, panelW, panelH))
+      else if (pointInside(x, y, l.closeX - 6, buttonY - 6, l.buttonW + 12, l.buttonH + 12) || !pointInside(x, y, panelX, panelY, panelW, panelH))
       {
         overlayTouchTarget = OverlayTouchTarget::Close;
       }
-      // else: dead space inside the panel - stays None, a no-op at release, matching the
-      // pre-existing behavior of a tap that hit none of the known controls.
+      // else: dead space inside the panel - stays None, a no-op.
+
+      pressHandledThisGesture = true;
+      pressActionPending = overlayTouchTarget != OverlayTouchTarget::None;
+      if (overlayTouchTarget == OverlayTouchTarget::Minus || overlayTouchTarget == OverlayTouchTarget::Plus)
+      {
+        // Backlight now (no SPI), percentage with the pending action.
+        applyDisplaySettingsFromTouch(steppedBrightness(brightness, overlayTouchTarget == OverlayTouchTarget::Plus), true);
+      }
+    }
+    else
+    {
+      pressActionPending = true;
     }
     return;
   }
@@ -6018,27 +6833,31 @@ void handleTouchInput(uint32_t now)
   // touchWasDown == true: an already-confirmed, active gesture.
   if (irqLow)
   {
-    // Still held. Cancel any release candidate in progress without resetting
-    // touchDownStartMs - see TOUCH_RELEASE_STABLE_MS's comment. No SPI transaction here at
-    // all unless the brightness slider is actively being dragged (below) - this is the whole
-    // point of the redesign: a plain tap or long-press spends zero further SPI time while held.
+    // Still held. Cancel any release candidate in progress, restarting the hold only after a real
+    // break in contact - see TOUCH_HOLD_BREAK_MS's comment. No SPI transaction here at
+    // all - this is the whole point of the redesign: a tap or long-press spends zero further SPI
+    // time while held.
+    if (releaseCandidatePending && now - releaseCandidateSinceMs >= TOUCH_HOLD_BREAK_MS)
+    {
+      touchDownStartMs = now;
+    }
     releaseCandidatePending = false;
 
-    if (!touchWakeOnlyThisGesture && !longPressFired && now - touchDownStartMs >= TOUCH_LONG_PRESS_MS)
+    // Not while the hold window is open: a long-press does nothing there, and firing it would
+    // swallow a slow tap on - or + (2026-12-11 review).
+    if (!touchWakeOnlyThisGesture && !longPressFired && !pressHandledThisGesture && !brightnessOverlayOpen &&
+        now - touchDownStartMs >= TOUCH_LONG_PRESS_MS)
     {
       // Fires once, mid-hold - see longPressFired's own comment. The release handler below
       // checks longPressFired and does nothing further for this contact either way, so
       // wherever the finger happens to lift (including right over a button that didn't
-      // exist a moment ago) can't also act on it. overlayOpenedThisGesture additionally stops
-      // the SAME held contact from being read as a slider-drag on the panel that just
-      // appeared under it, on the very next poll while still held. Pure timestamp check - no
-      // SPI transaction needed to fire a long-press.
+      // exist a moment ago) can't also act on it. Pure timestamp check - no SPI transaction
+      // needed to fire a long-press.
       longPressFired = true;
       // Snapshot before calling - handleDashboardLongPress() is a no-op (early-returns with
       // no draw) if the overlay this same held contact already opened, or was already open
       // for some other reason, so only stamp lastDisplaySpiActivityMs when a draw actually
-      // happened. The stale stamp this replaces cost a Slider-target gesture a spurious extra
-      // ~32ms of read/paint blackout once per drag, right at the 550ms long-press mark.
+      // happened.
       bool overlayWasOpenBeforeLongPress = brightnessOverlayOpen;
       handleDashboardLongPress();
       if (!overlayWasOpenBeforeLongPress && brightnessOverlayOpen)
@@ -6052,9 +6871,6 @@ void handleTouchInput(uint32_t now)
       return;
     }
 
-    // Live slider drag is handled by the fast path at the top of this function instead of
-    // here - see that block's own comment for why the normal TOUCH_POLL_INTERVAL_MS-gated
-    // cadence below isn't fine-grained enough for it.
     return;
   }
 
@@ -6066,10 +6882,9 @@ void handleTouchInput(uint32_t now)
     return;
   }
 
-  // Qualify the release before acting on it - require TOUCH_RELEASE_STABLE_MS of continuous
-  // "T_IRQ high" first. See that constant's own comment for why (contact bounce on this
-  // resistive panel can otherwise fire the tap/collapse action 2-3 times for one physical
-  // press). This is now a pure GPIO+timestamp debounce - no SPI transaction involved at all.
+  // Qualify the release: TOUCH_RELEASE_STABLE_MS of continuous "T_IRQ high" ends the gesture and
+  // re-arms the panel. See that constant's own comment (contact bounce on this resistive panel can
+  // otherwise fire the tap/collapse action 2-3 times for one physical press). This is a pure GPIO+timestamp debounce - no SPI transaction involved at all.
   if (!releaseCandidatePending)
   {
     releaseCandidatePending = true;
@@ -6082,143 +6897,7 @@ void handleTouchInput(uint32_t now)
   }
   releaseCandidatePending = false;
   touchWasDown = false;
-  // If the finger lifted with a read still waiting to be painted, drop it rather than paint
-  // it here - release processing has its own timing-sensitive blackout requirements, and the
-  // dropped sample is at most one ~32ms-old position behind whatever was last actually
-  // painted (see sliderPaintPending's own comment).
-  sliderPaintPending = false;
-
-  if (touchWakeOnlyThisGesture)
-  {
-    touchWakeOnlyThisGesture = false;
-    return;
-  }
-
-  if (longPressFired)
-  {
-    return;
-  }
-
-  if (!brightnessOverlayOpen)
-  {
-    bool dashboardControlsAllowed = true;
-#if TREEBEARD_ENABLE_WIFI
-    dashboardControlsAllowed = !wifiSetupPortalActive && pendingRestartMs == 0;
-    if (wifiSetupPortalActive && pendingRestartMs == 0)
-    {
-      // The setup screen's only control. A generous margin around the drawn button, since a
-      // corner of a resistive panel inside an enclosure lip is not a precise place to tap.
-      int flipX, flipY, flipW, flipH;
-      setupFlipButtonRect(flipX, flipY, flipW, flipH);
-      if (pointInside(lastTouchX, lastTouchY, flipX - 12, flipY - 12, flipW + 24, flipH + 20))
-      {
-        setDisplayFlippedLocal(!displayFlipped);
-      }
-      return;
-    }
-#endif
-    if (dashboardControlsAllowed)
-    {
-      // Immediate, no deferral - the old design queued every tap for up to 650ms to see
-      // whether a second one followed. With that gesture gone (long-press owns the overlay
-      // now), a plain tap can just act on release.
-      handleDashboardSingleTap(lastTouchX, lastTouchY);
-      lastDisplaySpiActivityMs = millis();
-    }
-    return;
-  }
-
-  if (touchGestureChangedBrightness)
-  {
-    uint8_t brightness;
-    portENTER_CRITICAL(&displaySettingsMux);
-    brightness = displaySettings.brightnessPercent;
-    portEXIT_CRITICAL(&displaySettingsMux);
-    setDisplaySettingsLocal(brightness, true, "receiver-touch");
-    // Only the value/slider changed - see drawBrightnessSliderRow()'s own comment for why a
-    // full-panel repaint here is exactly the flashing anti-pattern it exists to avoid.
-    drawBrightnessSliderRow(brightness, true);
-    lastDisplaySpiActivityMs = millis();
-    return;
-  }
-  uint8_t brightness;
-  bool screenOn;
-  portENTER_CRITICAL(&displaySettingsMux);
-  brightness = displaySettings.brightnessPercent;
-  screenOn = displaySettings.screenOn;
-  portEXIT_CRITICAL(&displaySettingsMux);
-
-  // Dispatch on the target LATCHED at this gesture's one confirmed press (see
-  // overlayTouchTarget's own comment) - never re-derived from lastTouchX/lastTouchY here.
-  // Re-deriving from the current (possibly-drifted, or merged-gesture-stale) coordinate was
-  // the actual bug: a button-origin gesture could resolve here as "outside the panel" and
-  // close the overlay instead of acting on the button the user was still on.
-  switch (overlayTouchTarget)
-  {
-    case OverlayTouchTarget::Minus:
-    {
-      // Only the slider row changed - see drawBrightnessSliderRow()'s comment.
-      uint8_t newBrightness = (uint8_t)max(1, (int)brightness - 10);
-      setDisplaySettingsLocal(newBrightness, true, "receiver-touch");
-      drawBrightnessSliderRow(newBrightness, true);
-      lastDisplaySpiActivityMs = millis();
-      break;
-    }
-    case OverlayTouchTarget::Plus:
-    {
-      uint8_t newBrightness = (uint8_t)min(100, (int)brightness + 10);
-      setDisplaySettingsLocal(newBrightness, true, "receiver-touch");
-      drawBrightnessSliderRow(newBrightness, true);
-      lastDisplaySpiActivityMs = millis();
-      break;
-    }
-    case OverlayTouchTarget::Screen:
-    {
-      bool newScreenOn = !screenOn;
-      setDisplaySettingsLocal(brightness, newScreenOn, "receiver-touch");
-      if (!screenOn)
-      {
-        // Only this button's own color/label changed - see
-        // drawBrightnessScreenButtonRow()'s comment.
-        drawBrightnessScreenButtonRow(newScreenOn);
-        lastDisplaySpiActivityMs = millis();
-      }
-      break;
-    }
-    case OverlayTouchTarget::Sound:
-      setSoundEnabledLocal(!soundEnabled);
-      // Only this button's own color/label changed - see drawBrightnessSoundButtonRow()'s
-      // comment. setSoundEnabledLocal() updates the soundEnabled global synchronously, so it
-      // already reflects the new state here.
-      drawBrightnessSoundButtonRow(soundEnabled);
-      lastDisplaySpiActivityMs = millis();
-      break;
-    case OverlayTouchTarget::Flip:
-      // Leaves the overlay open, repainted the new way up, so a wrong guess is one more tap
-      // on the same button (which is now on the opposite physical side).
-      setDisplayFlippedLocal(!displayFlipped);
-      break;
-    case OverlayTouchTarget::Close:
-      brightnessOverlayOpen = false;
-      // Not displayDirty=true - that would force a full renderUi() (re-read/parse ui.json,
-      // fillScreen, redraw the header, rebuild every card) purely to erase this modal, which
-      // is exactly the "whole display refreshes"/visible flash the surgical-redraw rule
-      // exists to avoid. restoreCardsFromCache() gets the same visual result (every card's
-      // real content is back, correctly) from PlantArtSlot's own cache alone - see its
-      // comment. Also a genuinely large write burst, so tracked by lastDisplaySpiActivityMs
-      // the same as loop()'s three periodic writers.
-      restoreCardsFromCache();
-      lastDisplaySpiActivityMs = millis();
-      break;
-    case OverlayTouchTarget::Slider:
-    case OverlayTouchTarget::None:
-    default:
-      // Slider: any real drag already committed via touchGestureChangedBrightness above: a
-      // release reaching here means the press landed in the slider region but never moved
-      // enough to preview a value - a no-op is the right behavior (same as before this fix).
-      // None: dead space inside the panel - always was a no-op.
-      break;
-  }
+  touchWakeOnlyThisGesture = false;
 }
 
 // Resolves the dry/wet bounds to actually use for a card: the self-learned
@@ -6239,7 +6918,8 @@ void resolveMoistureBounds(
   bool& outCalibrated,
   bool& outPending,
   bool& outRegion,
-  bool& outUncertain
+  bool& outUncertain,
+  bool& outOutOfSoil
 )
 {
   bool autoEnabled = moistureConfig["auto"] | false;
@@ -6255,6 +6935,7 @@ void resolveMoistureBounds(
     outPending = false;
     outRegion = learned.region;
     outUncertain = false;
+    outOutOfSoil = false;
     return;
   }
 
@@ -6275,6 +6956,7 @@ void resolveMoistureBounds(
   outCalibrated = false;
   outUncertain = autoEnabled && hasLearnedState && learned.uncertain;
   outPending = autoEnabled && !outUncertain;
+  outOutOfSoil = autoEnabled && hasLearnedState && learned.outOfSoil;
   outRegion = false;
 }
 
@@ -6303,18 +6985,18 @@ void refreshSlotMoistureBounds(PlantArtSlot& slot)
     slot.wet = learned.wetBound;
     slot.calibrated = true;
     slot.region = learned.region;
-    slot.rangeTrendWarn = learned.dryBoundTrendingLower;
     slot.pending = false;
     slot.uncertain = false;
+    slot.outOfSoil = false;
     return;
   }
   slot.dry = slot.manualDry;
   slot.wet = slot.manualWet;
   slot.calibrated = false;
   slot.region = false;
-  slot.rangeTrendWarn = false;
   slot.uncertain = slot.autoEnabled && hasLearnedState && learned.uncertain;
   slot.pending = slot.autoEnabled && !slot.uncertain;
+  slot.outOfSoil = slot.autoEnabled && hasLearnedState && learned.outOfSoil;
 }
 
 // 0-100 is exactly the historical dry-to-wet range, same as it has always been - 0 at the
@@ -6369,12 +7051,15 @@ const uint8_t MOISTURE_BAR_NEGATIVE_WIDTH_PERCENT = 30;
 // routine, so it promises a window, not "the best time for the plant"):
 //   "--"           no recent measurement
 //   LEARNING       auto on, the cloud has not learned this pot yet
+//   NOT IN SOIL    auto on, an MSV4 probe's latest readings are in air (LEARNING once it is back)
 //   UNCERTAIN      auto on, the probe was disturbed after learning; until the next watering
 //   WATER NOW      below the learned watering line (the warning colour arrives with it)
 //   a percent      once learned; the raw number when auto is off
 const char MOISTURE_WATER_NOW_TEXT[] = "WATER NOW";
 const char MOISTURE_LEARNING_TEXT[] = "LEARNING";
 const char MOISTURE_UNCERTAIN_TEXT[] = "UNCERTAIN";
+const char MOISTURE_OUT_OF_SOIL_TEXT[] = "NOT IN SOIL";
+static_assert(sizeof(MOISTURE_OUT_OF_SOIL_TEXT) <= MOISTURE_TEXT_SIZE, "a moisture word is cut short");
 
 // Whether a card's moisture (its number, its colour, its water-now range and its blink) is too old
 // to show. A probe that keeps advertising only FAILED measurements is reachable, but its last
@@ -6387,11 +7072,15 @@ bool moistureStale(const SensorReading* reading)
 }
 
 void formatMoistureText(char* out, size_t outSize, bool stale, bool calibrated, bool region, bool pending, bool uncertain,
-                        int16_t percent, uint16_t rawMoisture)
+                        bool outOfSoil, int16_t percent, uint16_t rawMoisture)
 {
   if (stale)
   {
     strlcpy(out, "--", outSize);
+  }
+  else if (outOfSoil)
+  {
+    strlcpy(out, MOISTURE_OUT_OF_SOIL_TEXT, outSize);
   }
   else if (uncertain)
   {
@@ -6417,11 +7106,12 @@ void formatMoistureText(char* out, size_t outSize, bool stale, bool calibrated, 
 }
 
 // A word state and the row's "Moisture" label do not fit side by side on a four-column card
-// (98 px inside; "WATER NOW" alone is 54 px), so the label gives way to any of them.
+// (98 px inside; "WATER NOW" alone is 54 px, "NOT IN SOIL" 66 px), so the label gives way to any of them.
 bool moistureRowShowsLabel(const char* moistureText)
 {
   return moistureText == nullptr || (strcmp(moistureText, MOISTURE_WATER_NOW_TEXT) != 0 &&
-    strcmp(moistureText, MOISTURE_LEARNING_TEXT) != 0 && strcmp(moistureText, MOISTURE_UNCERTAIN_TEXT) != 0);
+    strcmp(moistureText, MOISTURE_LEARNING_TEXT) != 0 && strcmp(moistureText, MOISTURE_UNCERTAIN_TEXT) != 0 &&
+    strcmp(moistureText, MOISTURE_OUT_OF_SOIL_TEXT) != 0);
 }
 
 // Moisture semantics: 0-100 (the full learned dry-to-wet range) is normal, exactly as it has
@@ -7094,7 +7784,8 @@ void drawPlantCard(
   bool pending;
   bool region;
   bool uncertain;
-  resolveMoistureBounds(moistureConfig, card, sensorId, 120, 175, dry, wet, calibrated, pending, region, uncertain);
+  bool outOfSoil;
+  resolveMoistureBounds(moistureConfig, card, sensorId, 120, 175, dry, wet, calibrated, pending, region, uncertain, outOfSoil);
 
   const bool validSensor = sensorId > 0 && sensorId <= MAX_SENSOR_ID;
   SensorReading readingSnapshot;
@@ -7117,7 +7808,7 @@ void drawPlantCard(
   // Auto-cal-derived bounds in use: show percent instead of the raw sensor value, as a
   // visual "calibration done" signal (see docs/STATUS_HANDOFF.md's redesign item 5).
   char moistureText[MOISTURE_TEXT_SIZE];
-  formatMoistureText(moistureText, sizeof(moistureText), stale, calibrated, region, pending, uncertain, moisturePct, stale ? 0 : reading->moisture);
+  formatMoistureText(moistureText, sizeof(moistureText), stale, calibrated, region, pending, uncertain, outOfSoil, moisturePct, stale ? 0 : reading->moisture);
 
   if (h < 76)
   {
@@ -7172,12 +7863,13 @@ void drawPlantCardDataOnly(PlantArtSlot& slot)
   tft.drawRoundRect(x, y, w, h, 5, stale ? slot.mutedColor : moistureColor);
 
   char moistureText[MOISTURE_TEXT_SIZE];
-  formatMoistureText(moistureText, sizeof(moistureText), stale, slot.calibrated, slot.region, slot.pending, slot.uncertain, moisturePct, stale ? 0 : reading->moisture);
+  formatMoistureText(moistureText, sizeof(moistureText), stale, slot.calibrated, slot.region, slot.pending, slot.uncertain, slot.outOfSoil, moisturePct, stale ? 0 : reading->moisture);
 
   const bool moistureValueChanged = !slot.metricsInitialized || stale != slot.lastMoistureStale ||
     slot.calibrated != slot.lastMoistureCalibrated ||
     slot.region != slot.lastMoistureRegion ||
     slot.pending != slot.lastMoisturePending || slot.uncertain != slot.lastMoistureUncertain ||
+    slot.outOfSoil != slot.lastMoistureOutOfSoil ||
     (!stale && (reading->moisture != slot.lastMoistureRaw || moisturePct != slot.lastMoisturePct));
   const bool moistureColorChanged = moistureColor != slot.lastMoistureColor;
   const bool batteryValueChanged = !slot.metricsInitialized || batteryPct != slot.lastBatteryPct;
@@ -7197,6 +7889,7 @@ void drawPlantCardDataOnly(PlantArtSlot& slot)
     slot.lastMoistureRegion = slot.region;
     slot.lastMoisturePending = slot.pending;
     slot.lastMoistureUncertain = slot.uncertain;
+    slot.lastMoistureOutOfSoil = slot.outOfSoil;
     slot.lastMoistureColor = moistureColor;
     slot.lastBatteryPct = batteryPct;
     return;
@@ -7272,6 +7965,7 @@ void drawPlantCardDataOnly(PlantArtSlot& slot)
   slot.lastMoistureRegion = slot.region;
   slot.lastMoisturePending = slot.pending;
   slot.lastMoistureUncertain = slot.uncertain;
+  slot.lastMoistureOutOfSoil = slot.outOfSoil;
   slot.lastMoistureColor = moistureColor;
   slot.lastBatteryPct = batteryPct;
 }
@@ -7315,7 +8009,11 @@ void restoreCardsFromCache()
     }
     if (i == expandedCardSlot)
     {
-      expandPlantCardInPlace(artSlots[i]);
+      // The full detail painter, not expandPlantCardInPlace(): that one assumes the card's
+      // header, border and moisture row are still on screen and paints only the diagnostic band
+      // (on a compact card, only the signal dot). The modal and the fill above just erased them
+      // (2026-12-12 review: open diagnostics, long-press, close -> a damaged expanded card).
+      drawPlantCardDetail(artSlots[i]);
       continue;
     }
     PlantArtSlot& slot = artSlots[i];
@@ -7360,6 +8058,43 @@ void drawDetailStatRow(int leftX, int rightX, int y, const char* label, const ch
   drawTextRight(value, rightX, y, 1, valueColor, backgroundColor);
 }
 
+// Four bars rising left to right, bottom-aligned with a size-1 text row at y (glyph rows y..y+7),
+// ending at rightX. Lit bars take the signal colour, the rest the muted colour, so "no data"
+// still shows the empty outline of the icon.
+const int SIGNAL_BARS_W = 15; // 4 bars x 3 px + 3 gaps x 1 px
+
+void drawSignalBars(int rightX, int y, uint8_t bars, uint16_t litColor, uint16_t unlitColor)
+{
+  const int left = rightX - SIGNAL_BARS_W;
+  for (uint8_t i = 0; i < 4; i++)
+  {
+    const int barH = 2 * (i + 1);
+    tft.fillRect(left + i * 4, y + 8 - barH, 3, barH, i < bars ? litColor : unlitColor);
+  }
+}
+
+// The Signal row: label left, then the bars, then the dBm value right-aligned. The label falls
+// back to "RSSI" where the column is too narrow for "Signal" beside the icon and the value.
+void drawSignalStatRow(int leftX, int rightX, int y, const char* rssiText, uint8_t bars, uint16_t labelColor, uint16_t valueColor, uint16_t backgroundColor)
+{
+  const int valueW = textPixelWidth(rssiText, 1);
+  const int barsRight = rightX - valueW - 4;
+  const char* label = leftX + textPixelWidth("Signal", 1) + 4 <= barsRight - SIGNAL_BARS_W ? "Signal" : "RSSI";
+  drawTextLeft(label, leftX, y, 1, labelColor, backgroundColor);
+  drawSignalBars(barsRight, y, bars, valueColor, labelColor);
+  drawTextRight(rssiText, rightX, y, 1, valueColor, backgroundColor);
+}
+
+void drawSignalStatRowIfChanged(bool changed, int leftX, int rightX, int y, const char* rssiText, uint8_t bars, uint16_t labelColor, uint16_t valueColor, uint16_t backgroundColor)
+{
+  if (!changed)
+  {
+    return;
+  }
+  tft.fillRect(leftX, y - 1, rightX - leftX, 10, backgroundColor);
+  drawSignalStatRow(leftX, rightX, y, rssiText, bars, labelColor, valueColor, backgroundColor);
+}
+
 // Data-only counterpart to drawDetailStatRow() - see the display-surgical-redraw skill.
 // Only clears+redraws this one row's own rect, and only when `changed` is true, so a
 // periodic refresh never touches a row whose value didn't move.
@@ -7388,11 +8123,14 @@ void computeDetailStats(PlantArtSlot& slot, PlantDetailStats& s)
     s.moistureColor = applyLowMoistureBlink(s.moistureColor, slot.dangerColor, slot.mutedColor);
   }
   s.batteryColor = batteryHealthColor(s.batteryPct, slot.activeColor, slot.warningColor, slot.dangerColor, slot.mutedColor);
-  formatMoistureText(s.moistureText, sizeof(s.moistureText), s.stale, slot.calibrated, slot.region, slot.pending, slot.uncertain, s.moisturePct, s.rawMoisture);
+  formatMoistureText(s.moistureText, sizeof(s.moistureText), s.stale, slot.calibrated, slot.region, slot.pending, slot.uncertain, slot.outOfSoil, s.moisturePct, s.rawMoisture);
   s.hasSignal = reading != nullptr && reading->seen;
   const int rssi = s.hasSignal ? reading->rssi : 0;
   s.signalColor = !s.hasSignal ? slot.mutedColor : (rssi >= -75 ? slot.activeColor : (rssi >= -90 ? slot.warningColor : slot.dangerColor));
   s.signalLabel = !s.hasSignal ? "No data" : (rssi >= -75 ? "Strong" : (rssi >= -90 ? "Usable" : "Weak"));
+  // 2026-12-11: phone-style bars beside the dBm value. The -75/-90 edges are the same ones the
+  // colour and the label above already use; -65 splits "Strong" into three and four bars.
+  s.signalBars = !s.hasSignal ? 0 : (rssi >= -65 ? 4 : (rssi >= -75 ? 3 : (rssi >= -90 ? 2 : 1)));
   if (s.hasSignal)
   {
     snprintf(s.rssiText, sizeof(s.rssiText), "%ddBm", rssi);
@@ -7409,6 +8147,13 @@ void computeDetailStats(PlantArtSlot& slot, PlantDetailStats& s)
   {
     strlcpy(s.ageText, "--", sizeof(s.ageText));
   }
+  s.measuredText[0] = '\0';
+  if (reading != nullptr && reading->msv4 && reading->moistureSeen)
+  {
+    s.measuredText[0] = '>';
+    char* age = s.measuredText + (reading->msv4MeasuredAtLeast ? 1 : 0);
+    formatAgeText(millis() - reading->msv4MeasuredMs, age, sizeof(s.measuredText) - 1);
+  }
   snprintf(s.wakeText, sizeof(s.wakeText), "%lu", reading != nullptr ? (unsigned long)reading->wake : 0UL);
   uint32_t expected = reading != nullptr ? reading->received + reading->missedTotal : 0;
   if (expected > 0)
@@ -7422,7 +8167,6 @@ void computeDetailStats(PlantArtSlot& slot, PlantDetailStats& s)
   snprintf(s.receivedText, sizeof(s.receivedText), "%lu", reading != nullptr ? (unsigned long)reading->received : 0UL);
   snprintf(s.missedText, sizeof(s.missedText), "%lu", reading != nullptr ? (unsigned long)reading->missedTotal : 0UL);
   snprintf(s.probeText, sizeof(s.probeText), "%u", slot.sensorId);
-  snprintf(s.rangeText, sizeof(s.rangeText), "%d-%d", slot.dry, slot.wet);
   s.hasRaw = reading != nullptr && reading->hasRaw;
   if (s.hasRaw && reading->wideRaw && reading->msv4)
   {
@@ -7457,12 +8201,11 @@ void seedDetailDiagnosticCache(PlantArtSlot& slot, const PlantDetailStats& s)
   slot.lastDetailSignalColor = s.signalColor;
   strlcpy(slot.lastDetailRssiText, s.rssiText, sizeof(slot.lastDetailRssiText));
   strlcpy(slot.lastDetailAgeText, s.ageText, sizeof(slot.lastDetailAgeText));
+  strlcpy(slot.lastDetailMeasuredText, s.measuredText, sizeof(slot.lastDetailMeasuredText));
   strlcpy(slot.lastDetailWakeText, s.wakeText, sizeof(slot.lastDetailWakeText));
   strlcpy(slot.lastDetailLossText, s.lossText, sizeof(slot.lastDetailLossText));
   strlcpy(slot.lastDetailReceivedText, s.receivedText, sizeof(slot.lastDetailReceivedText));
   strlcpy(slot.lastDetailMissedText, s.missedText, sizeof(slot.lastDetailMissedText));
-  strlcpy(slot.lastDetailRangeText, s.rangeText, sizeof(slot.lastDetailRangeText));
-  slot.lastDetailRangeTrendWarn = slot.rangeTrendWarn;
   strlcpy(slot.lastDetailRawText, s.rawText, sizeof(slot.lastDetailRawText));
   slot.lastDetailCharging = s.rawCharging;
 }
@@ -7480,6 +8223,7 @@ void seedDetailCache(PlantArtSlot& slot, const PlantDetailStats& s)
   slot.lastMoistureRegion = slot.region;
   slot.lastMoisturePending = slot.pending;
   slot.lastMoistureUncertain = slot.uncertain;
+  slot.lastMoistureOutOfSoil = slot.outOfSoil;
   slot.lastMoistureColor = s.moistureColor;
   slot.lastBatteryPct = s.batteryPct;
   seedDetailDiagnosticCache(slot, s);
@@ -7498,18 +8242,15 @@ void drawPlantCardDetailInfoBand(PlantArtSlot& slot, const PlantDetailStats& s)
   const int infoH = max(24, h - 57);
   const int infoBottom = infoY + infoH;
   const int rightX = x + w - 7;
-  // See drawPlantCardDetailDataOnly()'s matching comment: recolors the Range row's
-  // value when the learned dry bound has been trending lower, instead of adding a new row.
-  const uint16_t rangeValueColor = slot.rangeTrendWarn ? slot.warningColor : slot.textColor;
 
   // This is the exact region previously owned by the animated sprite. Clearing only
   // this band removes the old pose without touching any neighboring card or metric row.
   tft.fillRect(x + 7, infoY, w - 14, infoH, slot.surfaceColor);
   if (w < 200)
   {
-    const int rowStep = clampInt(infoH / 7, 12, 20);
+    const int rowStep = clampInt(infoH / 6, 12, 20);
     int rowY = infoY;
-    drawDetailStatRow(x + 7, rightX, rowY, "RSSI", s.rssiText, slot.mutedColor, s.signalColor, slot.surfaceColor);
+    drawSignalStatRow(x + 7, rightX, rowY, s.rssiText, s.signalBars, slot.mutedColor, s.signalColor, slot.surfaceColor);
     rowY += rowStep;
     if (rowY + 8 <= infoBottom)
     {
@@ -7531,9 +8272,9 @@ void drawPlantCardDetailInfoBand(PlantArtSlot& slot, const PlantDetailStats& s)
       drawDetailStatRow(x + 7, rightX, rowY, "Probe", s.probeText, slot.mutedColor, slot.textColor, slot.surfaceColor);
       rowY += rowStep;
     }
-    if (rowY + 8 <= infoBottom)
+    if (s.measuredText[0] != '\0' && rowY + 8 <= infoBottom)
     {
-      drawDetailStatRow(x + 7, rightX, rowY, "Range", s.rangeText, slot.mutedColor, rangeValueColor, slot.surfaceColor);
+      drawDetailStatRow(x + 7, rightX, rowY, "Measured", s.measuredText, slot.mutedColor, slot.textColor, slot.surfaceColor);
     }
   }
   else
@@ -7544,7 +8285,7 @@ void drawPlantCardDetailInfoBand(PlantArtSlot& slot, const PlantDetailStats& s)
     const int rowStep = clampInt(infoH / 5, 14, 30);
     int rowY = infoY + 2;
     drawDetailStatRow(x + 7, col1RightX, rowY, "Probe", s.probeText, slot.mutedColor, slot.textColor, slot.surfaceColor);
-    drawDetailStatRow(col2X, rightX, rowY, "RSSI", s.rssiText, slot.mutedColor, s.signalColor, slot.surfaceColor);
+    drawSignalStatRow(col2X, rightX, rowY, s.rssiText, s.signalBars, slot.mutedColor, s.signalColor, slot.surfaceColor);
     rowY += rowStep;
     if (rowY + 8 <= infoBottom)
     {
@@ -7561,7 +8302,10 @@ void drawPlantCardDetailInfoBand(PlantArtSlot& slot, const PlantDetailStats& s)
     if (rowY + 8 <= infoBottom)
     {
       drawDetailStatRow(x + 7, col1RightX, rowY, "Loss", s.lossText, slot.mutedColor, slot.textColor, slot.surfaceColor);
-      drawDetailStatRow(col2X, rightX, rowY, "Range", s.rangeText, slot.mutedColor, rangeValueColor, slot.surfaceColor);
+      if (s.measuredText[0] != '\0')
+      {
+        drawDetailStatRow(col2X, rightX, rowY, "Measured", s.measuredText, slot.mutedColor, slot.textColor, slot.surfaceColor);
+      }
       rowY += rowStep;
     }
     if (s.hasRaw && rowY + 8 <= infoBottom)
@@ -7573,7 +8317,7 @@ void drawPlantCardDetailInfoBand(PlantArtSlot& slot, const PlantDetailStats& s)
 }
 
 // Tap-to-expand detail view, full paint: replaces one plant card in place with a richer
-// readout (signal, age, wake/loss counters, moisture range) similar to the phone app's
+// readout (signal, age, wake/loss counters) similar to the phone app's
 // Diagnostics tab - see handleDashboardSingleTap(). Reuses the exact art-region geometry
 // drawPlantArtInCard() would have used (y + 24, height max(24, h - 57)) so the extra rows
 // sit exactly where the sprite used to be, instead of inventing a separate layout system -
@@ -7708,6 +8452,7 @@ void drawPlantCardDetailDataOnly(PlantArtSlot& slot)
     slot.calibrated != slot.lastMoistureCalibrated ||
     slot.region != slot.lastMoistureRegion ||
     slot.pending != slot.lastMoisturePending || slot.uncertain != slot.lastMoistureUncertain ||
+    slot.outOfSoil != slot.lastMoistureOutOfSoil ||
     (!s.stale && (s.rawMoisture != slot.lastMoistureRaw || s.moisturePct != slot.lastMoisturePct));
   const bool moistureColorChanged = s.moistureColor != slot.lastMoistureColor;
   const bool batteryValueChanged = !slot.metricsInitialized || s.batteryPct != slot.lastBatteryPct;
@@ -7737,25 +8482,18 @@ void drawPlantCardDetailDataOnly(PlantArtSlot& slot)
 
   const bool rssiChanged = strcmp(s.rssiText, slot.lastDetailRssiText) != 0;
   const bool ageChanged = strcmp(s.ageText, slot.lastDetailAgeText) != 0;
+  const bool measuredChanged = s.measuredText[0] != '\0' && strcmp(s.measuredText, slot.lastDetailMeasuredText) != 0;
   const bool wakeChanged = strcmp(s.wakeText, slot.lastDetailWakeText) != 0;
   const bool lossChanged = strcmp(s.lossText, slot.lastDetailLossText) != 0;
   const bool receivedChanged = strcmp(s.receivedText, slot.lastDetailReceivedText) != 0;
   const bool missedChanged = strcmp(s.missedText, slot.lastDetailMissedText) != 0;
-  const bool rangeChanged = strcmp(s.rangeText, slot.lastDetailRangeText) != 0 ||
-    slot.rangeTrendWarn != slot.lastDetailRangeTrendWarn;
   const bool rawChanged = strcmp(s.rawText, slot.lastDetailRawText) != 0 || s.rawCharging != slot.lastDetailCharging;
-  // Recolors the Range row's value (instead of a whole new row) when the learned dry
-  // bound has been drifting lower window-over-window (see msv2_read_sensor_auto_calibration's
-  // bucketed trend and receiver-snapshot's deriveAutoCal) - an informational nudge, not
-  // an alert, so it reuses the diagnostic row already showing the range rather than
-  // adding a new one to the fixed row budget every card size already has to fit.
-  const uint16_t rangeValueColor = slot.rangeTrendWarn ? slot.warningColor : slot.textColor;
 
   if (w < 200)
   {
-    const int rowStep = clampInt(infoH / 7, 12, 20);
+    const int rowStep = clampInt(infoH / 6, 12, 20);
     int rowY = infoY;
-    drawDetailStatRowIfChanged(rssiChanged || signalChanged, x + 7, rightX, rowY, "RSSI", s.rssiText, slot.mutedColor, s.signalColor, slot.surfaceColor);
+    drawSignalStatRowIfChanged(rssiChanged || signalChanged, x + 7, rightX, rowY, s.rssiText, s.signalBars, slot.mutedColor, s.signalColor, slot.surfaceColor);
     rowY += rowStep;
     if (rowY + 8 <= infoBottom)
     {
@@ -7775,12 +8513,13 @@ void drawPlantCardDetailDataOnly(PlantArtSlot& slot)
     if (rowY + 8 <= infoBottom)
     {
       // Probe # never changes for a live slot without a full config reload, which
-      // always re-enters through drawPlantCardDetail() (full paint) anyway.
+      // always re-enters through drawPlantCardDetail() (full paint) anyway. Last row since the
+      // Range row was removed 2026-12-11 (the maintainer called it a relic).
       rowY += rowStep;
     }
     if (rowY + 8 <= infoBottom)
     {
-      drawDetailStatRowIfChanged(rangeChanged, x + 7, rightX, rowY, "Range", s.rangeText, slot.mutedColor, rangeValueColor, slot.surfaceColor);
+      drawDetailStatRowIfChanged(measuredChanged, x + 7, rightX, rowY, "Measured", s.measuredText, slot.mutedColor, slot.textColor, slot.surfaceColor);
     }
   }
   else
@@ -7790,7 +8529,7 @@ void drawPlantCardDetailDataOnly(PlantArtSlot& slot)
     const int col1RightX = x + 7 + colW - 6;
     const int rowStep = clampInt(infoH / 5, 14, 30);
     int rowY = infoY + 2;
-    drawDetailStatRowIfChanged(rssiChanged || signalChanged, col2X, rightX, rowY, "RSSI", s.rssiText, slot.mutedColor, s.signalColor, slot.surfaceColor);
+    drawSignalStatRowIfChanged(rssiChanged || signalChanged, col2X, rightX, rowY, s.rssiText, s.signalBars, slot.mutedColor, s.signalColor, slot.surfaceColor);
     rowY += rowStep;
     if (rowY + 8 <= infoBottom)
     {
@@ -7807,7 +8546,7 @@ void drawPlantCardDetailDataOnly(PlantArtSlot& slot)
     if (rowY + 8 <= infoBottom)
     {
       drawDetailStatRowIfChanged(lossChanged, x + 7, col1RightX, rowY, "Loss", s.lossText, slot.mutedColor, slot.textColor, slot.surfaceColor);
-      drawDetailStatRowIfChanged(rangeChanged, col2X, rightX, rowY, "Range", s.rangeText, slot.mutedColor, rangeValueColor, slot.surfaceColor);
+      drawDetailStatRowIfChanged(measuredChanged, col2X, rightX, rowY, "Measured", s.measuredText, slot.mutedColor, slot.textColor, slot.surfaceColor);
       rowY += rowStep;
     }
     if (s.hasRaw && rowY + 8 <= infoBottom)
@@ -7931,6 +8670,36 @@ void renderDashboardDataOnly(bool blinkOnly)
 // non-stale card is low enough to need that blink, so the caller can force a much
 // faster redraw cadence just while it's needed (see applyLowMoistureBlink's 500ms
 // phase and the render-gate call site in loop()).
+// 2026-12-11 review: a card's reading goes stale by the clock alone (moistureStale()), but the
+// render gate only ran on new sensor data, a blink or an open detail view. With no other traffic a
+// card kept showing its last number, blinking or not, long after it should have read "--". This
+// compares every sensor's stale state once a second and asks for a data-only redraw when one flips.
+bool sensorStaleStateChanged(uint32_t nowMs)
+{
+  static uint32_t lastCheckMs = 0;
+  static uint32_t lastStaleMask = 0;
+  static bool haveMask = false;
+  if (haveMask && nowMs - lastCheckMs < 1000)
+  {
+    return false;
+  }
+  lastCheckMs = nowMs;
+  uint32_t mask = 0;
+  for (uint8_t sensorId = 1; sensorId <= MAX_SENSOR_ID; sensorId++)
+  {
+    SensorReading reading;
+    const bool have = copySensorReading(sensorId, reading);
+    if (moistureStale(have ? &reading : nullptr))
+    {
+      mask |= 1UL << sensorId;
+    }
+  }
+  const bool changed = haveMask && mask != lastStaleMask;
+  lastStaleMask = mask;
+  haveMask = true;
+  return changed;
+}
+
 bool anyLowMoistureCardVisible()
 {
   for (uint8_t i = 0; i < artSlotCount; i++)
@@ -8249,11 +9018,15 @@ void renderUi()
   setCheckpoint("render: done");
 }
 
-void renderAnimatedPlantArt()
+// Returns whether any card actually drew a frame, so loop() stamps lastDisplaySpiActivityMs only
+// for a real transfer (2026-12-11 review: stamping every 25 ms poll, drawn or not, could keep the
+// history journal's 100 ms display-quiet window from ever opening).
+bool renderAnimatedPlantArt()
 {
 #if !TREEBEARD_ENABLE_DISPLAY
-  return;
+  return false;
 #endif
+  bool drew = false;
 
   uint32_t now = millis();
   for (uint8_t i = 0; i < artSlotCount; i++)
@@ -8283,7 +9056,9 @@ void renderAnimatedPlantArt()
     slot.frameIntervalMs = artFrameInterval(slot.art, slot.frame);
     slot.nextFrameMs = now + slot.frameIntervalMs;
     drawPlantArtDiffInCard(slot.x, slot.y, slot.w, slot.h, slot.art, stale ? slot.mutedColor : slot.activeColor, slot.surfaceColor, oldFrame, slot.frame);
+    drew = true;
   }
+  return drew;
 }
 
 String sensorDataJson()
@@ -8308,8 +9083,8 @@ String sensorDataJson()
     JsonObject item = readings.createNestedObject();
     item["sensor"] = sensorId;
     item["wake"] = r.wake;
-    // `moisture` is the presentation value used by every UI. Keep the latest
-    // unsmoothed receiver-derived reading beside it for diagnostics and cloud history.
+    // `moisture` is the value every UI shows (unsmoothed since 2026-12-11). Keep the
+    // receiver-derived reading beside it for diagnostics and cloud history.
     item["moisture"] = r.moisture;
     item["measuredMoisture"] = r.measuredMoisture;
     item["moistureScale"] = moistureScaleVersion(r.wideRaw, r.caplessTank, r.msv4);
@@ -8323,6 +9098,11 @@ String sensorDataJson()
     if (r.moistureSeen)
     {
       item["moistureAgeMs"] = millis() - r.lastMoistureMs;
+      if (r.msv4)
+      {
+        item["measurementAgeMs"] = millis() - r.msv4MeasuredMs;
+        if (r.msv4MeasuredAtLeast) item["measurementAgeAtLeast"] = true;
+      }
     }
     item["sensorFault"] = r.sensorFault;
     item["moistureStale"] = moistureStale(&r);
@@ -8410,6 +9190,7 @@ String sensorDataJson()
     autoCalItem["dryBoundTrendingLower"] = learned.dryBoundTrendingLower;
     autoCalItem["region"] = learned.region;
     autoCalItem["uncertain"] = learned.uncertain;
+    autoCalItem["outOfSoil"] = learned.outOfSoil;
     autoCalItem["soonerThanUsual"] = learned.soonerThanUsual;
 #if TREEBEARD_ENABLE_WIFI
     // The receiver's own slope rule for an MSV4 sensor, and whether the card is showing it.
@@ -8449,7 +9230,7 @@ String historyOutboxPrefixJson(uint32_t serializedAtMs)
   // rows are emitted by HistoryOutboxStream below, one bounded row at a time. A raw sweep
   // adds at most 96 characters.
   String output;
-  if (!output.reserve(512 + seenSensors * 480 + sweeps * 96))
+  if (!output.reserve(512 + seenSensors * 560 + sweeps * 96))
   {
     Serial.println("[Treebeard cloud] could not reserve compact history prefix");
     return "";
@@ -8493,6 +9274,20 @@ String historyOutboxPrefixJson(uint32_t serializedAtMs)
     output += reading.rssi;
     output += F(",\"ageMs\":");
     output += (unsigned long)(serializedAtMs - reading.lastSeenMs);
+    // 2026-12-11 review: the full snapshot sends these three and the compact one did not, so a
+    // probe sending only failed measurements kept looking fresh in the cloud after a compact upload
+    // (ageMs moves on a failed packet; the merge keeps the stored fields the compact row omits).
+    if (reading.moistureSeen)
+    {
+      output += F(",\"moistureAgeMs\":");
+      // A reading copied after serializedAtMs was taken is newer than it: age 0, not ~49 days.
+      const int32_t moistureAgeMs = (int32_t)(serializedAtMs - reading.lastMoistureMs);
+      output += (unsigned long)(moistureAgeMs > 0 ? moistureAgeMs : 0);
+    }
+    output += F(",\"sensorFault\":");
+    output += reading.sensorFault ? F("true") : F("false");
+    output += F(",\"moistureStale\":");
+    output += moistureStale(&reading) ? F("true") : F("false");
     if (reading.wideRaw)
     {
       output += F(",\"temperatureCompensation\":{\"valid\":");
@@ -8896,12 +9691,14 @@ String snapshotJsonWithHistory(const PendingHistoryReading* historyBatch, size_t
           int dry = card["dry"] | 120;
           int wet = card["wet"] | 175;
           bool autoCalEnabled = false;
+          float waterLine = 0;
           const char* temperatureCompensationSetting = "learning";
           if (!sourceMoisture.isNull())
           {
             dry = sourceMoisture["dry"] | dry;
             wet = sourceMoisture["wet"] | wet;
             autoCalEnabled = sourceMoisture["auto"] | false;
+            waterLine = sourceMoisture["waterLine"] | 0.0f;
             temperatureCompensationSetting =
                 sourceMoisture["temperatureCompensation"] | "learning";
           }
@@ -8910,6 +9707,7 @@ String snapshotJsonWithHistory(const PendingHistoryReading* historyBatch, size_t
           moisture["wet"] = wet;
           moisture["auto"] = autoCalEnabled;
           moisture["temperatureCompensation"] = temperatureCompensationSetting;
+          if (isfinite(waterLine) && waterLine > 0) moisture["waterLine"] = waterLine;
         }
       }
     }
@@ -9057,6 +9855,7 @@ String snapshotJsonWithHistory(const PendingHistoryReading* historyBatch, size_t
     autoCalItem["dryBoundTrendingLower"] = learned.dryBoundTrendingLower;
     autoCalItem["region"] = learned.region;
     autoCalItem["uncertain"] = learned.uncertain;
+    autoCalItem["outOfSoil"] = learned.outOfSoil;
     autoCalItem["soonerThanUsual"] = learned.soonerThanUsual;
   }
 
@@ -9215,14 +10014,10 @@ bool applyCloudUiConfig(JsonVariantConst configValue, uint32_t remoteVersion)
   meta["updatedMs"] = millis();
   meta["updatedBy"] = "cloud";
 
-  File file = LittleFS.open(UI_PATH, "w");
-  if (!file)
+  if (!writeJsonFileAtomically(UI_PATH, UI_CLOUD_TEMP_PATH, nextConfig))
   {
     return false;
   }
-
-  serializeJson(nextConfig, file);
-  file.close();
   staleSeconds = nextConfig["staleSeconds"] | DEFAULT_STALE_SECONDS;
   cacheTemperatureCompensationModes(nextConfig.as<JsonVariantConst>());
   cacheUiMetadata(nextConfig["_meta"]);
@@ -9931,6 +10726,21 @@ void runCloudAutoCalPull(uint32_t now)
   // waterings happened (migration 041, region.ts). It answers in the same field names.
   autoCalUrl += "autocal=1&region=1&receiverId=";
   autoCalUrl += receiverId;
+  // 2026-12-15: each plant's water-now line, so the cloud's rule runs with the same one as SlopeLocal.h.
+  {
+    uint8_t lines[MAX_SENSOR_ID + 1];
+    portENTER_CRITICAL(&temperatureCompensationMux);
+    memcpy(lines, cardWaterLinePercent, sizeof(lines));
+    portEXIT_CRITICAL(&temperatureCompensationMux);
+    bool firstLine = true;
+    for (uint8_t sensorId = 1; sensorId <= MAX_SENSOR_ID; sensorId++)
+    {
+      if (!lines[sensorId]) continue;
+      autoCalUrl += firstLine ? "&lines=" : "%2C";
+      autoCalUrl += String((unsigned)sensorId) + "%3A" + String((unsigned)lines[sensorId]);
+      firstLine = false;
+    }
+  }
 
   WiFiClientSecure secureClient;
   WiFiClient plainClient;
@@ -9988,6 +10798,7 @@ void runCloudAutoCalPull(uint32_t now)
         learned.dryBoundTrendingLower = sensorRow["dryBoundTrendingLower"] | false;
         learned.region = sensorRow["region"] | false;
         learned.uncertain = sensorRow["uncertain"] | false;
+        learned.outOfSoil = sensorRow["outOfSoil"] | false;
         learned.soonerThanUsual = sensorRow["soonerThanUsual"] | false;
         // 2026-12-08: the MSV4 probe's air Cd the cloud's slope rule used, kept for the receiver's
         // own copy of the rule (SlopeLocal.h) for when the cloud is gone.
@@ -10374,6 +11185,7 @@ void runCloudSnapshotUploader(uint32_t now)
         cloudTimeAnchorEpochMs = serverTimeMs;
         cloudTimeAnchorMillis = millis();
         portEXIT_CRITICAL(&historyQueueMux);
+        setLiveClock(serverTimeMs, ClockSource::Cloud);
       }
     }
 
@@ -10547,6 +11359,7 @@ String deviceInfoJson()
   cloud["historyJournalBytes"] = historyJournalValidBytes;
   portEXIT_CRITICAL(&historyQueueMux);
   cloud["historyJournalReady"] = historyJournalReady;
+  cloud["littleFsMountFailed"] = littleFsMountFailed;
   cloud["historyJournalStorageErrors"] = historyJournalStorageErrors;
   cloud["networkMinGapMs"] = CLOUD_NETWORK_MIN_GAP_MS;
 
@@ -10715,8 +11528,8 @@ const uint16_t MOISTURE_INVERT_CEILING_BY_SENSOR[MAX_SENSOR_ID + 1] = {
 // Map the useful MSV3 FDC window into uint16 without first compressing the absolute
 // ~20-million-count reading. Bench/nail-polish tests show roughly 20M dry -> 19M wet:
 // this mapping produces 40,000 -> 50,000, retaining 10,000 steps across that real 1M
-// signal span. The observed ~3,000-count noise becomes ~30 derived steps and is handled
-// by the receiver presentation filter, while rawFdcCounts itself is preserved unchanged
+// signal span. The observed ~3,000-count noise becomes ~30 derived steps (shown as is since
+// the display filter was removed on 2026-12-11), while rawFdcCounts itself is preserved unchanged
 // in /data, cloud snapshots, and Supabase history.
 //
 // The 24M reference and 100-count divisor cover raw inputs from 24M (derived 0) down to
@@ -10804,195 +11617,6 @@ uint16_t calibrateRawMoisture(uint8_t sensorId, uint16_t rawKHz)
 {
   uint16_t ceiling = moistureCeilingForSensor(sensorId);
   return rawKHz >= ceiling ? 0 : (ceiling - rawKHz);
-}
-
-// Estimate the useful signal span without assuming one probe generation's numeric scale.
-// Once auto-calibration is ready its learned range is the best available scale. Before
-// that, use 20% of the current signal with a small absolute floor so legacy low-valued
-// sensors and MSV3's much larger FDC-derived value both receive proportionate thresholds.
-uint16_t moisturePresentationSpan(uint8_t sensorId, uint16_t measuredMoisture)
-{
-  AutoCalState learned;
-  if (copyAutoCalState(sensorId, learned) && learned.ready &&
-      learned.wetBound > learned.dryBound)
-  {
-    uint32_t learnedSpan = (uint32_t)(learned.wetBound - learned.dryBound);
-    return learnedSpan > 0xFFFF ? 0xFFFF : (uint16_t)learnedSpan;
-  }
-
-  uint16_t estimatedSpan = measuredMoisture / 5U;
-  return estimatedSpan < 20U ? 20U : estimatedSpan;
-}
-
-uint16_t maxMoistureThreshold(uint16_t left, uint16_t right)
-{
-  return left > right ? left : right;
-}
-
-const uint8_t MOISTURE_WATERING_CONFIRM_PACKETS = 2;
-const uint8_t MOISTURE_TRACKING_DIVISOR = 8; // symmetric EMA alpha = 1/8
-// MSV4 drying hold: a rise that lasts this long without a watering is shown anyway (a new
-// insertion settling, a pot that has stopped drying). The longest evening rebound measured on
-// sensor 10 stayed above the hold ~20 h, until the next midday drop (2026-10-23/24).
-const uint32_t MOISTURE_HOLD_RELEASE_MS = 36UL * 60UL * 60UL * 1000UL;
-
-uint16_t medianMoistureValue(const uint16_t* values, uint8_t count)
-{
-  uint16_t sorted[MOISTURE_CENTER_WINDOW];
-  for (uint8_t i = 0; i < count; ++i)
-  {
-    sorted[i] = values[i];
-  }
-  for (uint8_t i = 1; i < count; ++i)
-  {
-    uint16_t value = sorted[i];
-    uint8_t j = i;
-    while (j > 0 && sorted[j - 1] > value)
-    {
-      sorted[j] = sorted[j - 1];
-      --j;
-    }
-    sorted[j] = value;
-  }
-  return sorted[count / 2U];
-}
-
-// Display-only robust center tracker:
-// - a median of the latest five unique packets rejects as many as two isolated spikes;
-// - a symmetric 1/8 EMA follows that median in BOTH directions, so stationary noise cannot
-//   ratchet the display toward its lower envelope;
-// - Q8 fixed point keeps small upward and downward corrections equally representable;
-// - normal tracking is capped to 5% of span per packet;
-// - a watering-sized robust-center rise must persist twice, then snaps to the center.
-//
-// MSV4 drying hold (holdBetweenWaterings, 2026-10-28): between waterings the soil can only
-// lose water, so the presented value never rises above where it has been held, except on a
-// confirmed watering snap or after MOISTURE_HOLD_RELEASE_MS of the tracked value staying above
-// it. Measured on sensor 10: from 10-23 the 2 %/C tip correction overshoots at midday and
-// rebounds 3.5-19 g of water each evening. Replaying its history through this filter, the
-// rebound is gone and the miss against the pot's scale goes 4.9 -> 4.4 g (cycle 1) and
-// 7.8 -> 6.5 g (cycle 2) (DisplayCenter/docs/MSV4_DISPLAY_DRYING_HOLD_2026-10-27.md). This is NOT the 2026-08-22 drying
-// ratchet: that one accepted raw low packets and ignored high ones, so it walked down through
-// stationary noise and then misread the gap as watering. Here the hold applies only to the
-// output of the symmetric tracker (it can sink no lower than that tracker's own lower edge),
-// and watering detection compares against the tracker, never against the held value.
-//
-// The actual derived reading is always retained in measuredMoisture and sent to the
-// original Supabase `moisture` history column. This function only controls presentation.
-uint16_t smoothMoistureForDisplay(uint8_t sensorId, uint16_t measuredMoisture, uint16_t span,
-                                  bool holdBetweenWaterings)
-{
-  SensorReading& reading = sensors[sensorId];
-
-  reading.moistureCenterWindow[reading.moistureCenterNext] = measuredMoisture;
-  reading.moistureCenterNext = (uint8_t)((reading.moistureCenterNext + 1U) % MOISTURE_CENTER_WINDOW);
-  if (reading.moistureCenterCount < MOISTURE_CENTER_WINDOW)
-  {
-    reading.moistureCenterCount++;
-  }
-
-  if (reading.moistureCenterCount == 1U)
-  {
-    reading.moisture = measuredMoisture;
-    reading.moistureFilteredQ8 = (uint32_t)measuredMoisture << 8;
-    reading.moistureWateringStreak = 0;
-    reading.moistureHoldAboveSinceMs = 0;
-    return reading.moisture;
-  }
-
-  // Hold the first real reading until the robust window is full. Letting a two-sample
-  // "median" move at boot would merely reintroduce startup sensitivity to one packet.
-  if (reading.moistureCenterCount < MOISTURE_CENTER_WINDOW)
-  {
-    return reading.moisture;
-  }
-
-  uint16_t center = medianMoistureValue(reading.moistureCenterWindow, MOISTURE_CENTER_WINDOW);
-  uint16_t deviations[MOISTURE_CENTER_WINDOW];
-  for (uint8_t i = 0; i < MOISTURE_CENTER_WINDOW; ++i)
-  {
-    uint16_t sample = reading.moistureCenterWindow[i];
-    deviations[i] = sample >= center ? sample - center : center - sample;
-  }
-  uint16_t robustNoise = maxMoistureThreshold(
-      1U, medianMoistureValue(deviations, MOISTURE_CENTER_WINDOW));
-  // Without the hold this equals reading.moisture on every path; with it, the watering test
-  // must use the tracker so a held-down display can never be mistaken for a watering gap.
-  const uint16_t trackedMoisture = holdBetweenWaterings
-      ? (uint16_t)((reading.moistureFilteredQ8 + 128U) >> 8)
-      : reading.moisture;
-
-  uint16_t wateringThreshold = maxMoistureThreshold(
-      4U, (uint16_t)(((uint32_t)span * 12U + 99U) / 100U));
-  wateringThreshold = maxMoistureThreshold(wateringThreshold, trackedMoisture / 50U);
-  uint32_t noiseWateringThreshold = (uint32_t)robustNoise * 4U;
-  if (noiseWateringThreshold > 0xFFFF)
-  {
-    noiseWateringThreshold = 0xFFFF;
-  }
-  wateringThreshold = maxMoistureThreshold(
-      wateringThreshold, (uint16_t)noiseWateringThreshold);
-
-  bool wateringRise = center > trackedMoisture &&
-      (uint32_t)(center - trackedMoisture) >= wateringThreshold;
-  if (wateringRise)
-  {
-    if (reading.moistureWateringStreak < 0xFF)
-    {
-      reading.moistureWateringStreak++;
-    }
-    if (reading.moistureWateringStreak >= MOISTURE_WATERING_CONFIRM_PACKETS)
-    {
-      // Snap to the robust center, not the newest raw packet. This preserves the useful
-      // watering edge without overshooting to the insertion/pour transient's highest spike.
-      reading.moisture = center;
-      reading.moistureFilteredQ8 = (uint32_t)center << 8;
-      reading.moistureWateringStreak = 0;
-      reading.moistureHoldAboveSinceMs = 0;
-    }
-    return reading.moisture;
-  }
-
-  reading.moistureWateringStreak = 0;
-  int32_t targetQ8 = (int32_t)((uint32_t)center << 8);
-  int32_t filteredQ8 = (int32_t)reading.moistureFilteredQ8;
-  int32_t stepQ8 = (targetQ8 - filteredQ8) / MOISTURE_TRACKING_DIVISOR;
-  int32_t maxStepQ8 = (int32_t)maxMoistureThreshold(1U, span / 20U) << 8;
-  if (stepQ8 > maxStepQ8)
-  {
-    stepQ8 = maxStepQ8;
-  }
-  else if (stepQ8 < -maxStepQ8)
-  {
-    stepQ8 = -maxStepQ8;
-  }
-
-  reading.moistureFilteredQ8 = (uint32_t)(filteredQ8 + stepQ8);
-  const uint16_t tracked = (uint16_t)((reading.moistureFilteredQ8 + 128U) >> 8);
-  if (holdBetweenWaterings && tracked > reading.moisture)
-  {
-    if ((uint32_t)tracked <= (uint32_t)reading.moisture + robustNoise)
-    {
-      reading.moistureHoldAboveSinceMs = 0;  // within noise of the hold: not a rise
-      return reading.moisture;
-    }
-    const uint32_t nowMs = millis();
-    if (reading.moistureHoldAboveSinceMs == 0)
-    {
-      reading.moistureHoldAboveSinceMs = nowMs == 0 ? 1U : nowMs;
-    }
-    if ((uint32_t)(nowMs - reading.moistureHoldAboveSinceMs) < MOISTURE_HOLD_RELEASE_MS)
-    {
-      return reading.moisture;
-    }
-    reading.moistureHoldAboveSinceMs = 0;  // a lasting rise: show it, then hold from there
-  }
-  else if (holdBetweenWaterings)
-  {
-    reading.moistureHoldAboveSinceMs = 0;
-  }
-  reading.moisture = tracked;
-  return reading.moisture;
 }
 
 // Generic 1S LiPo open-circuit-voltage -> percent curve (a commonly cited hobbyist
@@ -11203,6 +11827,13 @@ void parseBenchAdvertisement(const uint8_t* buffer, size_t len, int packetRssi)
   }
 
   BenchProbe& probe = benchProbes[slot];
+  if (bleRedeliveringStoredResults && probe.seen && probe.sensorId == sensorId && probe.wake == wake &&
+      probe.fdcCounts == fdcCounts && probe.batteryMv == batteryMv && probe.fdcStatus == fdcStatus)
+  {
+    // The end-of-scan re-report of a packet already counted (see bleRedeliveringStoredResults).
+    portEXIT_CRITICAL(&benchMux);
+    return;
+  }
   if (probe.seen && probe.sensorId != sensorId)
   {
     // A recycled slot must not inherit the evicted probe's packet count.
@@ -11230,6 +11861,162 @@ void parseBenchAdvertisement(const uint8_t* buffer, size_t len, int packetRssi)
   // Deliberately NOT sensorDataDirty. That flag drives the dashboard's render gate and the
   // cloud snapshot; bench traffic must move neither.
   benchDataDirty = true;
+}
+
+// Whether this receiver has a WATER NOW answer for an MSV4 probe, and what it is: the card's own
+// (formatMoistureText()), from the same bounds, so the probe's LED and the card cannot disagree.
+// No answer while the card reads "--", LEARNING or UNCERTAIN.
+bool waterNowAnswer(uint8_t sensorId, bool& waterNow)
+{
+  SensorReading reading;
+  if (!copySensorReading(sensorId, reading) || !reading.msv4 || moistureStale(&reading))
+  {
+    return false;
+  }
+  portENTER_CRITICAL(&temperatureCompensationMux);
+  const BeaconCardMode mode = beaconCardModes[sensorId];
+  portEXIT_CRITICAL(&temperatureCompensationMux);
+  if (mode == BeaconCardMode::Absent) return false;
+  if (mode == BeaconCardMode::Manual)
+  {
+    waterNow = false;  // An explicit OK clears any alert held from before auto was switched off.
+    return true;
+  }
+  AutoCalState learned;
+  if (!copyAutoCalState(sensorId, learned) || !learned.ready || !learned.region)
+  {
+    return false;
+  }
+  waterNow = moisturePercent(reading.moisture, learned.dryBound, learned.wetBound) < MOISTURE_WATER_LINE_PERCENT;
+  return true;
+}
+
+void stopWaterBeacon()
+{
+#if TREEBEARD_ENABLE_BLE
+  if (!waterBeaconActive)
+  {
+    return;
+  }
+  waterBeaconActive = false;
+  BLEAdvertising* advertising = BLEDevice::getAdvertising();
+  if (advertising != nullptr)
+  {
+    advertising->stop();
+  }
+#endif
+}
+
+// From loop(), like the two beacons it shares the advertiser with, so none of them can race.
+void serviceWaterBeacon(uint32_t now)
+{
+#if TREEBEARD_ENABLE_BLE
+  if (waterBeaconTestSensor != 0 && (int32_t)(now - waterBeaconTestUntilMs) >= 0)
+  {
+    waterBeaconTestSensor = 0;
+  }
+  if (waterBeaconActive && (int32_t)(now - waterBeaconUntilMs) >= 0)
+  {
+    stopWaterBeacon();
+  }
+  if (!waterBeaconRequested)
+  {
+    return;
+  }
+  const uint32_t untilMs = waterBeaconRequestedAtMs + WATER_BEACON_BROADCAST_MS;
+  if ((int32_t)(now - untilMs) >= 0)
+  {
+    waterBeaconRequested = false;  // too late for that wake; the probe asks again at its next
+    return;
+  }
+  // A bench command or the RSSI beacon owns the advertiser, or an upload owns the radio. All are
+  // over in seconds, so the request waits.
+  if (benchCommandAdvertising || rssiBeaconActive || cloudRadioExclusive)
+  {
+    return;
+  }
+  waterBeaconRequested = false;
+
+  uint16_t known = 0;
+  uint16_t water = 0;
+  for (uint8_t sensorId = 1; sensorId <= MAX_SENSOR_ID; sensorId++)
+  {
+    bool waterNow = false;
+    if (waterNowAnswer(sensorId, waterNow))
+    {
+      known |= water_beacon::sensorBit(sensorId);
+      if (waterNow) water |= water_beacon::sensorBit(sensorId);
+    }
+  }
+  if (waterBeaconTestSensor != 0)
+  {
+    known |= water_beacon::sensorBit(waterBeaconTestSensor);
+    water |= water_beacon::sensorBit(waterBeaconTestSensor);
+  }
+  // The probes have no clock, so their LEDs' quiet hours travel with the answer. On a receiver
+  // nobody has ever told the time they may blink: a light is not a noise. A bench check always shows.
+  const bool quiet = waterBeaconTestSensor == 0 && ledsQuietNow();
+  waterBeaconKnown = known;
+  waterBeaconWater = water;
+  waterBeaconQuiet = quiet;
+  // Nothing to say: stay off the air. A probe that hears nothing keeps its LED off.
+  if (known == 0)
+  {
+    stopWaterBeacon();
+    return;
+  }
+
+  BLEAdvertising* advertising = BLEDevice::getAdvertising();
+  if (advertising == nullptr)
+  {
+    return;
+  }
+  stopWaterBeacon();
+  uint8_t payload[water_beacon::PACKET_LEN];
+  water_beacon::buildPacket(known, water, quiet, payload);
+  // String(ptr, len) and the backend split below: see benchSendCommand()'s comments for both.
+  BLEAdvertisementData advertisementData;
+  advertisementData.setFlags(0x06);  // LE General Discoverable, BR/EDR not supported
+  advertisementData.setManufacturerData(String((const char*)payload, sizeof(payload)));
+  if (!advertising->setAdvertisementData(advertisementData))
+  {
+    return;
+  }
+  advertising->setScanResponse(false);
+#if defined(CONFIG_NIMBLE_ENABLED)
+  advertising->setAdvertisementType(BLE_GAP_CONN_MODE_NON);
+#elif defined(CONFIG_BLUEDROID_ENABLED)
+  advertising->setAdvertisementType(ADV_TYPE_NONCONN_IND);
+#endif
+  if (!advertising->start())
+  {
+    return;
+  }
+  waterBeaconActive = true;
+  waterBeaconUntilMs = untilMs;
+  waterBeaconLastSendMs = now;
+  waterBeaconSends++;
+#else
+  (void)now;
+#endif
+}
+
+String waterBeaconJson()
+{
+  const uint32_t now = millis();
+  StaticJsonDocument<256> doc;
+  doc["ok"] = true;
+  doc["onAir"] = waterBeaconActive;
+  doc["knownMask"] = waterBeaconKnown;   // bit (sensorId - 1)
+  doc["waterMask"] = waterBeaconWater;
+  doc["quiet"] = waterBeaconQuiet;       // LEDs told to stay dark
+  doc["sends"] = waterBeaconSends;
+  if (waterBeaconSends > 0) doc["lastSendAgeMs"] = now - waterBeaconLastSendMs;
+  doc["testSensor"] = waterBeaconTestSensor;
+  if (waterBeaconTestSensor != 0) doc["testLeftMs"] = waterBeaconTestUntilMs - now;
+  String out;
+  serializeJson(doc, out);
+  return out;
 }
 
 class Msv2AdvertisedDeviceCallbacks : public BLEAdvertisedDeviceCallbacks
@@ -11492,10 +12279,9 @@ class Msv2AdvertisedDeviceCallbacks : public BLEAdvertisedDeviceCallbacks
       // battery, and still updatable over BLE, which is the entire reason it now advertises at all.
       // What it must not do is contribute a number to this plant's history.
       //
-      // Deliberately placed before smoothMoistureForDisplay() and before the history enqueue: the
-      // display filter is stateful, so feeding it a fault would corrupt the smoothed value for
-      // several subsequent good readings, and a stored row would be indistinguishable from a real
-      // measurement once it reached the cloud.
+      // Deliberately placed before the history enqueue: a stored row would be indistinguishable
+      // from a real measurement once it reached the cloud. (Until 2026-12-11 it also kept faults
+      // out of the stateful display filter, which has since been removed.)
       portENTER_CRITICAL(&sensorsMux);
       SensorReading& faulted = sensors[sensorId];
       if (faulted.seen && wake == faulted.wake)
@@ -11555,10 +12341,6 @@ class Msv2AdvertisedDeviceCallbacks : public BLEAdvertisedDeviceCallbacks
           rawBoardTempQuarterC, tankPhase, receivedAtMs, probeRestarted);
     }
 
-    // Snapshot calibration before entering sensorsMux so the packet path never nests
-    // sensorsMux and autoCalMux. smoothMoistureForDisplay() only touches this sensor's
-    // SensorReading and therefore runs under the single lock below.
-    const uint16_t presentationSpan = moisturePresentationSpan(sensorId, moisture);
     SensorReading publishedReading;
     portENTER_CRITICAL(&sensorsMux);
     SensorReading& reading = sensors[sensorId];
@@ -11569,24 +12351,6 @@ class Msv2AdvertisedDeviceCallbacks : public BLEAdvertisedDeviceCallbacks
       return;
     }
 
-    // A probe generation/packet-format change under the same sensor ID also changes its
-    // numeric scale. Do not blend across those incompatible scales.
-    if (reading.seen && (reading.hasRaw != hasRaw || reading.wideRaw != wideRaw ||
-                         reading.caplessTank != caplessTank || reading.msv4 != msv4))
-    {
-      reading.moistureCenterCount = 0;
-      reading.moistureCenterNext = 0;
-      reading.moistureWateringStreak = 0;
-    }
-    if (reading.seen && wideRaw &&
-        reading.temperatureCompensationEffectiveMode != temperatureCompensationResult.effectiveMode)
-    {
-      // Switching into/out of Active changes the signal feeding the presentation filter.
-      // Reset its short memory so the two channels are never blended together.
-      reading.moistureCenterCount = 0;
-      reading.moistureCenterNext = 0;
-      reading.moistureWateringStreak = 0;
-    }
     // Battery calibration is stateful too. Keep it after duplicate rejection and inside
     // the same packet transaction so repeated advertisement frames cannot overweight one
     // physical wake in the EMA or race another callback for this sensor's filter state.
@@ -11597,11 +12361,12 @@ class Msv2AdvertisedDeviceCallbacks : public BLEAdvertisedDeviceCallbacks
     const bool useTemperatureCompensatedPresentation =
         temperatureCompensationResult.valid &&
         temperatureCompensationResult.effectiveMode == TEMPERATURE_COMPENSATION_ACTIVE;
-    const uint16_t presentationInput = useTemperatureCompensatedPresentation
+    // 2026-12-11: shown as measured, no smoothing (maintainer: the display must update as
+    // soon as a reading arrives). Only the MSV3 temperature compensation, a correction rather
+    // than a filter, still changes what is shown.
+    const uint16_t displayMoisture = useTemperatureCompensatedPresentation
         ? temperatureCompensationResult.equivalentMoisture
         : moisture;
-    uint16_t displayMoisture = smoothMoistureForDisplay(
-        sensorId, presentationInput, presentationSpan, msv4);
 
     // wake going DOWN (rather than up) means the probe rebooted and its wake counter
     // reset to a small value, not that ~16 million packets were dropped - computing
@@ -11613,10 +12378,31 @@ class Msv2AdvertisedDeviceCallbacks : public BLEAdvertisedDeviceCallbacks
     // via a corrupted value reaching the blocking HTTPClient cloud-sync call, not fully
     // confirmed, but worth fixing either way regardless of whether it was the cause here.
     reading.missed = (reading.seen && wake > reading.wake) ? (wake - reading.wake - 1) : 0;
-    // Publish the whole record inside the critical section begun before duplicate/filter
-    // handling. smoothMoistureForDisplay() mutates the filter fields in this same record,
-    // so placing the lock after that call would still expose a half-updated packet.
+    // Publish the whole record inside the critical section begun before duplicate rejection
+    // and battery calibration (a stateful EMA on this same record), so no reader ever sees a
+    // half-updated packet.
     reading.missedTotal += reading.missed;
+    if (msv4)
+    {
+      // Before the fields below are overwritten. tankPhase 1 = measured on this wake. A repeat
+      // carrying a different resistance or Cm/Cd means the measuring packet was missed; it happened
+      // after the last packet heard, so that time is the oldest it can be.
+      if (tankPhase != 0)
+      {
+        reading.msv4MeasuredMs = receivedAtMs;
+        reading.msv4MeasuredAtLeast = false;
+      }
+      else if (!reading.moistureSeen || !reading.msv4)
+      {
+        reading.msv4MeasuredMs = receivedAtMs;
+        reading.msv4MeasuredAtLeast = true;
+      }
+      else if (rawFdcCounts != reading.rawFdcCounts || rawBareTankFdcCounts != reading.rawBareTankFdcCounts)
+      {
+        reading.msv4MeasuredMs = reading.lastMoistureMs;
+        reading.msv4MeasuredAtLeast = false;
+      }
+    }
     reading.received++;
     reading.seen = true;
     reading.wake = wake;
@@ -11660,6 +12446,11 @@ class Msv2AdvertisedDeviceCallbacks : public BLEAdvertisedDeviceCallbacks
     publishedReading = reading;
     portEXIT_CRITICAL(&sensorsMux);
     sensorDataDirty = true;
+    if (msv4)
+    {
+      waterBeaconRequestedAtMs = receivedAtMs;
+      waterBeaconRequested = true;
+    }
 
     // Queue this immutable wake before another advertisement can overwrite sensors[].
     // Duplicate BLE packets for the same wake returned above, so each queued item is one
@@ -11737,7 +12528,7 @@ void bleScanTask(void* parameter)
   (void)parameter;
   for (;;)
   {
-    if (cloudRadioExclusive)
+    if (cloudRadioExclusive || backlightTestBlePaused)
     {
       vTaskDelay(pdMS_TO_TICKS(BLE_SCAN_IDLE_MS));
       continue;
@@ -11747,7 +12538,9 @@ void bleScanTask(void* parameter)
       setBleCheckpoint("ble task: scan start");
       bleScan->start(BLE_SCAN_SECONDS, false);
       // Active scanning holds reports that a cloud slot's stop() would otherwise discard.
+      bleRedeliveringStoredResults = true;
       ble_scan_flush::deliverStoredResults(bleScan, bleScanCallbacks);
+      bleRedeliveringStoredResults = false;
       bleScan->clearResults();
       setBleCheckpoint("ble task: scan done");
     }
@@ -11762,6 +12555,16 @@ void bleScanTask(void* parameter)
 // cloudConsecutiveUploadFailures, because a low-heap skip returns without counting as a failure.
 // wifiLastConnectedMs moves only on a (re)connect, so a WiFi outage is left to
 // maintainWifiConnection() and never triggers this.
+// 2026-12-11 review: only a snapshot upload stamps cloudLastSuccessMs, and uploads run once per
+// cloudSyncIntervalSeconds (60..86400 s, set from the cloud). A fixed 30 min threshold therefore
+// restarted a healthy receiver whose interval was 30 min or longer. The stall threshold is now three
+// whole intervals, never under the original 30 min.
+uint32_t cloudStallRestartAfterMs()
+{
+  const uint32_t intervals = cloudSyncIntervalSeconds * 3UL * 1000UL;  // <= 259,200,000 at 86400 s
+  return intervals > CLOUD_STALL_RESTART_AFTER_MS ? intervals : CLOUD_STALL_RESTART_AFTER_MS;
+}
+
 void serviceCloudStallRestart(uint32_t now)
 {
   if (!cloudEnabled || cloudUploadUrl[0] == '\0')
@@ -11772,8 +12575,9 @@ void serviceCloudStallRestart(uint32_t now)
   {
     return;
   }
-  if ((uint32_t)(now - cloudLastSuccessMs) < CLOUD_STALL_RESTART_AFTER_MS ||
-      (uint32_t)(now - wifiLastConnectedMs) < CLOUD_STALL_RESTART_AFTER_MS)
+  const uint32_t stallAfterMs = cloudStallRestartAfterMs();
+  if ((uint32_t)(now - cloudLastSuccessMs) < stallAfterMs ||
+      (uint32_t)(now - wifiLastConnectedMs) < stallAfterMs)
   {
     return;
   }
@@ -11973,6 +12777,91 @@ void setupServer()
     server.send(200, "application/json", "{\"ok\":true}");
   });
 
+  // What the probes were last told, and a bench check of the LED path: POST {"sensorId":14,
+  // "minutes":30} says WATER NOW for that sensor on the beacon only; minutes 0 ends it.
+  server.on("/water-beacon", HTTP_GET, []() {
+    server.sendHeader("Cache-Control", "no-store");
+    server.send(200, "application/json", waterBeaconJson());
+  });
+
+  server.on("/water-beacon", HTTP_POST, []() {
+    StaticJsonDocument<128> body;
+    if (deserializeJson(body, server.arg("plain")) != DeserializationError::Ok ||
+        !body["sensorId"].is<int>() || !body["minutes"].is<int>())
+    {
+      server.send(400, "application/json", "{\"ok\":false,\"error\":\"sensorId and minutes required\"}");
+      return;
+    }
+    const int sensorId = body["sensorId"].as<int>();
+    const int minutes = body["minutes"].as<int>();
+    if (sensorId < 1 || sensorId > MAX_SENSOR_ID || minutes < 0 || minutes > 120)
+    {
+      server.send(400, "application/json", "{\"ok\":false,\"error\":\"sensorId 1-16, minutes 0-120\"}");
+      return;
+    }
+    waterBeaconTestUntilMs = millis() + (uint32_t)minutes * 60000UL;
+    waterBeaconTestSensor = minutes > 0 ? (uint8_t)sensorId : 0;
+    server.send(200, "application/json", waterBeaconJson());
+  });
+
+  // 2026-12-11 TEMPORARY backlight test: the maintainer sees moving vertical lines at low
+  // brightness. GET /backlight-test?hz=N retimes the backlight PWM (not saved; a reboot returns
+  // to BACKLIGHT_PWM_FREQUENCY_HZ) so frequencies can be compared by eye. Q1's gate pull-up R8 is
+  // 100 kohm, so Q1 turns off slowly and a high frequency compresses the dimming range: judge
+  // brightness as well as the lines. The 10-bit backlight has its own LEDC timer (the buzzer is
+  // 8-bit), so this cannot retime the buzzer.
+  server.on("/backlight-probe", HTTP_GET, []() {
+    const int pct = server.hasArg("pct") ? constrain((int)server.arg("pct").toInt(), 1, 100) : -1;
+    server.send(200, "text/plain", probeBacklightPin(pct));
+  });
+
+  server.on("/backlight-test", HTTP_GET, []() {
+    if (server.hasArg("cycle"))
+    {
+      // One tap from a phone: the receiver steps through BACKLIGHT_CYCLE_HZ itself and labels
+      // each step on the screen, so the frequencies are compared by watching the panel only.
+      // ?pct=N dims to N % for the cycle only (the saved brightness is untouched and restored).
+      const int pct = server.hasArg("pct") ? constrain((int)server.arg("pct").toInt(), 1, 100) : -1;
+      if (server.hasArg("suspects"))
+      {
+        startBacklightFrequencyCycle(millis(), pct >= 0 ? pct : 30, false, 0, true);
+        String body = "suspect test at " + String(pct >= 0 ? pct : 30) + "%, " + String(BACKLIGHT_CYCLE_DWELL_MS / 1000) + " s each:\n";
+        for (uint8_t i = 0; i < BACKLIGHT_SUSPECT_COUNT; i++) body += String(BACKLIGHT_SUSPECTS[i].label) + "\n";
+        server.send(200, "text/plain", body);
+        return;
+      }
+      if (server.hasArg("levels"))
+      {
+        const uint16_t levelHz = (uint16_t)constrain((int)(server.hasArg("hz") ? server.arg("hz").toInt() : (long)BACKLIGHT_PWM_FREQUENCY_HZ), 50, 39000);
+        startBacklightFrequencyCycle(millis(), -1, true, levelHz, false);
+        String body = "level sweep at " + String(levelHz) + " Hz, " + String(BACKLIGHT_CYCLE_DWELL_MS / 1000) + " s each:";
+        for (uint8_t i = 0; i < BACKLIGHT_LEVEL_SWEEP_COUNT; i++) body += " " + String(BACKLIGHT_LEVEL_SWEEP[i]) + "%";
+        server.send(200, "text/plain", body + "\nthen back to the saved brightness\n");
+        return;
+      }
+      startBacklightFrequencyCycle(millis(), pct, false, 0, false);
+      String body = "cycling backlight PWM, " + String(BACKLIGHT_CYCLE_DWELL_MS / 1000) + " s each:\n";
+      for (uint8_t i = 0; i < BACKLIGHT_CYCLE_COUNT; i++)
+      {
+        body += String((char)('A' + i)) + "  " + BACKLIGHT_CYCLE_HZ[i] + " Hz\n";
+      }
+      body += "then back to " + String(BACKLIGHT_PWM_FREQUENCY_HZ) + " Hz\n";
+      server.send(200, "text/plain", body);
+      return;
+    }
+    const long hz = server.hasArg("hz") ? server.arg("hz").toInt() : 0;
+    if (hz < 50 || hz > 39000)
+    {
+      server.send(400, "text/plain", "hz must be 50-39000\n");
+      return;
+    }
+    const uint32_t actual = ledcChangeFrequency(TFT_BACKLIGHT, (uint32_t)hz, BACKLIGHT_PWM_RESOLUTION_BITS);
+    applyBacklightFromSettings();
+    Serial.printf("[Treebeard backlight] test frequency %ld Hz -> %lu Hz\n", hz, (unsigned long)actual);
+    server.send(actual == 0 ? 500 : 200, "text/plain",
+                String("backlight PWM ") + (unsigned long)actual + " Hz (requested " + hz + ", 0 = failed)\n");
+  });
+
   server.on("/ping", HTTP_GET, []() {
     Serial.println("[Treebeard web] GET /ping");
     server.send(200, "text/plain", "pong\n");
@@ -12035,6 +12924,11 @@ void setupServer()
     DynamicJsonDocument doc(1536);
     doc["ok"] = true;
     doc["enabled"] = soundEnabled;
+    uint64_t utcMs = 0;
+    doc["clockKnown"] = localClockUtcMs(utcMs);
+    doc["clockSource"] = localClockSource();
+    if (utcMs != 0) doc["localMinute"] = quiet_hours::localMinuteOfDay(utcMs);
+    doc["mutedNow"] = soundsMutedNow();
     doc["volume"] = soundVolumePercent;
     doc["startupSound"] = STARTUP_SOUNDS[startupSoundIndex].key;
     doc["waterSound"] = WATER_SOUNDS[waterSoundIndex].key;
@@ -12069,8 +12963,9 @@ void setupServer()
       return;
     }
     // Any of: enabled (bool), volume (1-100), startupSound / waterSound (a key from GET's
-    // options), play ("startup" | "water": play it now, even while muted - the user asked to
-    // hear it), test (true: same as play "water", kept for older app pages).
+    // options), play ("startup" | "water": play it now, even with alerts switched off - the user
+    // asked to hear it - but not in quiet hours; the reply's "played" says which), test (true: same
+    // as play "water", kept for older app pages).
     StaticJsonDocument<192> doc;
     DeserializationError error = deserializeJson(doc, server.arg("plain"));
     const bool hasEnabled = !error && doc["enabled"].is<bool>();
@@ -12097,6 +12992,22 @@ void setupServer()
       else playWaterSound();
       soundEnabled = wasEnabled;
     }
+    const bool silenced = wantsPlay && soundsMutedNow();
+    server.send(200, "application/json", silenced ? "{\"ok\":true,\"played\":false}" : "{\"ok\":true}");
+  });
+
+  // The page sends the phone's time while it is open, for a receiver that has no cloud to ask. Cloud
+  // time always wins (localClockUtcMs()).
+  server.on("/clock", HTTP_POST, []() {
+    StaticJsonDocument<96> body;
+    const bool parsed = deserializeJson(body, server.arg("plain")) == DeserializationError::Ok;
+    const uint64_t utcMs = parsed ? (body["utcMs"] | 0ULL) : 0ULL;
+    if (utcMs < 1767225600000ULL || utcMs > 4102444800000ULL)  // 2026 to 2100
+    {
+      server.send(400, "application/json", "{\"ok\":false,\"error\":\"utcMs required\"}");
+      return;
+    }
+    setLiveClock(utcMs, ClockSource::Phone);
     server.send(200, "application/json", "{\"ok\":true}");
   });
 
@@ -12169,6 +13080,33 @@ void setupServer()
       return;
     }
     writeCloudConfigJson(server.arg("plain"));
+  });
+
+  // The only way to erase storage now (see mountLittleFsKeepingData()). Admin window plus an
+  // explicit confirm, because it deletes queued history, Wi-Fi, cloud identity and all settings.
+  server.on("/format-storage", HTTP_POST, []() {
+    Serial.println("[Treebeard web] POST /format-storage");
+    if (!isAdminActionAllowed())
+    {
+      server.send(401, "application/json", "{\"ok\":false,\"error\":\"admin session expired - power-cycle to reconfigure\"}");
+      return;
+    }
+    if (server.arg("confirm") != "erase-all")
+    {
+      server.send(400, "application/json", "{\"ok\":false,\"error\":\"pass confirm=erase-all; this erases ALL stored data\"}");
+      return;
+    }
+    if (littleFsMountFailed)
+    {
+      LittleFS.end();
+    }
+    const bool formatted = LittleFS.format();
+    server.send(formatted ? 200 : 500, "application/json",
+                formatted ? "{\"ok\":true,\"restart\":true}" : "{\"ok\":false,\"error\":\"format failed\"}");
+    if (formatted)
+    {
+      pendingRestartMs = millis() + 1000;
+    }
   });
 
   server.on("/cloud", HTTP_DELETE, []() {
@@ -12404,6 +13342,67 @@ void maintainWifiConnection(uint32_t now)
 #endif
 }
 
+// See wifiPortalRetryingSavedNetwork. Called from loop(); checks the station once a second.
+void serviceSavedWifiRetryFromPortal(uint32_t now)
+{
+#if TREEBEARD_ENABLE_WIFI
+  if (!wifiPortalRetryingSavedNetwork || !wifiSetupPortalActive || pendingRestartMs != 0)
+  {
+    return;
+  }
+  if (now - wifiPortalRetryLastCheckMs < 1000)
+  {
+    return;
+  }
+  wifiPortalRetryLastCheckMs = now;
+
+  if (hasUsableStationConnection())
+  {
+    Serial.print("[Treebeard wifi] saved network back after ");
+    Serial.print(wifiPortalRetryAttempts);
+    Serial.print(" retries; leaving setup mode: ");
+    Serial.println(WiFi.localIP());
+    wifiPortalRetryingSavedNetwork = false;
+    wifiSetupPortalActive = false;
+    wifiSetupScreenDrawn = false;
+    wifiStationDesired = true;
+    wifiLastConnectedMs = now;
+    wifiLastHealthCheckMs = now;
+    wifiDisconnectedSinceMs = 0;
+    wifiReconnectAttempts = 0;
+    nextWifiReconnectMs = 0;
+    wifiStationConnected = true;
+    clearWifiRetryState();
+    if (dnsServerPtr != nullptr)
+    {
+      dnsServer.stop();
+    }
+    WiFi.softAPdisconnect(true);  // back to WIFI_STA; the station link stays up
+    WiFi.setAutoReconnect(true);
+    server.begin();
+    scheduleCloudCatchUpAfterWifiRecovery(now);
+    displayDirty = true;
+    sensorDataDirty = true;
+    return;
+  }
+
+  if (now - wifiPortalRetryLastAttemptMs < WIFI_PORTAL_RETRY_INTERVAL_MS)
+  {
+    return;
+  }
+  wifiPortalRetryLastAttemptMs = now;
+  // A join scans every channel, which interrupts the hotspot: never while a phone is on it.
+  if (WiFi.softAPgetStationNum() > 0)
+  {
+    return;
+  }
+  wifiPortalRetryAttempts++;
+  Serial.print("[Treebeard wifi] retrying saved network from setup mode, attempt ");
+  Serial.println(wifiPortalRetryAttempts);
+  WiFi.begin(activeWifiSsid, activeWifiPassword);
+#endif
+}
+
 void setupWifi()
 {
 #if TREEBEARD_ENABLE_WIFI
@@ -12489,11 +13488,14 @@ void setupWifi()
         ESP.restart();
       }
       clearWifiRetryState();
-      Serial.println("[Treebeard wifi] saved credential retries exhausted; starting setup AP");
+      Serial.println("[Treebeard wifi] saved credential retries exhausted; setup AP + retrying saved network");
+      wifiPortalRetryingSavedNetwork = true;
+      wifiPortalRetryLastAttemptMs = millis();
     }
     wifiSetupPortalActive = true;
     wifiStationDesired = false;
-    renderWifiSetupScreen("Could not join home WiFi");
+    renderWifiSetupScreen(wifiPortalRetryingSavedNetwork ? "Home WiFi not reachable - still logging, retrying each minute"
+                                                         : "Could not join home WiFi");
     WiFi.disconnect(true);
     delay(250);
   }
@@ -12513,8 +13515,10 @@ void setupWifi()
   WiFi.softAPdisconnect(true);
   WiFi.mode(WIFI_OFF);
   delay(100);
-  WiFi.mode(WIFI_AP);
-  WiFi.setSleep(false);
+  // AP+station while retrying the saved network. setSleep(false) only for a pure AP: with BLE
+  // running (retry mode) it would starve BLE of airtime (see maintainWifiConnection()).
+  WiFi.mode(wifiPortalRetryingSavedNetwork ? WIFI_AP_STA : WIFI_AP);
+  if (!wifiPortalRetryingSavedNetwork) WiFi.setSleep(false);
   WiFi.softAPConfig(IPAddress(192, 168, 4, 1), IPAddress(192, 168, 4, 1), IPAddress(255, 255, 255, 0));
   bool apStarted = AP_PASSWORD[0] == '\0' ? WiFi.softAP(AP_SSID) : WiFi.softAP(AP_SSID, AP_PASSWORD);
   if (!apStarted)
@@ -12523,8 +13527,8 @@ void setupWifi()
     WiFi.softAPdisconnect(true);
     WiFi.mode(WIFI_OFF);
     delay(250);
-    WiFi.mode(WIFI_AP);
-    WiFi.setSleep(false);
+    WiFi.mode(wifiPortalRetryingSavedNetwork ? WIFI_AP_STA : WIFI_AP);
+    if (!wifiPortalRetryingSavedNetwork) WiFi.setSleep(false);
     WiFi.softAPConfig(IPAddress(192, 168, 4, 1), IPAddress(192, 168, 4, 1), IPAddress(255, 255, 255, 0));
     apStarted = AP_PASSWORD[0] == '\0' ? WiFi.softAP(AP_SSID) : WiFi.softAP(AP_SSID, AP_PASSWORD);
   }
@@ -12563,6 +13567,7 @@ void setup()
   delay(2000);
   Serial.println();
   esp_reset_reason_t resetReason = esp_reset_reason();
+  restoreKeptClock(resetReason);
   Serial.println(TREEBEARD_BUILD_TAG);
   // Before WiFi or any TLS session exists.
   installTlsPsramAllocator();
@@ -12595,14 +13600,15 @@ void setup()
   restoreHistoryStagingFromRtc();
   bootLog("serial ready");
 
-  adminUnlockUntilMs = millis() + ADMIN_GRACE_WINDOW_MS;
+  adminUnlockUntilMs = adminClockMs() + (int64_t)ADMIN_GRACE_WINDOW_MS;
   displaySettingsFileMutex = xSemaphoreCreateMutex();
 
   bootLog("mounting LittleFS");
-  bool littleFsMounted = LittleFS.begin(true);
+  bool littleFsMounted = mountLittleFsKeepingData();
+  littleFsMountFailed = !littleFsMounted;
   if (!littleFsMounted)
   {
-    bootLog("LittleFS mount failed");
+    bootLog("LittleFS mount failed; data kept, POST /format-storage to erase");
   }
   else
   {
@@ -12786,7 +13792,7 @@ void setup()
 
 #if TREEBEARD_ENABLE_BLE
 #if TREEBEARD_ENABLE_WIFI
-  if (wifiSetupPortalActive)
+  if (wifiSetupPortalActive && !wifiPortalRetryingSavedNetwork)
   {
     bootLog("BLE scanner deferred until WiFi setup is finished");
   }
@@ -12849,7 +13855,7 @@ void setup()
   // can come at night, so it stays silent.
   if (!bootWasCloudStallRestart)
   {
-    playStartupSound();
+    startupSoundPending = true;
   }
   bootLog("setup complete");
 }
@@ -12863,15 +13869,19 @@ void loop()
     minFreeHeapEverBytes = freeHeapNow;
   }
   recordLoopTaskStackFree();
+  serviceKeptClock(now);
+  serviceStartupSound(now);
   serviceBuzzer(now);
   // Takes an identify command back off air once its window closes. Unconditional and outside the
   // display guard: the command is triggered over HTTP now, so nothing about it depends on the
   // panel being present or awake. Returns immediately when no command is in flight.
   serviceBenchCommandBroadcast();
   serviceRssiBeacon();
+  serviceWaterBeacon(now);
   serviceSerialCommands();
 
 #if TREEBEARD_ENABLE_WIFI
+  serviceSavedWifiRetryFromPortal(now);
   maintainWifiConnection(now);
   if (dnsServerPtr != nullptr && !wifiStationConnected)
   {
@@ -12881,6 +13891,7 @@ void loop()
   if (pendingRestartMs != 0 && (int32_t)(now - pendingRestartMs) >= 0)
   {
     Serial.println("[Treebeard wifi] restarting after WiFi config change");
+    flushDeferredDisplaySettings();
     Serial.flush();
     delay(50);
     intentionalRestartPending = true;
@@ -12894,13 +13905,25 @@ void loop()
 
 #if TREEBEARD_ENABLE_DISPLAY
   handleTouchInput(now);
+  // Fresh clock: handleTouchInput() may have just stamped lastDisplaySpiActivityMs past `now`.
+  serviceDeferredDisplaySettingsPersist(millis());
   // Ahead of the overlay and setup-portal early returns below: those are exactly the screens
   // that otherwise never repaint.
   serviceBootRepaint(now);
+  serviceBacklightFrequencyCycle(now);
+  // A low-moisture card needs to actually blink (see applyLowMoistureBlink), which
+  // needs redraws roughly every 500ms - much faster than the normal dirty-data-gated
+  // cadence, since the probe's new adaptive advertising means sensorDataDirty can go a
+  // full minute between updates otherwise. 2026-12-11 review: evaluated (and the water alert
+  // served) ahead of the hold window's early return, which used to keep a plant that crossed
+  // the line silent for as long as the window stayed open. slotNeedsBlink() reads live sensor
+  // data and serviceWaterAlert() only plays a sound; nothing here draws.
+  const bool blinkNeeded = anyLowMoistureCardVisible();
+  serviceWaterAlert(now, blinkNeeded);
   if (brightnessOverlayOpen)
   {
-    // Keep the modal stable while a finger is dragging. Sensor data remains
-    // cached and triggers its normal redraw as soon as the overlay closes.
+    // Keep the modal stable. Sensor data remains cached and triggers its normal redraw as soon
+    // as the overlay closes.
     delay(1);
     return;
   }
@@ -12922,12 +13945,10 @@ void loop()
   }
 #endif
 
-  // A low-moisture card needs to actually blink (see applyLowMoistureBlink), which
-  // needs redraws roughly every 500ms - much faster than the normal dirty-data-gated
-  // cadence, since the probe's new adaptive advertising means sensorDataDirty can go a
-  // full minute between updates otherwise.
-  bool blinkNeeded = anyLowMoistureCardVisible();
-  serviceWaterAlert(now, blinkNeeded);
+  if (sensorStaleStateChanged(now))
+  {
+    sensorDataDirty = true;
+  }
   bool detailOpen = expandedCardSlot >= 0;
   uint32_t renderIntervalMs = blinkNeeded ? 500 : SENSOR_RENDER_INTERVAL_MS;
   // touchAcquisitionPending gates all three periodic display writers below - see its own
@@ -12956,9 +13977,8 @@ void loop()
   if (!touchAcquisitionPending && now - lastArtFrameMs >= ART_RENDER_POLL_MS)
   {
     lastArtFrameMs = now;
-    if (!displayDirty)
+    if (!displayDirty && renderAnimatedPlantArt())
     {
-      renderAnimatedPlantArt();
       // See the comment on the renderDashboardDataOnly() stamp above - same stale-`now` risk.
       lastDisplaySpiActivityMs = millis();
     }

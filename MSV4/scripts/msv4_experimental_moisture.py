@@ -95,11 +95,26 @@ AIR_BASELINES = (
      "board 5 (R15 5.6 kohm like every board, epoxy-coated, R13 4.42 M) in air on the desk (maintainer 2026-12-07: 'it was sitting "
      "on desk'), 2026-12-04 16:46-21:56 PST before it went into the pothos: median Cd of 32 readings, range "
      "23.86-24.12 pF, tip 21.0-22.5 C, Rsoil 125-137 kohm; this boot's Cp was not read"),
+    (10, "2026-12-12T22:20:04-08:00", 15.20, 8.99,
+     "board 1 (R15 5.6 kohm, sealed), application 262192 prod10-b1, in air on the desk overnight (maintainer), "
+     "2026-12-12 22:30 - 12-13 09:00 PST: median Cd of 64 readings, range 15.08-15.30 pF, tip 18.75-21.75 C; "
+     "computes with its built-in Cp"),
+    (11, "2026-12-12T21:40:41-08:00", 15.13, 8.92,
+     "board 2 (R15 5.6 kohm, sealed), application 262192 prod10-b2, in air on the desk overnight (maintainer), "
+     "2026-12-12 21:40 - 12-13 09:00 PST: median Cd of 69 readings, range 15.06-15.41 pF, tip 19.25-22.25 C; "
+     "computes with its built-in Cp"),
+    (12, "2026-12-12T22:04:31-08:00", 15.22, 8.86,
+     "board 3 (R15 5.6 kohm, sealed), application 262192 prod10-b3, in air on the desk overnight (maintainer), "
+     "2026-12-12 22:04 - 12-13 09:04 PST: median Cd of 67 readings, range 15.17-15.58 pF, tip 19.25-22.25 C; "
+     "computes with its built-in Cp"),
 )
 # A boot that wakes other than once a minute (the 10-minute builds count one wake per reading).
 # Keyed like AIR_BASELINES; measured from the stored readings, not assumed from the build name.
 BOOT_WAKE_PERIOD_S = {
     (14, "2026-12-04T15:06:51-08:00"): 600.0,   # median 600.0 s per wake over 433 wakes, 12-04 to 12-07
+    (10, "2026-12-12T22:20:04-08:00"): 600.0,   # prod10-b1: median 600.0-600.1 s per wake overnight
+    (11, "2026-12-12T21:40:41-08:00"): 600.0,   # prod10-b2: median 600.0-600.1 s per wake overnight
+    (12, "2026-12-12T22:04:31-08:00"): 600.0,   # prod10-b3: median 600.0-600.1 s per wake overnight
 }
 # Which boot a reading belongs to comes from the reading itself: the probe counts one wake a
 # minute from 1 at boot, so its boot began (wake - 1) minutes earlier. An entry is that boot's
@@ -113,12 +128,12 @@ BOOT_MATCH_PER_UPTIME = 0.002
 # Every fitted admittance scales with it. Every MSV4 board has had 5.6 kohm fitted since
 # 2026-11-21, the final configuration (boards 1 and 2 were reworked 2026-11-20). Older boots ran
 # other values, and their stored fields were fitted with whatever the image was built with:
-# board 1's entries are all from its 1 kohm period (images built without -RsOhms), board 2's from
-# its 3.3 kohm period (-RsOhms 3300). A boot not listed here is a 5.6 kohm one.
+# board 1's entries before 2026-11-20 are from its 1 kohm period (images built without -RsOhms),
+# board 2's from its 3.3 kohm period (-RsOhms 3300). A boot not listed here is a 5.6 kohm one.
 FITTED_RS_OHM = 5600.0
 BOOT_RS_OHM = {
-    **{(s, start): 1000.0 for s, start, *_ in AIR_BASELINES if s == 10},
-    **{(s, start): 3300.0 for s, start, *_ in AIR_BASELINES if s == 11},
+    **{(s, start): 1000.0 for s, start, *_ in AIR_BASELINES if s == 10 and start < "2026-11-20"},
+    **{(s, start): 3300.0 for s, start, *_ in AIR_BASELINES if s == 11 and start < "2026-11-20"},
 }
 RS_FINAL_FROM = "2026-11-20T00:00:00-08:00"   # no boot from here on may carry an older R15
 # The sweep, as the probe sketch has it (FE_CLOCK_HZ, SPEC_N).

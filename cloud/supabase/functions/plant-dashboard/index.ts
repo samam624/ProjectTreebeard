@@ -1,5 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { dryingHistory } from "./drying-history.ts";
+import { cycleMarks, waterLeftHistory } from "./water-left-history.ts";
 import type { BalanceRawSensor } from "../receiver-snapshot/water-balance.ts";
 
 const corsHeaders = {
@@ -369,6 +370,8 @@ async function shareHistoryApi(request: Request): Promise<Response> {
   }
 
   let dryingRate;
+  let waterLeft;
+  let marks;
   if (beforeId === 0 && moistureScale === 4 && url.searchParams.get("dryingRate") === "1") {
     // The share density RPC above has verified household membership for this receiver.
     // Use the hourly model input before History's display downsampling.
@@ -376,16 +379,25 @@ async function shareHistoryApi(request: Request): Promise<Response> {
       const hourly = await supabase.rpc("msv2_read_sensor_hourly_moisture", { p_receiver_id: receiverId });
       if (hourly.error) throw hourly.error;
       const sensor = (hourly.data as BalanceRawSensor[]).find(s => s.sensorId === sensorId);
-      dryingRate = sensor ? dryingHistory(sensor, Date.parse(since), until ? Math.min(Date.parse(until), Date.now()) : Date.now()) : [];
+      const untilMs = until ? Math.min(Date.parse(until), Date.now()) : Date.now();
+      dryingRate = sensor ? dryingHistory(sensor, Date.parse(since), untilMs) : [];
+      // 2026-12-15: the card's water left (R/C) rides along with the drying rate; same input, same request.
+      waterLeft = sensor ? waterLeftHistory(sensor, Date.parse(since), untilMs) : [];
+      // 2026-12-15: where each cycle starts (watering detected / back in soil), for vertical lines on those charts.
+      marks = sensor ? cycleMarks(sensor, Date.parse(since), untilMs) : [];
     } catch (error) {
       console.error("Could not read drying-rate history", error);
       dryingRate = null;
+      waterLeft = null;
+      marks = null;
     }
   }
   return jsonResponse({
     ok: true,
     readings: rows,
     dryingRate,
+    waterLeft,
+    cycleMarks: marks,
     hasMore,
     totalReadings: totalRows,
     sampleEvery,

@@ -17,6 +17,11 @@
 // in RAM with their uptime; if no probe can tell, the time off counts as zero, which can only make
 // WATER NOW later, never sooner.
 //
+// The same clock carries the real time across a restart (2026-12-13), for the quiet hours: while the
+// cloud or a phone has told this boot the time, /utc-clock.bin keeps UTC minus the local clock. Once a
+// probe has measured the time off, that gives the time back with no cloud and no phone. When the time
+// off had to be counted as zero the kept difference is wrong, so it is deleted and the time is unknown.
+//
 // Included by Treebeard_ESP32_Display_Runtime.ino after copyAutoCalState()'s globals; not a separate
 // translation unit.
 #pragma once
@@ -33,6 +38,8 @@ const uint32_t SLOPE_LOCAL_CLOUD_FRESH_MS = 40UL * 60UL * 1000UL;
 const int64_t SLOPE_LOCAL_MAX_OUTAGE_MS = 60LL * 24LL * 3600000LL;
 const uint32_t SLOPE_LOCAL_FILE_MAGIC = 0x534C5031UL;            // "SLP1"
 const uint32_t SLOPE_LOCAL_CLOCK_MAGIC = 0x534C4331UL;           // "SLC1"
+const uint32_t SLOPE_LOCAL_UTC_MAGIC = 0x534C5531UL;             // "SLU1"
+const int64_t SLOPE_LOCAL_UTC_RESAVE_MS = 60000LL;               // rewrite the file past this change
 const uint16_t SLOPE_LOCAL_FILE_VERSION = 1;
 const uint32_t SLOPE_LOCAL_RSOIL_OPEN_DECIOHM = 4000000UL;       // migration 046: >= 4,000,000 is open
 
@@ -88,7 +95,7 @@ struct SlopeClockFile
 {
   uint32_t magic;
   uint32_t reserved;
-  int64_t savedLocalMs;
+  int64_t savedLocalMs;   // in /utc-clock.bin: UTC minus the local clock
   uint32_t checksum;
   uint32_t reserved2;
 };
@@ -127,6 +134,8 @@ struct SlopeSlot
   uint8_t verdict;
   float percent;
   float ratio;
+  float waterLeft;            // 2026-12-15: water left from R/C at the latest hour, NaN none
+  float level;                // the LEVEL the rule ran with (the card's water-now line)
   float cdAirUsed;
   bool cdAirAuto;
   bool cdAirDefault;          // the global default (SlopeRule.h DEFAULT_AIR_CD_PF), not this probe's
@@ -143,8 +152,13 @@ int64_t slopeClockOutageMs = 0;
 uint32_t slopeLastRunMs = 0;
 uint32_t slopeLastClockSaveMs = 0;
 bool slopeLocalReady = false;
+int64_t slopeUtcOffsetMs = 0;          // UTC minus local ms, 0 unknown; good only once the clock is resolved
+
+// The cloud's or a phone's time, when either has told this boot (Treebeard_ESP32_Display_Runtime.ino).
+bool liveClockUtcMs(uint64_t& utcMs);
 
 static inline int64_t slopeUptimeMs() { return esp_timer_get_time() / 1000LL; }
+static inline int64_t slopeLocalMsAt(int64_t uptimeMs) { return slopeClockBaseMs + uptimeMs; }
 
 static uint32_t slopeChecksum(const uint8_t* data, size_t len)
 {
@@ -176,6 +190,8 @@ static void slopeResetSlot(SlopeSlot& slot, uint8_t sensorId)
   slot.cdAirUsed = NAN;
   slot.percent = NAN;
   slot.ratio = NAN;
+  slot.waterLeft = NAN;
+  slot.level = NAN;
 }
 
 static bool slopeLoadSlotFrom(const char* path, uint8_t sensorId, SlopeSlot& slot)
@@ -225,7 +241,10 @@ static bool slopeLoadSlot(uint8_t sensorId, SlopeSlot& slot)
   return slopeLoadSlotFrom(temp, sensorId, slot) || slopeLoadSlotFrom(path, sensorId, slot);
 }
 
-static void slopeSaveSlot(const SlopeSlot& slot)
+// Returns whether a complete copy of the slot is on flash (the main file, or a complete .tmp the
+// loader takes over it). 2026-12-11 review: this was void and the caller cleared dirty first, so a
+// failed save was never retried until new data happened to arrive.
+static bool slopeSaveSlot(const SlopeSlot& slot)
 {
   SlopeFileHeader header;
   memset(&header, 0, sizeof(header));
@@ -250,37 +269,43 @@ static void slopeSaveSlot(const SlopeSlot& slot)
   // delete the new one if the rename failed, so a power cut or a failed rename lost 30 days. Now there
   // is always one complete copy: the loader takes a complete .tmp over the main file, and a .tmp left
   // by a cut-short save is put in place before it could be overwritten.
-  if (!LittleFS.exists(path) && LittleFS.exists(temp) && !LittleFS.rename(temp, path)) return; // try next time
+  if (!LittleFS.exists(path) && LittleFS.exists(temp) && !LittleFS.rename(temp, path)) return false; // try next time
   File file = LittleFS.open(temp, FILE_WRITE);
-  if (!file) return;
+  if (!file) return false;
   bool ok = file.write((const uint8_t*)&header, sizeof(header)) == sizeof(header) &&
             file.write((const uint8_t*)slot.rows, bytes) == bytes;
   file.close();
-  if (!ok) { LittleFS.remove(temp); return; } // a partial .tmp; the main file is untouched
+  if (!ok) { LittleFS.remove(temp); return false; } // a partial .tmp; the main file is untouched
   LittleFS.remove(path);
   if (!LittleFS.rename(temp, path)) Serial.println("[Treebeard slope] rename failed; the .tmp copy is kept");
+  return true;  // either the main file or the complete .tmp the loader prefers
+}
+
+static bool slopeSaveStamp(const char* path, const char* temp, uint32_t magic, int64_t value)
+{
+  SlopeClockFile clock;
+  memset(&clock, 0, sizeof(clock));
+  clock.magic = magic;
+  clock.savedLocalMs = value;
+  clock.checksum = slopeChecksum((const uint8_t*)&clock, sizeof(clock));
+  // As slopeSaveSlot: always one complete copy, the main file or a complete .tmp.
+  if (!LittleFS.exists(path) && LittleFS.exists(temp) && !LittleFS.rename(temp, path)) return false;
+  File file = LittleFS.open(temp, FILE_WRITE);
+  if (!file) return false;
+  const bool ok = file.write((const uint8_t*)&clock, sizeof(clock)) == sizeof(clock);
+  file.close();
+  if (!ok) { LittleFS.remove(temp); return false; }
+  LittleFS.remove(path);
+  LittleFS.rename(temp, path);
+  return true;
 }
 
 static void slopeSaveClock(int64_t localMs)
 {
-  SlopeClockFile clock;
-  memset(&clock, 0, sizeof(clock));
-  clock.magic = SLOPE_LOCAL_CLOCK_MAGIC;
-  clock.savedLocalMs = localMs;
-  clock.checksum = slopeChecksum((const uint8_t*)&clock, sizeof(clock));
-  // As slopeSaveSlot: always one complete copy; the loader takes the later of the two.
-  if (!LittleFS.exists("/slope-clock.bin") && LittleFS.exists("/slope-clock.tmp") &&
-      !LittleFS.rename("/slope-clock.tmp", "/slope-clock.bin")) return;
-  File file = LittleFS.open("/slope-clock.tmp", FILE_WRITE);
-  if (!file) return;
-  const bool ok = file.write((const uint8_t*)&clock, sizeof(clock)) == sizeof(clock);
-  file.close();
-  if (!ok) { LittleFS.remove("/slope-clock.tmp"); return; }
-  LittleFS.remove("/slope-clock.bin");
-  LittleFS.rename("/slope-clock.tmp", "/slope-clock.bin");
+  slopeSaveStamp("/slope-clock.bin", "/slope-clock.tmp", SLOPE_LOCAL_CLOCK_MAGIC, localMs);
 }
 
-static bool slopeLoadClockFrom(const char* path, int64_t& savedLocalMs)
+static bool slopeLoadStamp(const char* path, uint32_t magic, int64_t& value)
 {
   if (!LittleFS.exists(path)) return false;
   File file = LittleFS.open(path, FILE_READ);
@@ -288,21 +313,58 @@ static bool slopeLoadClockFrom(const char* path, int64_t& savedLocalMs)
   SlopeClockFile clock;
   const bool read = file.read((uint8_t*)&clock, sizeof(clock)) == sizeof(clock);
   file.close();
-  if (!read || clock.magic != SLOPE_LOCAL_CLOCK_MAGIC) return false;
+  if (!read || clock.magic != magic) return false;
   const uint32_t want = clock.checksum;
   clock.checksum = 0;
   if (slopeChecksum((const uint8_t*)&clock, sizeof(clock)) != want) return false;
-  savedLocalMs = clock.savedLocalMs;
+  value = clock.savedLocalMs;
   return true;
 }
 
 static bool slopeLoadClock(int64_t& savedLocalMs)
 {
   int64_t a = 0, b = 0;
-  const bool hasTemp = slopeLoadClockFrom("/slope-clock.tmp", a);
-  const bool hasMain = slopeLoadClockFrom("/slope-clock.bin", b);
+  const bool hasTemp = slopeLoadStamp("/slope-clock.tmp", SLOPE_LOCAL_CLOCK_MAGIC, a);
+  const bool hasMain = slopeLoadStamp("/slope-clock.bin", SLOPE_LOCAL_CLOCK_MAGIC, b);
   if (!hasTemp && !hasMain) return false;
   savedLocalMs = hasTemp && hasMain ? std::max(a, b) : hasTemp ? a : b;
+  return true;
+}
+
+// The kept difference only holds while the local clock runs true. Deleted before a clock that lost
+// time is saved over the old one, so a power cut in between leaves the old pair, still unresolved.
+static void slopeForgetUtcFile()
+{
+  LittleFS.remove("/utc-clock.tmp");
+  LittleFS.remove("/utc-clock.bin");
+}
+
+// From the tick, once the clock is resolved: take the live time and keep it.
+static void slopeKeepUtc(int64_t uptimeMs)
+{
+  uint64_t utcMs = 0;
+  if (!liveClockUtcMs(utcMs)) return;
+  const int64_t offset = (int64_t)utcMs - slopeLocalMsAt(uptimeMs);
+  const int64_t change = offset - slopeUtcOffsetMs;
+  if (slopeUtcOffsetMs != 0 && change < SLOPE_LOCAL_UTC_RESAVE_MS && change > -SLOPE_LOCAL_UTC_RESAVE_MS) return;
+  if (!slopeSaveStamp("/utc-clock.bin", "/utc-clock.tmp", SLOPE_LOCAL_UTC_MAGIC, offset)) return; // next tick tries again
+  portENTER_CRITICAL(&slopeLocalMux);
+  slopeUtcOffsetMs = offset;
+  portEXIT_CRITICAL(&slopeLocalMux);
+}
+
+// The time kept from before the restart. False until a probe has measured the time off; `pending`
+// then says that one still may.
+bool slopeRestoredUtcMs(uint64_t& utcMs, bool& pending)
+{
+  portENTER_CRITICAL(&slopeLocalMux);
+  const bool resolved = slopeClockResolved;
+  const int64_t base = slopeClockBaseMs;
+  const int64_t offset = slopeUtcOffsetMs;
+  portEXIT_CRITICAL(&slopeLocalMux);
+  pending = slopeLocalReady && offset != 0 && !resolved;
+  if (!slopeLocalReady || offset == 0 || !resolved) return false;
+  utcMs = (uint64_t)(base + slopeUptimeMs() + offset);
   return true;
 }
 
@@ -338,12 +400,15 @@ void slopeLocalBegin()
   // probe can never be resolved either (only a stored probe's wake rate measures the time off),
   // so it starts at once instead of holding every reading for the 30-minute timeout.
   slopeClockResolved = !haveClock || loaded == 0;
+  slopeUtcOffsetMs = 0;
+  if (slopeClockResolved) slopeForgetUtcFile();
+  else if (!slopeLoadStamp("/utc-clock.tmp", SLOPE_LOCAL_UTC_MAGIC, slopeUtcOffsetMs))
+    slopeLoadStamp("/utc-clock.bin", SLOPE_LOCAL_UTC_MAGIC, slopeUtcOffsetMs);
   slopeLocalReady = true;
   Serial.printf("[Treebeard slope] %d stored sensor(s); clock %s at local %lld ms\n", loaded,
                 slopeClockResolved ? "started" : "waiting for a probe to measure the time off", (long long)latest);
 }
 
-static inline int64_t slopeLocalMsAt(int64_t uptimeMs) { return slopeClockBaseMs + uptimeMs; }
 static inline int32_t slopeHourOf(int64_t localMs) { return (int32_t)(localMs / 3600000LL); }
 
 // Called (with slopeLocalMux held) on the first packet from a probe the store knows.
@@ -525,7 +590,13 @@ static void slopeRunSlot(int s, int32_t nowHour, const SlopeSample* current, int
     if (slot.rows[k].n) rows.push_back(slopeRowOf(slot.firstHour + k, slot.rows[k]));
   if (currentCount > 0) rows.push_back(slopeRowOf(nowHour, slopeAggregate(current, currentCount)));
   const double stored = slot.storedCdAir > 0 ? (double)slot.storedCdAir : slope_rule::NA;
-  slope_rule::Status st = slope_rule::slopeStatus(rows, stored, (double)nowHour);
+  // 2026-12-15: the plant's water-now line, from its card (moisture.waterLine percent; 0 = default 20 %).
+  portENTER_CRITICAL(&temperatureCompensationMux);
+  const uint8_t waterLine = cardWaterLinePercent[slot.sensorId];
+  portEXIT_CRITICAL(&temperatureCompensationMux);
+  slope_rule::SlopeParams P;
+  P.level = slope_rule::levelOf(waterLine ? (double)waterLine : slope_rule::NA);
+  slope_rule::Status st = slope_rule::slopeStatus(rows, stored, (double)nowHour, P);
   // 2026-12-08: keep the air reference the rule learned from the probe's first air hours. Those hours
   // leave the 30-day record on day 30, and without this a local-only receiver went from OVERDUE to
   // "no air reference" (found in a verification pass; DisplayCenter/scripts/slope_local_host_test.cpp).
@@ -561,7 +632,6 @@ static void slopeRunSlot(int s, int32_t nowHour, const SlopeSample* current, int
     slot.dirty = true;
     portEXIT_CRITICAL(&slopeLocalMux);
   }
-  const slope_rule::SlopeParams P;
   if (st.reason == slope_rule::REASON_WAITING && slot.truncated && slot.lastWateringHour >= 0 &&
       nowHour - slot.lastWateringHour >= P.backstopH + P.overdueAfterH)
   {
@@ -587,6 +657,7 @@ static void slopeRunSlot(int s, int32_t nowHour, const SlopeSample* current, int
   answer.wetBound = answer.ready ? wet : 0;
   answer.region = answer.ready;
   answer.uncertain = st.uncertain || (st.ready && !bounds);
+  answer.outOfSoil = !st.ready && st.outOfSoil;
   answer.soonerThanUsual = false;
   answer.daysSinceLastWatering = slope_rule::has(st.hoursSinceWatering) ? (float)(st.hoursSinceWatering / 24.0) : -1.0f;
   answer.lastWateredAtMs = -1.0;
@@ -609,6 +680,8 @@ static void slopeRunSlot(int s, int32_t nowHour, const SlopeSample* current, int
   slot.verdict = st.ready ? st.verdict : slope_rule::LEARNING;
   slot.percent = (float)st.percent;
   slot.ratio = (float)st.ratio;
+  slot.waterLeft = (float)st.waterLeft;
+  slot.level = (float)st.level;
   slot.cdAirUsed = (float)st.cdAir;
   slot.cdAirAuto = st.cdAirAuto;
   slot.cdAirDefault = st.cdAirDefault;
@@ -624,17 +697,25 @@ void slopeLocalTick()
   const int64_t uptime = slopeUptimeMs();
   if (!slopeClockResolved && uptime > (int64_t)SLOPE_LOCAL_RESOLVE_TIMEOUT_MS)
   {
+    bool zero = false;
     portENTER_CRITICAL(&slopeLocalMux);
     if (!slopeClockResolved)
     {
       slopeClockBaseMs = slopeClockSavedMs; // no probe could tell: count the time off as zero
       slopeClockOutageMs = 0;
+      slopeUtcOffsetMs = 0;
       slopeClockResolved = true;
+      zero = true;
     }
     portEXIT_CRITICAL(&slopeLocalMux);
-    Serial.println("[Treebeard slope] no probe measured the time off; counted as zero");
+    if (zero)
+    {
+      slopeForgetUtcFile();
+      Serial.println("[Treebeard slope] no probe measured the time off; counted as zero");
+    }
   }
   if (!slopeClockResolved) return;
+  slopeKeepUtc(uptime);
   const int32_t nowHour = slopeHourOf(slopeLocalMsAt(uptime));
   const bool runDue = slopeLastRunMs == 0 || nowMs - slopeLastRunMs >= SLOPE_LOCAL_RUN_INTERVAL_MS;
 
@@ -685,8 +766,9 @@ void slopeLocalTick()
     }
     if (slopeSlots[s].dirty && (folded || runDue))
     {
+      // Cleared before the save so a change made meanwhile re-marks it; put back if the save failed.
       slopeSlots[s].dirty = false;
-      slopeSaveSlot(slopeSlots[s]);
+      if (!slopeSaveSlot(slopeSlots[s])) slopeSlots[s].dirty = true;
     }
   }
   if (runDue) slopeLastRunMs = nowMs == 0 ? 1 : nowMs;
@@ -736,6 +818,8 @@ void slopeLocalDescribe(uint8_t sensorId, bool shown, JsonObject out)
     uint8_t verdict;
     float percent;
     float ratio;
+    float waterLeft;
+    float level;
     float cdAirUsed;
     bool cdAirAuto;
     bool cdAirDefault;
@@ -757,6 +841,8 @@ void slopeLocalDescribe(uint8_t sensorId, bool shown, JsonObject out)
     copy.verdict = slot.verdict;
     copy.percent = slot.percent;
     copy.ratio = slot.ratio;
+    copy.waterLeft = slot.waterLeft;
+    copy.level = slot.level;
     copy.cdAirUsed = slot.cdAirUsed;
     copy.cdAirAuto = slot.cdAirAuto;
     copy.cdAirDefault = slot.cdAirDefault;
@@ -778,6 +864,8 @@ void slopeLocalDescribe(uint8_t sensorId, bool shown, JsonObject out)
   local["verdict"] = copy.answer.ready ? slope_rule::stateText((slope_rule::State)copy.verdict) : nullptr;
   if (!isnan(copy.percent)) local["percent"] = copy.percent;
   if (!isnan(copy.ratio)) local["ratio"] = copy.ratio;
+  if (!isnan(copy.waterLeft)) local["waterLeft"] = copy.waterLeft;
+  if (!isnan(copy.level)) local["level"] = copy.level;
   if (!isnan(copy.cdAirUsed)) local["cdAir"] = copy.cdAirUsed;
   // auto: from air hours still in the record; learned: kept from them after they left it; cloud: sent by
   // the cloud; default: no value of its own yet, the global DEFAULT_AIR_CD_PF
@@ -785,6 +873,7 @@ void slopeLocalDescribe(uint8_t sensorId, bool shown, JsonObject out)
                          copy.cdAirLearned ? "learned" : "cloud";
   local["ready"] = copy.answer.ready;
   local["uncertain"] = copy.answer.uncertain;
+  local["outOfSoil"] = copy.answer.outOfSoil;
   local["dryBound"] = copy.answer.dryBound;
   local["wetBound"] = copy.answer.wetBound;
   local["daysSinceLastWatering"] = copy.answer.daysSinceLastWatering;

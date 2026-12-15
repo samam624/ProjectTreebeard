@@ -71,6 +71,7 @@ export type AutoCalRow = {
   region: boolean;
   // Set by the MSV4 water-balance rows (water-balance.ts); passed through when present.
   uncertain?: boolean;
+  outOfSoil?: boolean;   // MSV4 slope rows (slope.ts)
   soonerThanUsual?: boolean;
   usualIntervalDays?: number | null;
 };
@@ -93,6 +94,7 @@ export function attachAutoCal<T extends { sensor?: unknown; autoCal?: unknown }>
       dryBoundTrendingLower: false,
       region: row.region,
       ...(row.uncertain !== undefined ? { uncertain: row.uncertain } : {}),
+      ...(row.outOfSoil !== undefined ? { outOfSoil: row.outOfSoil } : {}),
       ...(row.soonerThanUsual !== undefined ? { soonerThanUsual: row.soonerThanUsual } : {}),
       ...(row.usualIntervalDays !== undefined ? { usualIntervalDays: row.usualIntervalDays } : {}),
     };

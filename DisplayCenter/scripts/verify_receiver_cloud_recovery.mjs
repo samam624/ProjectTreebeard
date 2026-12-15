@@ -185,8 +185,13 @@ assert.match(
 );
 assert.match(
   stallRestartBody,
-  /now - cloudLastSuccessMs\) < CLOUD_STALL_RESTART_AFTER_MS[\s\S]*?now - wifiLastConnectedMs\) < CLOUD_STALL_RESTART_AFTER_MS/,
+  /const uint32_t stallAfterMs = cloudStallRestartAfterMs\(\);[\s\S]*?now - cloudLastSuccessMs\) < stallAfterMs[\s\S]*?now - wifiLastConnectedMs\) < stallAfterMs/,
   "The stall restart must key on time since the last success with WiFi continuously up, not on a failure count.",
+);
+assert.match(
+  firmware,
+  /uint32_t cloudStallRestartAfterMs\(\)[\s\S]*?cloudSyncIntervalSeconds \* 3UL \* 1000UL[\s\S]*?intervals > CLOUD_STALL_RESTART_AFTER_MS \? intervals : CLOUD_STALL_RESTART_AFTER_MS/,
+  "The stall threshold must be at least three sync intervals (uploads run once per interval), never under 30 min.",
 );
 assert.match(
   stallRestartBody,
@@ -200,7 +205,7 @@ assert.match(
 );
 assert.match(
   firmware,
-  /if \(!bootWasCloudStallRestart\)\s*\{\s*playStartupSound\(\)/,
+  /if \(!bootWasCloudStallRestart\)\s*\{\s*startupSoundPending = true;/,
   "An unattended stall restart must not play the startup chime.",
 );
 

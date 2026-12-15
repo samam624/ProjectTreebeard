@@ -1,7 +1,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { deriveRegion, regionAutoCalRow, type RegionRawSensor } from "./region.ts";
 import { type BalanceRawSensor } from "./water-balance.ts";
-import { slopeAutoCalRow } from "./slope.ts";
+import { parseWaterLines, slopeAutoCalRow } from "./slope.ts";
 import {
   attachAutoCal,
   type AutoCalRow,
@@ -259,13 +259,16 @@ Deno.serve(async (request) => {
 
         const nowMs = Date.now();
         const verbose = url.searchParams.get("regionDebug") === "1";
+        // 2026-12-15: each MSV4 plant's water-now line from the receiver's cards ("11:30,14:25", percent;
+        // absent: the default 20 %). The receiver's own copy of the rule (SlopeLocal.h) uses the same lines.
+        const waterLines = parseWaterLines(url.searchParams.get("lines"));
         const sensors = [];
         for (const raw of (data ?? []) as (RegionRawSensor & BalanceRawSensor)[]) {
           // MSV4 (moisture scale 4): the slope rule (slope.ts, 2026-12-08) on the water-balance model's
           // record (water-balance.ts runBalance, migration 046 inputs). It replays the record from
           // insertion and stores nothing. Every other probe keeps region.ts.
           if (raw.scale === 4 && Array.isArray(raw.balanceRows)) {
-            sensors.push(slopeAutoCalRow(raw, nowMs, verbose));
+            sensors.push(slopeAutoCalRow(raw, nowMs, verbose, waterLines.get(Number(raw.sensorId))));
             continue;
           }
           const region = deriveRegion(raw, nowMs);

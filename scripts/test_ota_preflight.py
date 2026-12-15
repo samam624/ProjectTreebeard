@@ -1095,11 +1095,12 @@ def test_real_registry_matches_hardware():
           all(p.recovery_address == next_address(p.application_address) for p in fleet))
     check("every OTA-capable probe pins its bootloader's public key",
           all(p.bootloader_key_sha256 == REAL_KEY_SHA256 for p in fleet if p.ota_capable))
-    check("only newly commissioned probes are non-deployed",
-          [p.sensor_id for p in fleet if not p.deployed] == [6, 8])
+    # 2026-12-12: the maintainer took every MSV3 probe out of commission.
+    check("every MSV3 probe is out of commission (non-deployed)",
+          [p.sensor_id for p in fleet if not p.deployed] == [4, 5, 6, 7, 8])
     seven = fleet.by_sensor_id(7)
-    check("probe 7 is potted on capless production v65565 (2026-09-16)",
-          seven.deployed and not seven.swd_accessible
+    check("probe 7 is on capless production v65565 (2026-09-16), now out of commission",
+          not seven.deployed and not seven.swd_accessible
           and seven.installed_application_version == 65565)
 
     # Guard 2 on a pre-1.0.3 bootloader is a guard that can never fire. Probe 4 is the one probe

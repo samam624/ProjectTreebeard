@@ -26,30 +26,29 @@ scriptBlocks.forEach((match, index) => {
   );
 });
 
-assert.match(
+// 2026-12-11: the receiver's display filter was removed at the maintainer's request (on a
+// 10-minute MSV4 cadence it held a watering back 30-40 minutes). The display shows each reading
+// as measured; only an Active MSV3 temperature compensation substitutes its corrected value. The
+// browser History chart below still carries the former filter as a comparison tool.
+assert.doesNotMatch(
   firmware,
-  /constexpr uint8_t MOISTURE_CENTER_WINDOW = 5;/,
-  "Firmware must robust-center five unique moisture packets.",
-);
-assert.match(
-  firmware,
-  /int32_t stepQ8 = \(targetQ8 - filteredQ8\) \/ MOISTURE_TRACKING_DIVISOR;/,
-  "Firmware's normal moisture tracking must use the same signed update in both directions.",
+  /smoothMoistureForDisplay|MOISTURE_CENTER_WINDOW|moistureFilteredQ8|moistureHoldAboveSinceMs/,
+  "The receiver display must not smooth moisture (removed 2026-12-11).",
 );
 assert.doesNotMatch(
   firmware,
   /moistureStalledWakes|moistureWateringPending|pendingDryDown/,
-  "The asymmetric dry-side ratchet state must not survive the centered-filter replacement.",
+  "The asymmetric dry-side ratchet state must not come back.",
 );
 assert.match(
   firmware,
-  /const uint16_t presentationSpan = moisturePresentationSpan\(sensorId, moisture\);[\s\S]*?portENTER_CRITICAL\(&sensorsMux\);[\s\S]*?smoothMoistureForDisplay\([\s\S]*?sensorId, presentationInput, presentationSpan, msv4\)/,
-  "Calibration must be snapshotted before sensorsMux so the packet path does not nest state locks.",
+  /const uint16_t displayMoisture = useTemperatureCompensatedPresentation\s*\? temperatureCompensationResult\.equivalentMoisture\s*: moisture;/,
+  "The displayed moisture must be the measured (or temperature-compensated) reading itself.",
 );
 assert.match(
   firmware,
-  /portENTER_CRITICAL\(&sensorsMux\);[\s\S]*?if \(reading\.seen && wake == reading\.wake\)[\s\S]*?calibrateRawBattery\(sensorId, \(float\)rawBatteryMv, msv4, wideRaw\)[\s\S]*?smoothMoistureForDisplay\([\s\S]*?sensorId, presentationInput, presentationSpan, msv4\)[\s\S]*?publishedReading = reading;[\s\S]*?portEXIT_CRITICAL\(&sensorsMux\);/,
-  "Duplicate detection, stateful filters, record publication, and queue snapshot must share one sensors lock.",
+  /portENTER_CRITICAL\(&sensorsMux\);[\s\S]*?if \(reading\.seen && wake == reading\.wake\)[\s\S]*?calibrateRawBattery\(sensorId, \(float\)rawBatteryMv, msv4, wideRaw\)[\s\S]*?reading\.moisture = displayMoisture;[\s\S]*?publishedReading = reading;[\s\S]*?portEXIT_CRITICAL\(&sensorsMux\);/,
+  "Duplicate detection, battery calibration, record publication, and queue snapshot must share one sensors lock.",
 );
 assert.doesNotMatch(
   firmware.match(/void onResult\([\s\S]*?portENTER_CRITICAL\(&sensorsMux\);/)?.[0] ?? "",
@@ -143,12 +142,7 @@ assert.ok(
   "A sustained dry-down must converge smoothly to its new center.",
 );
 
-// ---- MSV4 drying hold (2026-10-28) ----
-assert.match(
-  firmware,
-  /const uint16_t trackedMoisture = holdBetweenWaterings\s*\? \(uint16_t\)\(\(reading\.moistureFilteredQ8 \+ 128U\) >> 8\)\s*: reading\.moisture;[\s\S]*?bool wateringRise = center > trackedMoisture/,
-  "With the hold, firmware watering detection must compare against the tracker, not the held value.",
-);
+// ---- MSV4 drying hold (2026-10-28; browser History chart only since 2026-12-11) ----
 const MIN = 60_000;
 const timed = (values, hold = true) => values.map((raw, i) => ({ t: i * MIN, raw, hold }));
 const msv4Params = { ...defaults, learnedSpan: 8000 };
@@ -189,4 +183,4 @@ const heldSettling = context.runFilter(timed(settling), msv4Params).map((point) 
 assert.equal(heldSettling[30 * 60], heldSettling[10], "Before the release time the hold keeps the starting value.");
 assert.ok(heldSettling.at(-1) >= 10390, "After 36 h above the hold, a lasting rise must be shown.");
 
-console.log("PASS receiver/browser moisture filter is robust, centered, symmetric, and watering-responsive; MSV4 drying hold holds");
+console.log("PASS receiver shows moisture unsmoothed; browser History filter is robust, centered, symmetric, and watering-responsive; MSV4 drying hold holds");

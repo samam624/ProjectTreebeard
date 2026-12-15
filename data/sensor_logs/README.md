@@ -9,6 +9,7 @@ Open [the latest plots](latest/) for the most recent saved version of each recur
 | [Sensor 10 moisture candidates and pot weight](latest/sensor10_vs_mass.png) | [msv4_moisture_plot.py](../../MSV4/scripts/msv4_moisture_plot.py) |
 | [Sensor 11 moisture and pot weight](latest/sensor11_mass_vs_moisture.png) | [msv4_begonia_mass_plot.py](../../MSV4/scripts/msv4_begonia_mass_plot.py) |
 | [Stored moisture against weight for both sensors](latest/stored_vs_mass_s10_s11.png) | [msv4_stored_vs_mass_both.py](../../MSV4/scripts/msv4_stored_vs_mass_both.py) |
+| [Drying rate this cycle against past cycles](latest/sensor14_drying_rate.png) (any MSV4 sensor: `--sensor N`) | [msv4_drying_rate_plot.py](../../MSV4/scripts/msv4_drying_rate_plot.py) |
 
 To refresh the first plot, run these commands from the repository root. The fetch uses the linked Supabase project and rewrites that sensor's cache file under `cache/<receiver>/` with its full history, so late uploads are included. The plot command also works offline with an existing cache.
 

@@ -1,0 +1,2 @@
+2026-12-12T21:00:48-08:00 C8:48:67:8B:9F:A3 ? rssi -63 | sensor 14 #2 4112 mV tip 18.00 C die 18.50 C | Rsoil 8967.2 ohm (7711.8 @25C) Cm 49.4 pF Cd 34.96 pF rms 0.0183 warm fit | fresh, connectable, DC/DC on, Cp NOT CALIBRATED this boot (Cd is on the build's Cp)
+2026-12-12T21:00:48-08:00 C8:48:67:8B:9F:A3 sweep sensor 14 #2 (low byte 2) |H| 0.7330 0.6807 0.5993 0.5221 0.4459 0.3832 0.3008 0.2491

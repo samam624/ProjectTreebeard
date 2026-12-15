@@ -210,8 +210,8 @@ assert.match(receiver, /const uint8_t MSV4_MOISTURE_SCALE_VERSION = 4;/);
 assert.match(receiver, /if \(msv4\) return MSV4_MOISTURE_SCALE_VERSION;/,
   "MSV4 history must carry its own scale version: it is the only thing that tells the cloud " +
   "raw_fdc_counts holds a resistance.");
-assert.match(receiver, /reading\.msv4 != msv4\)\)/,
-  "A sensor ID changing generation must reset the presentation filter, not blend two scales.");
+// (Until 2026-12-11 a generation change reset the display filter here; the receiver no longer
+// smooths, so each reading is shown on its own scale and there is nothing to blend.)
 
 // ---- The receiver's history record borrows two MSV3 slots; neither may leak ----
 // rawFdcCounts keeps the residual in its top byte, so what is uploaded as fdcCounts is masked.
@@ -299,39 +299,27 @@ const adcUuidBytes = probe.match(/UUID128_CHR_ADC_CAL\[16\] = \{([^}]+)\};/)?.[1
   .split(",").map((b) => Number(b).toString(16).padStart(2, "0")).reverse().join("");
 assert.equal(adcUuidBytes?.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, "$1-$2-$3-$4-$5"),
   scanner.match(/^ADC_CAL_UUID = "([0-9a-f-]+)"$/m)?.[1], "The sketch and the scanner must name the same characteristic.");
-assert.equal(Number(probe.match(/constexpr int32_t SAADC_ZERO_MAX_LSB = (\d+);/)?.[1]),
-  Number(scanner.match(/^ADC_ZERO_MAX_LSB = (\d+)\b/m)?.[1]));
-// The current window covers the measured good populations of boards 1 and 2, and the scanner
-// retains the narrower board-1 window when it decodes 262165..262168.
-assert.equal(Number(probe.match(/constexpr int32_t SAADC_ZERO_CENTRE_LSB = (-?\d+);/)?.[1]),
-  Number(scanner.match(/^ADC_ZERO_CENTRE_LSB = (-?\d+)$/m)?.[1]));
+// 262196 has no window: each boot learns its board's level (AdcZero.h, test_msv4_adc_zero.py). The
+// scanner keeps the windows of the applications that had one.
 assert.match(scanner, /^ADC_ZERO_CENTRED_FROM_VERSION = 262165$/m);
 assert.match(scanner, /^ADC_ZERO_SHARED_FROM_VERSION = 262169$/m);
-assert.match(probe, /const int32_t off = zero - SAADC_ZERO_CENTRE_LSB;\s*return off <= -SAADC_ZERO_MAX_LSB \|\| off >= SAADC_ZERO_MAX_LSB;/);
-assert.match(scanner, /state = "in" if abs\(zero - centre\) < radius else "OUT"/);
+assert.match(scanner, /^ADC_ZERO_LEARNED_FROM_VERSION = 262196$/m);
 assert.match(probe, /pinOutput\(PIN_VBAT_DIV_EN, false\);\s*\/\/ the zero: divider off, R9 to ground/,
   "The zero is only a zero with the battery divider switched off.");
 assert.match(probe, /saadcCalibrateChecked\(\);\s*float vbatMv = 0;/,
   "Every wake calibrates, checked, before its first reading.");
-assert.match(probe, /if \(!zeroRead \|\| !saadcZeroOut\(zero\)\) break;/,
-  "A calibration is repeated only on a zero that was read and is out; the last one always stands.");
+assert.match(probe, /if \(!zeroRead \|\| !g_adcLevel\.known \|\| adc_zero::onLevel\(g_adcLevel, zero\)\) break;/,
+  "A calibration is repeated only on a zero that was read and is off this board's level.");
 
-// ---- Calibration experiment (application 262165): a second DIS string of the sketch's own ----
-// Each wake's first calibration is taken one of five ways in rotation; the text counts the high
-// ones per way. Whatever way is being tried, a calibration taken again is oversampled.
-assert.match(probe, /snprintf\(g_calExpText, sizeof\(g_calExpText\), "e%s %s %s %s %s w%lu", cell\[0\],/);
-assert.match(probe, /if \(g_calArmTimedOut\[i\]\) snprintf\(cell\[i\], sizeof\(cell\[i\]\), "T"\);\s*else snprintf\(cell\[i\], sizeof\(cell\[i\]\), "%u", \(unsigned\)g_calArmHigh\[i\]\);/);
-assert.ok(scanner.includes(String.raw`re.fullmatch(r"e(\d+|T) (\d+|T) (\d+|T) (\d+|T) (\d+|T) w(\d+)", text)`),
-  "The scanner must decode the probe's experiment text and nothing looser.");
-const expUuidBytes = probe.match(/UUID128_CHR_CAL_EXPERIMENT\[16\] = \{([^}]+)\};/)?.[1]
+// ---- Learned zero (application 262196): the second DIS string, in the experiment's place ----
+assert.match(probe, /snprintf\(g_adcLevelText, sizeof\(g_adcLevelText\), "L%c%u\.%u k%u\/%u", s16 < 0 \? '-' : '\+',/);
+assert.ok(scanner.includes(String.raw`re.fullmatch(r"L([+-]\d+\.\d) k(\d+)/(\d+)", text)`),
+  "The scanner must decode the probe's learned zero and nothing looser.");
+const levelUuidBytes = probe.match(/UUID128_CHR_ADC_LEVEL\[16\] = \{([^}]+)\};/)?.[1]
   .split(",").map((b) => Number(b).toString(16).padStart(2, "0")).reverse().join("");
-assert.equal(expUuidBytes?.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, "$1-$2-$3-$4-$5"),
-  scanner.match(/^CAL_EXPERIMENT_UUID = "([0-9a-f-]+)"$/m)?.[1], "The sketch and the scanner must name the same characteristic.");
-assert.equal(Number(probe.match(/constexpr uint8_t CAL_ARMS = (\d+);/)?.[1]),
-  scanner.match(/^CAL_EXPERIMENT_ARMS = \(([^)]*)\)$/m)?.[1].split(",").length,
-  "The scanner must name as many ways as the sketch rotates through.");
-assert.match(probe, /if \(tries == 0\) saadcCalibrateArm\(arm\);\s*else saadcCalibrate\(SAADC_OVERSAMPLE_OVERSAMPLE_Over32x\);/,
-  "Only a wake's first calibration is the experiment's; a repeat uses the proven oversampled arm.");
+assert.equal(levelUuidBytes?.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, "$1-$2-$3-$4-$5"),
+  scanner.match(/^ADC_LEVEL_UUID = "([0-9a-f-]+)"$/m)?.[1], "The sketch and the scanner must name the same characteristic.");
+assert.doesNotMatch(probe, /UUID128_CHR_CAL_EXPERIMENT/, "0002 was the experiment's; it is not reused.");
 
 // ---- Battery saver (flags2 bit7, application 262165): the last free bit of the packet ----
 // The probe measures moisture less often when its battery is below 3500 mV. The bit says so; the

@@ -90,8 +90,13 @@ def load_board(number: int) -> dict:
     raise Refused(f"fleet.json msv4_boards has no board {number}")
 
 
-def preflight(package: Path, board: dict) -> dict:
-    """Every check that needs no radio."""
+def preflight(package: Path, board: dict, resend: bool = False) -> dict:
+    """Every check that needs no radio.
+
+    `resend` (--skip-jump) admits the version already recorded as transferred but not as installed:
+    a transfer whose activation was lost leaves the board in its bootloader with that same image
+    owed. The bootloader refuses only a version BELOW its floor, so an equal one is accepted.
+    """
     with zipfile.ZipFile(package) as archive:
         manifest = json.loads(archive.read("manifest.json"))["manifest"]
         extra = set(manifest) - {"dfu_version", "application"}
@@ -131,7 +136,8 @@ def preflight(package: Path, board: dict) -> dict:
     version = int(init["application_version"])
     installed = max(int(board["installed_application_version"]),
                     int(board.get("highest_transferred_application_version", 0)))
-    if version <= installed:
+    owed = resend and version == installed and version > int(board["installed_application_version"])
+    if version <= installed and not owed:
         raise Refused(f"{package.name}: application version {version} is not above the "
                       f"{installed} recorded as installed or transferred. The bootloader keeps a monotonic "
                       f"floor; rebuild with a larger -ApplicationVersion.")
@@ -202,6 +208,72 @@ async def transfer(package: Path, addresses: list[str], device, args) -> int:
     elapsed = time.time() - started
     print(f"Transfer completed in {int(elapsed // 60)}m {elapsed % 60:.0f}s.", flush=True)
     return 0
+
+
+def classify_after_transfer(address: str, payload: bytes, services: list[str], is_bootloader: bool,
+                            app_address: str) -> str | None:
+    """'app', 'bootloader' or None for one advertisement heard after a transfer."""
+    if is_bootloader:
+        return "bootloader"
+    if address.upper() != app_address.upper():
+        return None
+    if len(payload) >= 21 and payload[0:4] == b"MSV2" and payload[14] & 0x80:
+        # A fresh boot counts from 1. A higher counter is a packet from before the update.
+        return "app" if int.from_bytes(payload[5:8], "little") <= 3 else None
+    return "app" if NUS_SERVICE_UUID in [u.lower() for u in services] else None
+
+
+async def confirm_boot(board: dict, timeout_s: float) -> int:
+    """Listen for what the board actually runs now. 'Transfer completed' is not evidence.
+
+    dfu_lib reports success when the link drops on the activate-and-reset command, whether or not
+    the bootloader got it. If it did not, the image is in flash but never marked valid: the
+    bootloader times out after six minutes and advertises openly. That fits board 3 on 2026-11-21
+    (transfer "completed", nothing booted, AdaDFU on the recovery address; the same package sent
+    again booted).
+    """
+    from bleak import BleakScanner
+
+    addresses = {board["application_address"].upper(), board["recovery_address"].upper()}
+    print(f"Listening up to {timeout_s:.0f}s for the new application to boot...", flush=True)
+    running = asyncio.get_running_loop().create_future()
+    heard = []
+
+    def callback(device, advertisement):
+        if device.address.upper() not in addresses or running.done():
+            return
+        kind = classify_after_transfer(
+            device.address, bytes(advertisement.manufacturer_data.get(0xFFFF, b"")),
+            list(advertisement.service_uuids or []), ota.looks_like_bootloader(device, advertisement),
+            board["application_address"])
+        if kind == "app":
+            running.set_result(True)
+        elif kind == "bootloader":
+            heard.append(time.time())
+            # Windows can deliver a stale advertisement; a parked bootloader keeps sending them.
+            if len(heard) >= 5 and heard[-1] - heard[0] >= 15.0:
+                running.set_result(False)
+
+    scanner = BleakScanner(callback)
+    await scanner.start()
+    try:
+        booted = await asyncio.wait_for(running, timeout=timeout_s)
+    except asyncio.TimeoutError:
+        booted = None
+    finally:
+        await scanner.stop()
+    if booted:
+        print("BOOTED: the new application is advertising. Now prove its build with "
+              "msv4_adv_scan.py --read-build.", flush=True)
+        return 0
+    if booted is False:
+        print("NOT RUNNING: the board is still in its bootloader, so the image was sent but never "
+              "activated. It is recoverable over BLE: run the SAME package again with --skip-jump.",
+              flush=True)
+        return 3
+    print("NOT CONFIRMED: heard neither the application nor the bootloader. Do not assume either; "
+          "scan again with msv4_adv_scan.py before doing anything else.", flush=True)
+    return 4
 
 
 async def wait_for_connectable(address: str, timeout_s: float):
@@ -370,19 +442,23 @@ def main() -> int:
     parser.add_argument("--delay", type=float, default=0.6, help="Start/size delay seconds (default 0.6)")
     parser.add_argument("--no-high-mtu", action="store_true",
                         help="Force the 20-byte chunk path instead of a negotiated MTU")
+    parser.add_argument("--confirm-timeout", type=float, default=720.0,
+                        help="Seconds to listen for the new application after the transfer (default 720 "
+                             "covers the second wake of a ten-minute image)")
     args = parser.parse_args()
 
     if not args.package.is_file():
         parser.error(f"package not found: {args.package}")
     try:
         board = load_board(args.board)
-        info = preflight(args.package.resolve(), board)
+        info = preflight(args.package.resolve(), board, resend=args.skip_jump)
         if args.preflight_only:
             print("\nPreflight passed. Stopping before the radio (--preflight-only).")
             return 0
         result = asyncio.run(live(args.package.resolve(), board, args))
         if result == 0:
             record_transferred_version(board, info["version"])
+            result = asyncio.run(confirm_boot(board, args.confirm_timeout))
         return result
     except Refused as error:
         print(f"\nREFUSED: {error}", file=sys.stderr)

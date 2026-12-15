@@ -58,6 +58,24 @@ int main()
         printf("H %zu %s", i, stateText(sl.state[i]));
         put(sl.percent[i]);
         put(sl.ratio[i]);
+        put(sl.left[i]);
+        printf("\n");
+      }
+    }
+    else if (strcmp(tok[0], "LINE") == 0)
+    {
+      // the rule with a card's water-now line (percent), as SlopeLocal.h runs it
+      scanf("%255s", tok[1]);
+      const double autoCd = autoAirCd(rows);
+      const double cdAir = has(stored) ? stored : has(autoCd) ? autoCd : DEFAULT_AIR_CD_PF;
+      const Run run = runBalance(rows, cdAir);
+      SlopeParams P;
+      P.level = levelOf(num(tok[1]));
+      const Hourly sl = slopeHourly(run, P);
+      for (size_t i = 0; i < sl.state.size(); i++)
+      {
+        printf("L %zu %s", i, stateText(sl.state[i]));
+        put(sl.percent[i]);
         printf("\n");
       }
     }
@@ -77,13 +95,14 @@ int main()
         lastNow = tok[1];
         lastCase = caseName;
       }
-      printf("S %d %d %s %d %d %s", cut, st.ready ? 1 : 0, reasonText(st.reason), st.learning ? 1 : 0,
-             st.uncertain ? 1 : 0, st.ready ? stateText(st.verdict) : "NA");
+      printf("S %d %d %s %d %d %d %s", cut, st.ready ? 1 : 0, reasonText(st.reason), st.learning ? 1 : 0,
+             st.uncertain ? 1 : 0, st.outOfSoil ? 1 : 0, st.ready ? stateText(st.verdict) : "NA");
       put(st.percent);
       put(st.ratio);
       put(st.lastWateredHour);
       put(st.hoursSinceWatering);
       put(st.cdAir);
+      put(st.waterLeft);
       int32_t dry = 0, wet = 0;
       if (slopeBounds(st, num(tok[2]), dry, wet)) printf(" %d %d\n", (int)dry, (int)wet);
       else printf(" NA NA\n");

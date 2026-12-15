@@ -1,0 +1,27 @@
+Sat Dec 12 20:34:35 PST 2026
+Package   MSV4_Moisture_BLE_Sleep-v262192-prod10-b5-2026-12-12-signed-ota.zip
+  build MSV4-BUILD:prod10-b5-2026-12-12, application version 262192 (installed 262180), 157724 bytes
+  identity MSV4-MOISTURE-014
+  signature and hash verify against bootloader msv3-1.0.3
+Target    board 5 at C8:48:67:8B:9F:A3 (recovery C8:48:67:8B:9F:A4)
+Waiting up to 1500s for a connectable advertisement from C8:48:67:8B:9F:A3...
+  found C8:48:67:8B:9F:A3 (rssi -68)
+  application is 'production packet'
+  connected in 1.83s
+  running build   MSV4-BUILD:fresh10-rs5600-2026-11-20
+  application connection attempt 1/3 failed before the DFU write (BleakCharacteristicNotFoundError: Characteristic 00001531-1212-efde-1523-785feabcd123 was not found!); rescanning
+Waiting up to 1500s for a connectable advertisement from C8:48:67:8B:9F:A3...
+  found C8:48:67:8B:9F:A3 (rssi -69)
+  application is 'production packet'
+  connected in 2.54s
+  running build   MSV4-BUILD:fresh10-rs5600-2026-11-20
+  jump: write acknowledged in 0.03s
+Waiting up to 60s for the DFU bootloader at C8:48:67:8B:9F:A3 or C8:48:67:8B:9F:A4...
+  found the DFU bootloader at C8:48:67:8B:9F:A3 (rssi -68)
+Transferring MSV4_Moisture_BLE_Sleep-v262192-prod10-b5-2026-12-12-signed-ota.zip to C8:48:67:8B:9F:A3...
+Transfer:   0%Transfer:   1%Transfer:   2%Transfer:   3%Transfer:   4%Transfer:   5%Transfer:   6%Transfer:   7%Transfer:   8%Transfer:   9%Transfer:  10%Transfer:  11%Transfer:  12%Transfer:  13%Transfer:  14%Transfer:  15%Transfer:  16%Transfer:  17%Transfer:  18%Transfer:  19%Transfer:  20%Transfer:  21%Transfer:  22%Transfer:  23%Transfer:  24%Transfer:  25%Transfer:  26%Transfer:  27%Transfer:  28%Transfer:  29%Transfer:  30%Transfer:  31%Transfer:  32%Transfer:  33%Transfer:  34%Transfer:  35%Transfer:  36%Transfer:  37%Transfer:  38%Transfer:  39%Transfer:  40%Transfer:  41%Transfer:  42%Transfer:  43%Transfer:  44%Transfer:  45%Transfer:  46%Transfer:  47%Transfer:  48%Transfer:  49%Transfer:  50%Transfer:  51%Transfer:  52%Transfer:  53%Transfer:  54%Transfer:  55%Transfer:  56%Transfer:  57%Transfer:  58%Transfer:  59%Transfer:  60%Transfer:  61%Transfer:  62%Transfer:  63%Transfer:  64%Transfer:  65%Transfer:  66%Transfer:  67%Transfer:  68%Transfer:  69%Transfer:  70%Transfer:  71%Transfer:  72%Transfer:  73%Transfer:  74%Transfer:  75%Transfer:  76%Transfer:  77%Transfer:  78%Transfer:  79%Transfer:  80%Transfer:  81%Transfer:  82%Transfer:  83%Transfer:  84%Transfer:  85%Transfer:  86%Transfer:  87%Transfer:  88%Transfer:  89%Transfer:  90%Transfer:  91%Transfer:  92%Transfer:  93%Transfer:  94%Transfer:  95%Transfer:  96%Transfer:  97%Transfer:  98%Transfer:  99%Transfer: 100%
+Transfer completed in 3m 38s.
+Listening up to 720s for the new application to boot...
+BOOTED: the new application is advertising. Now prove its build with msv4_adv_scan.py --read-build.
+OTA exit 0
+Sat Dec 12 20:50:50 PST 2026

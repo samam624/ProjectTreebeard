@@ -11,6 +11,7 @@
 //   - the probe silent 100 h with the receiver on: the receiver says what the rule says (a long
 //     absence starts a new period), not OVERDUE from a watering before the silence;
 //   - the air reference is the median of ALL the air hours before insertion, not the first three;
+//   - the real time, once told, comes back after a restart with no cloud and no phone (2026-12-13);
 //   - a save cut short (power cut before the rename, or a failed rename) does not lose the record.
 // Build and run: node DisplayCenter/scripts/verify_slope_local.mjs [-v]
 #include "slope_local_host_stubs.h"
@@ -105,6 +106,7 @@ static void restart(double offHours)
   slopeClockOutageMs = 0;
   slopeLastRunMs = 0;
   slopeLastClockSaveMs = 0;
+  hostLiveClockOffsetMs = 0;
   // The receiver is off: the probe keeps waking and the pot keeps drying.
   for (int k = 0; k < (int)std::lround(offHours * 6); k++) step(false, false);
   fakeUptimeUs = 2000000; // 2 s into the new boot
@@ -130,6 +132,7 @@ static void scenarioAirMedian();
 static void scenarioInterruptedSave(bool powerCut);
 static void scenarioClockWithoutProbe();
 static void scenarioDefaultAir();
+static void scenarioKeptTime();
 
 int main(int argc, char** argv)
 {
@@ -224,6 +227,7 @@ int main(int argc, char** argv)
   scenarioInterruptedSave(false);
   scenarioClockWithoutProbe();
   scenarioDefaultAir();
+  scenarioKeptTime();
 
   printf(failures ? "%d check(s) failed\n" : "SlopeLocal.h host test: all checks passed\n", failures);
   return failures ? 1 : 0;
@@ -365,4 +369,96 @@ static void scenarioDefaultAir()
   for (int k = 0; k < 6; k++) step(false);
   sl = slot();
   CHECK(sl != nullptr && !sl->cdAirDefault && std::fabs(sl->cdAirUsed - 13.50) < 1e-4, "default air: the cloud's value replaces it");
+}
+
+// 2026-12-13 (maintainer: the quiet hours must work with the cloud and without it). A phone or the
+// cloud tells the time once; every restart after that gets it back from a probe alone.
+static const int64_t EPOCH_MS = 1797000000000LL; // true UTC at realHours = 0
+static int64_t trueUtcMs() { return EPOCH_MS + (int64_t)std::llround(realHours * 3600000.0); }
+static void tellTime(int64_t errorMs = 0)
+{
+  hostLiveClockOffsetMs = trueUtcMs() + errorMs - fakeUptimeUs / 1000;
+  slopeLocalTick();
+}
+static bool keptTime(int64_t& errorMs)
+{
+  uint64_t utc = 0;
+  bool pending = false;
+  const bool known = slopeRestoredUtcMs(utc, pending);
+  errorMs = known ? (int64_t)utc - trueUtcMs() : 0;
+  return known;
+}
+static bool keptPending()
+{
+  uint64_t utc = 0;
+  bool pending = false;
+  return !slopeRestoredUtcMs(utc, pending) && pending;
+}
+
+static void scenarioKeptTime()
+{
+  int64_t err = 0;
+  fresh();
+  w = 0.95;
+  for (int k = 0; k < 18; k++) step(false);
+  CHECK(!keptTime(err) && !keptPending(), "kept time: unknown, and nothing pending, until someone tells it");
+  tellTime();
+  CHECK(keptTime(err) && std::llabs(err) < 1000, "kept time: right once told (%lld ms)", (long long)err);
+
+  // Many restarts and nobody tells it again: 2 min to 3 days off, a day on in between.
+  const double off[] = {1.0 / 6.0, 2.0, 9.0, 72.0, 0.5, 14.0};
+  for (double hours : off)
+  {
+    for (int k = 0; k < 6 * 24; k++) step(false);
+    restart(hours);
+    CHECK(!keptTime(err) && keptPending(), "kept time: %.1f h off: waits for a probe first", hours);
+    step(false);
+    const bool known = keptTime(err);
+    // step() counts the probe's whole wake after the boot's first 2 s, so a minute is the test's own error
+    CHECK(known && std::llabs(err) < 60000, "kept time: %.1f h off: back from the first packet (known %d, %lld s out)",
+          hours, known, (long long)(err / 1000));
+  }
+  // It runs true for a month without a restart.
+  for (int k = 0; k < 6 * 24 * 60; k++) step(false);
+  CHECK(keptTime(err) && std::llabs(err) < 60000, "kept time: right after 60 days (%lld s)", (long long)(err / 1000));
+
+  // The flash is written when the time changes, not every time it is told.
+  tellTime();
+  const int renames = hostRenames;
+  for (int k = 0; k < 5; k++) tellTime(20000);
+  CHECK(hostRenames == renames, "kept time: 20 s of disagreement is not written (%d writes)", hostRenames - renames);
+  tellTime(-3600000);
+  CHECK(keptTime(err) && std::llabs(err + 3600000) < 1000, "kept time: an hour's correction is taken");
+  tellTime();
+
+  // No probe within 30 minutes: the time off is unknown, so the time is too, for good.
+  restart(5.0);
+  for (int k = 0; k < 5; k++) step(false, true, false);
+  CHECK(slopeClockResolved && !slopeClockFromProbe, "kept time: no probe heard, the time off counted as zero");
+  CHECK(!keptTime(err) && !keptPending(), "kept time: then the time is unknown, not 5 h slow");
+  for (int k = 0; k < 18; k++) step(false);
+  restart(1.0);
+  for (int k = 0; k < 3; k++) step(false);
+  CHECK(slopeClockFromProbe && !keptTime(err), "kept time: and stays unknown after the next restart");
+  tellTime();
+  for (int k = 0; k < 18; k++) step(false);
+  restart(1.0);
+  step(false);
+  CHECK(keptTime(err) && std::llabs(err) < 60000, "kept time: told again, it is kept again");
+
+  // A phone's time arriving before the first probe is kept once the probe reports.
+  restart(3.0);
+  tellTime();
+  CHECK(!keptTime(err), "kept time: not combined with a clock that still misses the time off");
+  step(false);
+  CHECK(keptTime(err) && std::llabs(err) < 60000, "kept time: taken after the first packet");
+
+  // A power cut during the save keeps the old time or the new one, whole.
+  hostFaultTarget = "/utc-clock.bin";
+  hostPowerCutAtRename = true;
+  tellTime(120000);
+  CHECK(hostPoweredOff, "kept time: the cut hit the save");
+  restart(1.0);
+  step(false);
+  CHECK(keptTime(err) && std::llabs(err) < 180000, "kept time: survives a power cut during the save (%lld s)", (long long)(err / 1000));
 }

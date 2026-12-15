@@ -20,9 +20,9 @@ The model, hour by hour, using only what was known at that hour (causal):
      shift      anything else (a knock, a reseat): spliced out, so the record stays continuous
    A hot hour pauses the advice, and a step is always measured on cool, in-soil hours either side; but
    it was measured in the soil, so it is not an absence: the step test reaches back across it.
-   A return to soil after an absence is spliced onto the level before it (less the drying a
-   rate would have done meanwhile) when the probe had been in that soil 24 h or more and was out
-   48 h or less; otherwise it starts a new segment that must be taught again. An absence nothing
+   A return to soil after an absence measured as AIR starts a new segment that must be taught again,
+   however short: the pot may be another one (2026-12-14). An unheard absence of 48 h or less is spliced
+   onto the level before it (less the drying a rate would have done meanwhile). An absence nothing
    measured as AIR (only GAP hours, or GAP and HOT) never starts a segment, and across it a rise of all three
    channels, as at a watering step, is a WATERING (one during a receiver outage), not a splice.
    Without a soil capacitance (a boot with no air value) the contact capacitance confirms alone,
@@ -80,13 +80,24 @@ OUT_DIR = ROOT / "data" / "sensor_logs" / "studies" / "watering-model"
 AIR_CM_PF = 8.0
 AIR_RSOIL_OHM = 30000.0
 # With R15 at 5.6 kohm (every board since 2026-11-20/21) air no longer reads open or below 8 pF Cm:
-# boards 1-5 read 120-135 kohm and Cm 17-23 pF in air (fleet.json air checks). High resistance
-# alone cannot be trusted as air, because bone-dry soil has not been measured on 5.6 kohm and a
-# dry pot read as air would pause the alert exactly when water is due. So an hour is air on
-# resistance only when derived soil capacitance also says air (board 5: -0.09 pF in air, 8.1 pF
-# and up in its pot), or is unavailable.
-AIR_RSOIL_ANY_OHM = 50000.0
-AIR_CS_PF = 2.0
+# boards 1-5 read 120-135 kohm and Cm 17-23 pF in air (fleet.json air checks).
+# Dry soil must never read as air: the probe would look pulled out, and the alert would be lost exactly
+# when water is due. Measured, hourly medians to 2026-12-14: air 118-135 kohm and soil capacitance
+# -1.1..+0.8 pF; the driest soil (sensor 14, 12-11) 52 kohm and 2.48 pF, inside 0.5 pF of the limits used
+# until then (50 kohm and 2 pF). Dry soil always adds capacitance (water adds ~1.6 pF per unit of
+# permittivity on this blade, so dry soil at 2 to 3 adds ~1.6 to 3; inferred). So an hour is air when:
+#  - SURE: above AIR_SURE_RSOIL_OHM and under AIR_SURE_CS_PF, or nothing conducting at all; or
+#  - LIKELY: above AIR_RSOIL_ANY_OHM (or AIR_RSOIL_OHM with Cm under AIR_CM_PF, the R15 1 and 3.3 kohm
+#    records) and under AIR_CS_PF, AND it got there in a jump: soil dries over hours, a pull is sudden.
+# Anything in between is soil, so the advice stands.
+AIR_RSOIL_ANY_OHM = 85000.0
+AIR_CS_PF = 1.2
+AIR_SURE_RSOIL_OHM = 110000.0
+AIR_SURE_CS_PF = 0.5
+AIR_JUMP_HOURS = 6                     # the jump is from the last soil hours this recent...
+AIR_JUMP_READINGS = 3                  # ...their median, of up to this many
+AIR_JUMP_CS_PF = 1.0                   # a fall in soil capacitance this large is a jump...
+AIR_JUMP_RSOIL = 1.35                  # ...and so is a rise in resistance by this factor
 HOT_ABOVE_C = 6.0
 HOT_ABS_C = 32.0
 MOVED_DB = 12.0
@@ -100,7 +111,6 @@ SETTLE_H = (12, 24)
 # Where a watering is measured, in hours after it: the 12-24 h median by default; --step-at 24h
 # uses 22-26 h (the level a day later, after a top-up next to the blade has faded).
 STEP_AT = (12, 24)
-SPLICE_MIN_AGE_H = 24
 SPLICE_MAX_GAP_H = 48
 RETURN_SETTLE_H = 3
 TEACH = 2
@@ -314,6 +324,32 @@ class Segment:
     uncertain: bool = False
 
 
+def _is_air(hours: list[dict], ctx: list[str], i: int) -> bool:
+    """Whether hour i was measured in air (see AIR_RSOIL_ANY_OHM). ctx is filled up to i."""
+    h = hours[i]
+    if (h["open"] or 0) >= 0.5 or h["y"] is None:
+        return True
+    cs, rsoil, cm = h["cs"], h["rsoil"], h["cm"]
+    if rsoil is not None and rsoil > AIR_SURE_RSOIL_OHM and (cs is None or cs < AIR_SURE_CS_PF):
+        return True
+    likely = (cs is None or cs < AIR_CS_PF) and (
+        (rsoil is not None and rsoil > AIR_RSOIL_ANY_OHM)
+        or (cm is not None and cm < AIR_CM_PF and (rsoil is None or rsoil > AIR_RSOIL_OHM)))
+    if not likely:
+        return False
+    # Already in air, or nothing recent in the soil to compare with: the limits decide.
+    last = next((j for j in range(i - 1, max(0, i - AIR_JUMP_HOURS) - 1, -1) if ctx[j] != "gap"), None)
+    if last is None or ctx[last] == "air":
+        return True
+    recent = [j for j in range(max(0, i - AIR_JUMP_HOURS), i) if ctx[j] == "soil"][-AIR_JUMP_READINGS:]
+    was_cs = med([hours[j]["cs"] for j in recent if hours[j]["cs"] is not None])
+    was_rsoil = med([hours[j]["rsoil"] for j in recent if hours[j]["rsoil"] is not None])
+    if cs is None or was_cs is None:
+        return True
+    return was_cs - cs >= AIR_JUMP_CS_PF or (
+        rsoil is not None and was_rsoil is not None and rsoil >= AIR_JUMP_RSOIL * was_rsoil)
+
+
 def run(hours: list[dict], end_utc: datetime | None = None) -> dict:
     n = len(hours)
     ctx = ["gap"] * n
@@ -324,10 +360,7 @@ def run(hours: list[dict], end_utc: datetime | None = None) -> dict:
             continue
         if not h["n"]:
             continue
-        air = (h["open"] or 0) >= 0.5 or h["y"] is None or (h["rsoil"] is not None and h["rsoil"] > AIR_RSOIL_ANY_OHM
-                and (h["cs"] is None or h["cs"] < AIR_CS_PF)) or (
-            h["cm"] is not None and h["cm"] < AIR_CM_PF and (h["rsoil"] is None or h["rsoil"] > AIR_RSOIL_OHM))
-        ctx[i] = "air" if air else "soil"
+        ctx[i] = "air" if _is_air(hours, ctx, i) else "soil"
     for i, h in enumerate(hours):
         if ctx[i] != "soil" or h["tip"] is None:
             continue
@@ -444,8 +477,14 @@ def run(hours: list[dict], end_utc: datetime | None = None) -> dict:
             # splice swallow a step in its settle hours: the 12-07 17:00 half-pull of sensor 14.
             hot_only = last_soil is not None and all(ctx[j] == "hot" for j in range(last_soil + 1, i))
             if last_soil is not None and i - last_soil > 1 and seg is not None and not hot_only:
-                gap = i - last_soil - 1
-                pending_return = (i, med(soil_window(last_soil - 2, last_soil + 1)), rate24(last_soil), last_soil, gap)
+                if pending_return:
+                    # The return before this one never settled, so the absence runs on from the same last
+                    # settled soil hour. 2026-12-12: one wet-blade hour on the bench counted as a return,
+                    # and sensor 10's insertion a day later was spliced onto a pot it had left 22 days before.
+                    _, before, r_before, il, _ = pending_return
+                else:
+                    il, before, r_before = last_soil, med(soil_window(last_soil - 2, last_soil + 1)), rate24(last_soil)
+                pending_return = (i, before, r_before, il, i - il - 1)
             if seg is None:
                 seg = Segment(start=i)
                 segments.append(seg)
@@ -459,8 +498,11 @@ def run(hours: list[dict], end_utc: datetime | None = None) -> dict:
                 # Nothing measured the probe out of the soil: the hours between were too hot to use, or
                 # nothing reached the cloud. Such an absence is not handling, so it never starts a new
                 # segment however young this one is (a warm afternoon on day 1 is not a re-insertion).
-                unseen = all(ctx[j] in ("gap", "hot") for j in range(il + 1, ir))
-                if (age >= SPLICE_MIN_AGE_H or unseen) and gap <= SPLICE_MAX_GAP_H and before is not None and after is not None:
+                unseen = all(ctx[j] != "air" for j in range(il + 1, ir))
+                # Measured in AIR means handled, and nothing says it went back into the same pot: always a new
+                # segment (maintainer 2026-12-14). Splicing it, as before for 48 h or less, gave a freshly
+                # watered pot the old pot's WATER NOW for a week in a third of simulated pot moves.
+                if unseen and gap <= SPLICE_MAX_GAP_H and before is not None and after is not None:
                     # Match the hours of day and the temperature change during this absence.
                     since = seg.waterings[-1].i + SETTLE_H[0] if seg.waterings else seg.start
                     change = return_change(il, i, since, ys)
@@ -1011,13 +1053,39 @@ def self_test():
     assert len(gap_w) == 1 and gap_w[0]["kind"] == "watering" and abs(gap_w[0]["i"] - 562) <= 1, trial["events"][-4:]
     assert not any(e["kind"] == "return (spliced)" and e["i"] >= 559 for e in trial["events"])
     assert all(s not in ("water now", "overdue") for s in trial["state"][565:640]), sorted(set(trial["state"][565:640]))
-    # the same rise after the probe was SEEN out of the soil is a reseat: spliced, never a watering
+    # the same rise after the probe was SEEN out of the soil may be another pot: a new segment, never a
+    # watering and never joined to the old one
     reseat = copy.deepcopy(outage)
     for h in reseat[559:562]:
         h.update(n=60, open=1.0, y=None, cs=None, cm=0.0, rsoil=None, tip=22.0, mv=3800, rssi=-65)
     trial = run(reseat)
     assert not any(e.get("across_gap") for e in trial["events"])
-    assert any(e["kind"] == "return (spliced)" and abs(e["i"] - 562) <= 1 for e in trial["events"])
+    assert not any(e["kind"] == "return (spliced)" and e["i"] >= 559 for e in trial["events"])
+    assert trial["segments"][-1].start == 562 and not [w for w in trial["segments"][-1].waterings if w.i < 566]
+    # soil that dries out completely, a little every hour, never reads as air, whatever it ends at; pulling
+    # the probe out of that same dry soil does, at once
+    def drying(end_rsoil, end_cs, pulled):
+        out = copy.deepcopy(hours[:500])
+        base = out[-1]
+        for k in range(120):
+            f = min(1.0, (k + 1) / 100)
+            out.append({**base, "t": base["t"] + timedelta(hours=k + 1), "tip": 22.0, "cm": 15.0,
+                        "y": 9000.0 - 10 * k, "rsoil": 20000.0 * (end_rsoil / 20000.0) ** f,
+                        "cs": 7.0 + (end_cs - 7.0) * f})
+            if pulled and k >= 110:
+                out[-1].update(rsoil=130000.0, cs=0.1)
+        return run(out)["ctx"]
+    for end_rsoil, end_cs in ((52000.0, 2.5), (84000.0, 1.6), (105000.0, 1.2), (125000.0, 0.9)):
+        assert "air" not in drying(end_rsoil, end_cs, False)[24:], (end_rsoil, end_cs)
+        got = drying(end_rsoil, end_cs, True)
+        assert "air" not in got[24:610] and all(c == "air" for c in got[610:]), (end_rsoil, end_cs, got[600:])
+    # one hour that reads as soil inside 52 h of air is not a return: the absence is the whole of it,
+    # so what follows is a new pot (sensor 10, 2026-12-12)
+    blip = copy.deepcopy(hours)
+    for j in [*range(500, 525), *range(526, 552)]:
+        blip[j].update(n=60, open=1.0, y=None, cs=None, cm=0.0, rsoil=None, tip=22.0, mv=3800, rssi=-65)
+    trial = run(blip)
+    assert [e["i"] for e in trial["events"] if e["kind"] == "insertion"] == [24, 552], trial["events"]
     # a warm afternoon on the first day pauses the advice; it is not a second insertion
     warm = copy.deepcopy(hours)
     for h in warm[38:42]:
@@ -1670,7 +1738,13 @@ def export_parity(out_dir: Path):
     out_dir.mkdir(parents=True, exist_ok=True)
     cases = []
     for sensor in (10, 11, 14):
-        rows = cloud_hour_rows(sensor, end=SOIL_END.get(sensor))
+        # sensor 14's fixture is FROZEN at its 2026-12-08 export (learning, no watering yet; its last hour was
+        # partial then): slope.test.ts relies on it, so its rows are reused, never rebuilt from the growing cache.
+        frozen = out_dir / "water-balance-sensor14.json"
+        if sensor == 14 and frozen.exists():
+            rows = json.loads(frozen.read_text(encoding="utf-8"))["rows"]
+        else:
+            rows = cloud_hour_rows(sensor, end=SOIL_END.get(sensor))
         cases.append((f"sensor{sensor}", rows, None))
     cases.append(("sensor10-stress", _rows_from_hours(stress_record()), 0.0))
     picks = ("s10 knock 10-21 03 +3000", "s10 knock 10-21 16 +3000", "s10 watering-like rise 10-30 17 (+2 h)", "s10 watering-like rise 10-31 07 (+16 h)",
@@ -1679,6 +1753,15 @@ def export_parity(out_dir: Path):
     for name, s, rec in sweep_cases(13):
         if name in picks:
             cases.append(("sweep-" + "".join(ch if ch.isalnum() else "-" for ch in name), _rows_from_hours(rec), 0.0))
+    # 2026-12-15: the blade pushed deeper 100 h into the Begonia's 10-27 cycle (WATER NOW was due 11-03 02:00), so
+    # the parity tests exercise the slope rule's depth-step clock (msv4_slope_rule.keep_clock_through_depth).
+    # Clean push and the 12-07 half-pull of sensor 14 run in reverse: msv4_depth_reset_replay.py.
+    import msv4_depth_reset_replay as depth_replay
+    s11 = hours_from_cloud_rows(cloud_hour_rows(11, end=SOIL_END[11]))
+    at = next(i for i, h in enumerate(s11) if h["t"] == datetime.fromisoformat("2026-10-31T16:00:00-07:00").astimezone(timezone.utc))
+    cases.append(("depth-push-s11-10-31-16", _rows_from_hours(depth_replay.push(s11, at, 1.0, False)), 0.0))
+    cases.append(("depth-pull-reversed-s11-10-31-16",
+                  _rows_from_hours(depth_replay.inject_profile(s11, at, depth_replay.reversed_pull_profile())), 0.0))
     for name, rows, cd_air in cases:
         rows = _rounded_rows(rows)
         air = auto_air_cd(rows) if cd_air is None else cd_air

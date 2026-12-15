@@ -524,12 +524,12 @@ function renderPlant(plant) {
   const reading = plant.reading || {};
   const name = card.plant || "Probe " + (plant.sensor ?? "--");
   const stale = moistureStale(plant.row, reading);
-  const { pct, healthCls: moistureClass, waterNow, learning, uncertain, region, soonerNote } = resolveMoisture(card, reading, stale);
+  const { pct, healthCls: moistureClass, waterNow, learning, uncertain, outOfSoil, region, soonerNote } = resolveMoisture(card, reading, stale);
   const battery = reading.batteryPercent;
   const batteryClass = typeof battery === "number" && battery < 20 ? "danger" : typeof battery === "number" && battery < 50 ? "warn" : "ok";
   const art = card.art || "sprout_pot";
   return '<article class="plant"><div class="plant-head"><div class="plant-title"><h3 class="plant-name">' + escapeHtml(name) + '</h3><div class="meta">Probe ' + escapeHtml(plant.sensor ?? "--") + '</div></div><img class="plant-art" src="' + escapeHtml(artSrc(art)) + '" alt=""></div>' +
-    metric("Moisture", stale ? "No recent reading" : uncertain ? "Timing uncertain" : learning ? "Learning this pot" :
+    metric("Moisture", stale ? "No recent reading" : outOfSoil ? "Not in soil" : uncertain ? "Timing uncertain" : learning ? "Learning this pot" :
       String(reading.moisture ?? "--") + " display / " + (waterNow ? "Water now" + soonerNote : String(pct ?? "--") + "%"), moistureClass) +
     bar(pct, moistureClass, region) +
     metric("Battery", battery == null ? "--" : String(battery) + "%", batteryClass) +
@@ -543,19 +543,12 @@ function displayPlants(snapshot) {
   const cards = Array.isArray(snapshot.config?.cards) ? snapshot.config.cards : [];
   const readings = readingsBySensor(snapshot.plants || []);
   if (cards.length) {
-    const usedSensors = new Set();
-    const plants = cards.map((card, index) => {
+    // Only the cards in the display layout, as the receiver draws them. The snapshot also carries
+    // every other probe it hears; those belong in the receiver app's diagnostics, not here.
+    return cards.map((card, index) => {
       const sensor = Number(card.sensor || index + 1);
-      usedSensors.add(sensor);
       return { sensor, card, reading: readings.get(sensor) || null };
     });
-    for (const reading of readings.values()) {
-      const sensor = Number(reading.sensor || 0);
-      if (sensor && !usedSensors.has(sensor)) {
-        plants.push({ sensor, card: { sensor, plant: "Unassigned", art: "sprout_pot" }, reading });
-      }
-    }
-    return plants;
   }
   return Array.from(readings.values()).map((reading) => ({
     sensor: Number(reading.sensor || 0),
@@ -663,6 +656,8 @@ function resolveMoisture(card, reading, stale = false) {
   // colour or advice, as on the physical display: a manual range is not this pot's.
   const learning = autoEnabled && !autoReady;
   const uncertain = learning && autoCal?.uncertain === true;
+  // An MSV4 probe whose latest readings are in air; "learning" returns once it is back in soil.
+  const outOfSoil = learning && autoCal?.outOfSoil === true;
   const pct = stale || learning ? null : percent(reading?.moisture, dry, wet);
   // A region-calibrated sensor (autoCal.region, the cloud's water-now region) says so below its
   // watering line, as the physical display and the receiver's own page do.
@@ -673,7 +668,7 @@ function resolveMoisture(card, reading, stale = false) {
   const soonerNote = waterNow && autoCal?.soonerThanUsual === true && Number.isFinite(days)
     ? " · only " + (days < 1.5 ? "1 day" : Math.round(days) + " days") + " since watering"
     : "";
-  return { pct, healthCls: healthClass(pct), waterNow, learning, uncertain, region: autoReady && autoCal.region === true, soonerNote };
+  return { pct, healthCls: healthClass(pct), waterNow, learning, uncertain, outOfSoil, region: autoReady && autoCal.region === true, soonerNote };
 }
 
 // pct is signed/unclamped-below-zero - route it through barPercent() for the bar's width,

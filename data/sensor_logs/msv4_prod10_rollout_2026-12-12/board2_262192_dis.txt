@@ -1,0 +1,7 @@
+Waiting up to 720s for a connectable advertisement from CB:23:3B:C2:65:28...
+firmware revision: MSV4-BUILD:prod10-b2-2026-12-12
+software revision: 262192
+hardware revision: Cp 8.92 pF default; boot open 8.94 pF
+mask check: A -4.4 mV (within the switch's own 11.2 mV); B -4.4 mV (within the switch's own 11.2 mV); check 1 of this boot (one a day)
+ADC calibration: zero -7 LSB (-12.3 mV on the battery reading, in of the build's window around -8), 1 calibration(s) this wake; this boot 0 of 1 wakes needed more than one and 0 ended out
+calibration experiment: first calibration landed high: as built 0 of 1, oversampled 0 of 0, 5 ms later 0 of 0, DC/DC off 0 of 0, on the crystal 0 of 0

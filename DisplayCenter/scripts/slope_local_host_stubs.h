@@ -136,6 +136,7 @@ struct AutoCalState
   uint32_t pulledAtMillis = 0;
   bool dryBoundTrendingLower = false;
   bool uncertain = false;
+  bool outOfSoil = false;
   bool soonerThanUsual = false;
   bool region = false;
 };
@@ -156,6 +157,17 @@ struct SensorReading
 };
 
 inline portMUX_TYPE historyQueueMux = 0;
+// 2026-12-15: each plant's water-now line from its card (the sketch's cacheTemperatureCompensationModes)
+inline portMUX_TYPE temperatureCompensationMux = 0;
+inline uint8_t cardWaterLinePercent[MAX_SENSOR_ID + 1] = {};
 inline uint64_t cloudTimeAnchorEpochMs = 0;
 inline uint32_t cloudTimeAnchorMillis = 0;
 inline volatile bool sensorDataDirty = false;
+// The cloud's or a phone's time, as the offset from esp_timer; 0 = not told this boot.
+inline int64_t hostLiveClockOffsetMs = 0;
+inline bool liveClockUtcMs(uint64_t& utcMs)
+{
+  if (hostLiveClockOffsetMs == 0) return false;
+  utcMs = (uint64_t)(fakeUptimeUs / 1000 + hostLiveClockOffsetMs);
+  return true;
+}

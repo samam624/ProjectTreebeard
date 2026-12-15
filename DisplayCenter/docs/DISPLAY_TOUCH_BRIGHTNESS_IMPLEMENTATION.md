@@ -108,8 +108,9 @@ so it cannot implement a real two-finger gesture. Double-tap detection uses comp
 touch is explicitly excluded from the gesture.
 
 A single tap on a plant card expands it in place into a diagnostics view
-(`drawPlantCardDetail()`/`drawPlantCardDetailDataOnly()` in the `.ino`) - signal quality, RSSI,
-age, wake/received/missed counters, packet loss, moisture range, and (when the probe sends it)
+(`drawPlantCardDetail()`/`drawPlantCardDetailDataOnly()` in the `.ino`) - signal as phone-style
+bars beside the dBm value (4 bars at -65 dBm or better, 3 to -75, 2 to -90, 1 below; since
+2026-12-11), age, wake/received/missed counters, packet loss, and (when the probe sends it)
 raw oscillator frequency/charging state, laid out to scale with the tapped card's actual size.
 Tapping again - the expanded card or anywhere else on the dashboard - collapses it back. Only
 one card can be expanded at a time. Because double-tap is a two-release gesture, a tap-up can't
@@ -119,13 +120,116 @@ controller is polled, resolves this on a plain elapsed-time check so it still fi
 panel goes idle with no finger on it for the whole window. Confirmed working on the physical
 receiver 2026-08-12.
 
-The modal contains a large slider, +/- 10-percent buttons, screen on/off, and close. PWM previews
-immediately while dragging; persistence and cloud write occur only once on finger release. Dragging repaints only the slider row
-(`drawBrightnessSliderRow()` - value text, track, fill, knob), not the whole modal, so a drag
-doesn't flash the rest of the panel. The live drag-preview hit-region and the `+`/`-` buttons'
-own hit-regions are mutually exclusive by construction (the drag check explicitly excludes the
-exact button boxes used at release time) - they used to overlap by a few pixels on each button's
-inner edge, which made a tap land on 0%/100% instead of stepping by 10.
+The hold window (2026-12-11, `brightness-steps-v1`) has a title, a Flip screen button at the top
+right, two large `-` / `+` buttons with the percentage and a 10-segment level bar between them,
+and three equal buttons along the bottom: Screen off/on, Sound off/on and Close. Brightness steps
+through 5, 10, 20 ... 100 %. A value the phone app set between steps moves to the neighbouring
+step. The drag slider was removed at the maintainer's request because it was hard to drag on
+this resistive panel. Its separate read-then-paint drag path, which needed its own SPI
+turnaround guard (`sliderPaintPending`), went with it, so every control is now a plain tap. A
+step repaints only the value and the level bar (`drawBrightnessLevelRow()`). The percentage
+used to be drawn in the top-right corner over the Flip button; one `brightnessOverlayLayout()`
+now feeds both the paint and the touch hit-tests. The moisture Range row was removed from the
+expanded card the same day (the maintainer called it a relic).
+
+Open (2026-12-11): the maintainer sees moving vertical lines at low brightness. They are still
+there with the - / + buttons, so they are not caused by dragging. The suspect is the backlight
+PWM: 1 kHz from GPIO11 through R12 (22 ohm) and Q2 (2N7002H6327XTSA2), which pulls down the gate
+of Q1 (DMP3098L-7 high-side P-FET). Q1's gate pull-up R8 is 100 kohm (CRGCQ0805F100K), read from
+the receiver's Altium schematic, which is kept outside this repo. Q1 therefore turns on fast but
+off slowly, so a much higher PWM frequency would squeeze the dimming range. The temporary
+`GET /backlight-test?hz=N` (build `review-fixes-v1`, not saved, a reboot reverts it) retimes the
+backlight so frequencies can be compared by eye. If only a high frequency clears the lines, the
+durable fix is hardware: a much smaller R8.
+
+Measured 2026-12-11 (`GET /backlight-probe?pct=N` reads GPIO11's own pad):
+
+| Setting | Pin signal |
+|---|---|
+| 100% | Constant high, no edges |
+| 5% | 2.95 µs high per 1000.0 µs |
+| 10% | 9.8 µs |
+| 20% | 40 µs |
+| 50% | 250 µs |
+
+The gate drive is exactly the unchanged curve. That explains both symptoms:
+
+- **Why 100% is clean.** The light is steady at 100%. Every lower setting flashes it 1000 times a
+  second, and that strobe beats against the panel's row scan. The result is stripes that travel
+  left to right, along the scan in landscape.
+- **Why the low steps barely differ.** Q1 turns off only through R8 = 100 kohm, so each flash ends
+  in a slow tail. That tail is estimated at about 100 µs or more, an inference not a measurement.
+  It dominates the 3-40 µs pulses of the 5-20% steps.
+
+No PWM frequency fixes this with R8 at 100k. A higher frequency makes the tail fill the period and
+dimming stops working, and a lower one makes the stripes coarser. The fix:
+
+1. R8 100 kohm to 1 kohm (0805; 25 mW and 5 mA through Q2 while on).
+2. `BACKLIGHT_PWM_FREQUENCY_HZ` to 25 kHz, above the panel line rate (about 480 rows x 60 Hz). This
+   still fits 10 bits on the 40 MHz LEDC clock.
+3. Re-check the bottom steps by eye.
+
+A/B on 2026-12-11: the stripes also appear on `default-air-v1` (commit 7a0c71a), the firmware from
+before any 12-11 change. They are not a regression from that day's work.
+
+Later on 2026-12-11, superseding the 600 Hz "mitigation": the stripes stay for as long as the
+saved brightness is below 100%, everywhere on screen.
+- They appear at every frequency and every level from 90 to 5%.
+- They appear with Bluetooth scanning paused, with Wi-Fi modem sleep off, and on the firmware from
+  before 12-11.
+- The early "clean at 300/600 Hz" result came from the first ~36 s after a boot and did not
+  repeat, so the PWM went back to 1000 Hz (`backlight-1khz-v2`).
+
+What remains is physical. The backlight current comes straight from VBUS through Q1, and below 100%
+Q1 spends part of every cycle half-on. In that state Q1 turns ripple on VBUS into a much larger
+ripple in LED current. Its gate follows VBUS only through R8 x Ciss, so fast ripple lands on Vgs.
+That points at the power source (charger, PC port, cable) or a board change since August. A smaller
+R8 shortens the half-on time.
+
+### Touch timing and bus guard, 2026-12-12 (`touch-press-v2`, main receiver)
+
+The double-tap text above is history: since 2026-08-30 a 550 ms hold opens the window and a tap acts
+on release. An outside review on 2026-12-12 ran `handleTouchInput()` on the host and found the faults
+below. Each was confirmed in the source before it was changed.
+
+| Fault | Change |
+|---|---|
+| A 50 ms tap could be dropped. The coordinate read needed two LOW polls 32 ms apart. | T_IRQ (a GPIO read, no SPI) is polled every 8 ms. The one read is taken once the contact is 16 ms old and the bus has been quiet 32 ms. |
+| `-` / `+` waited for the 160 ms release debounce, then for a flash write (29-240 ms), before the percentage changed. | The step is applied at the confirmed press and painted 32 ms after the read. The release only re-arms the button. The setting is saved once, 1.5 s after the last step, with no finger down and the display quiet. |
+| After the fourth pressure-0 read, or a lift between retries, TFT writes were allowed in the same loop pass as the read. | Display writes stay deferred for 32 ms after every read, successful or not. |
+| Closing the window over an expanded card repainted only its diagnostic band (only the signal dot on a compact card). | `restoreCardsFromCache()` uses the full painter, `drawPlantCardDetail()`. |
+
+`node DisplayCenter/scripts/verify_touch_input.mjs` (needs g++) compiles the real function against a
+simulated pin, clock and controller, at 64 press phases. Worst cases: a step acts 23 ms after contact
+and is repainted at 55 ms. The test also puts the old behaviours back and fails unless it catches
+each one.
+
+`touch-press-v3`, the same evening, extends this after the maintainer called the `-` / `+` presses "a
+million times better":
+
+- **Every brightness-window button** (Screen, Sound, Flip, Close, and a tap outside the window) acts
+  at the press, painted within 55 ms of contact. The rest of that contact does nothing.
+- **Plant cards** act 24 ms after the lift (45 ms worst case), not 160. They can't act on the press
+  because a hold opens the window. The 160 ms release debounce now only re-arms the panel, so bounce
+  still taps once. If contact returns after a tap, the hold timer restarts from there.
+- **Sound and Flip** repaint before they save to flash. Screen on/off uses the postponed save.
+- **The postponed save is bounded.** In v2 it waited for a quiet display with no limit, and card
+  animation could hold it off. It now goes ahead 15 s after it was due.
+
+`touch-press-v4`, the same evening, moves plant cards to the press as well (the maintainer's choice,
+replacing the v3 card bullet above):
+
+- **A card opens or closes while the finger is still down**, 32 ms after the read: 71 ms worst case
+  with the plant art animating. The setup screen's Flip button acts on the press too.
+- **A hold takes over.** At 550 ms `restoreCardStateAtPress()` puts the cards back as they were at
+  contact, then the brightness window opens. So a hold on a card shows it change for about half a
+  second first. The cards are put back before the window paints because their edges show around it.
+- **Hold timing.** A break in contact of 24 ms or more (`TOUCH_HOLD_BREAK_MS`) restarts the hold
+  timer, so bounce after a slow tap can't open the window. A shorter flicker is ignored.
+
+These are host timings of the logic. A long render still blocks the loop, so a tap that falls wholly
+inside one is still missed. Whether the failed-read path caused the red dots is **not established**:
+that needs the panel, or a capture of TFT_CS, touch CS, SCK and MOSI during a light press.
 
 ## December 12 dimming test on the parents' receiver
 
@@ -139,6 +243,24 @@ This establishes that dimming worked on build two under those conditions. The tw
 have yet to be compared with the same supply, cable, and static image. The main receiver's
 GPIO11 measurement establishes the PWM sent by the ESP32. The turn-off time at the module
 and the LED current during visible striping remain unmeasured.
+
+### Measurement age on MSV4 cards, 2026-12-12 (`touch-press-v2`)
+
+An MSV4 production probe sends a packet every minute but measures moisture only every 10th wake, and
+repeats that result in between. The receiver timed the packet, so a 9-minute-old number looked new.
+That evening the maintainer moved probes 1, 2 and 3 through water one at a time. Probe 2 was out of
+the water by about 20:02, but the display showed it in water until its next measurement at 20:08:54,
+alongside probe 3. Packets were in order throughout (wake counters only increase).
+
+The expanded card, the receiver's web Diagnostics tab and `/data` (`measurementAgeMs`) now show a
+separate **Measured** age, taken from the probe's own fresh flag. "Age" is still the age of the packet.
+A ">" ("over" on the web) means only repeats have been heard since the receiver booted. If the
+measuring packet was missed, a changed resistance or Cm/Cd dates the measurement to the last packet
+heard before it. Staleness and the cloud still use the packet time. The normal card is unchanged.
+
+Flashed to the main receiver (COM16, MAC 28:84:85:46:70:d8) at 20:21 on 2026-12-12. Checked on
+`/data` against a direct radio capture: sensor 12's measurement at wake 4211 was dated correctly.
+Build two is not on this build.
 
 ## Local and remote settings protocol
 

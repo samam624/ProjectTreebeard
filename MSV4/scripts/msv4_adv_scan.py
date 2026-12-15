@@ -423,6 +423,14 @@ def self_test() -> int:
     check("adc.262169.edge.high", "OUT" in describe_adc_calibration("z+0 n2 r1 b0", 19, 262169), True)
     check("adc.262169.edge.low.in", "OUT" in describe_adc_calibration("z-15 n1 r0 b0", 19, 262169), False)
     check("adc.262169.edge.high.in", "OUT" in describe_adc_calibration("z-1 n1 r0 b0", 19, 262169), False)
+    # 262196 judges a zero against the board's own level, which is a string of its own.
+    check("adc.262196", "taken off the battery reading), 2 calibration(s)" in describe_adc_calibration("z-10 n2 r1 b0", 6, 262196), True)
+    check("adc.262195", "OUT of the build's window" in describe_adc_calibration("z+0 n3 r5 b3", 6, 262195), True)
+    check("level.parse", parse_adc_level("L-1.3 k7/12"), {"level_lsb": -1.3, "on_level": 7, "of": 12})
+    check("level.zero", parse_adc_level("L+0.0 k12/12")["level_lsb"], 0.0)
+    check("level.unlearned", parse_adc_level("not learned"), None)
+    check("level.loose", parse_adc_level("L-1.3 k7/12 x"), None)
+    check("level.passthrough", describe_adc_level("not learned"), "not learned")
     check("mask.negative", "wrong way" in describe_mask_check("A-3.5 B-3.5 mV", 1000.0), True)
     check("mask.negative.small", "within the switch" in describe_mask_check("A-1.8 B-0.9 mV", 1000.0), True)
     # 262165 counts the boot's checks after the reading; 262163's text has no count.
@@ -611,7 +619,7 @@ def parse_mask_check(text: str):
 # saadcCalibrateChecked() in the sketch. A characteristic of the sketch's own in DIS, and its
 # text is an ABI with parse_adc_calibration().
 ADC_CAL_UUID = "4d535634-adc0-4e52-a001-000000000001"
-ADC_ZERO_MAX_LSB = 8     # SAADC_ZERO_MAX_LSB in the current sketch (262169 onward)
+ADC_ZERO_MAX_LSB = 8     # SAADC_ZERO_MAX_LSB in applications 262169 to 262195
 # Accepts the measured board-1 and board-2 populations, -15..-1.
 ADC_ZERO_CENTRE_LSB = -8
 ADC_ZERO_MAX_LSB_OLD = 5
@@ -621,6 +629,9 @@ ADC_ZERO_CENTRE_LSB_OLD = -5
 # it to -8 +/-8 after board 2 established that a good zero can sit around -11 LSB.
 ADC_ZERO_CENTRED_FROM_VERSION = 262165
 ADC_ZERO_SHARED_FROM_VERSION = 262169
+# 262196 has no window: each boot learns its board's level (ADC_LEVEL_UUID below) and subtracts the
+# zero. r counts the wakes whose first calibration was off that level, b those that ended off it.
+ADC_ZERO_LEARNED_FROM_VERSION = 262196
 ADC_LSB_MV = 3600.0 / 4096.0
 
 
@@ -643,6 +654,11 @@ def describe_adc_calibration(text: str, wakes: int | None = None, version: int |
     if cal is None:
         return text
     zero = cal["zero_lsb"]
+    if version is not None and version >= ADC_ZERO_LEARNED_FROM_VERSION:
+        of = f" of {wakes}" if wakes else ""
+        return (f"zero {zero:+d} LSB ({zero * ADC_LSB_MV * 2:+.1f} mV, taken off the battery reading), "
+                f"{cal['tries']} calibration(s) this wake; this boot {cal['repeated_wakes']}{of} wakes "
+                f"needed more than one and {cal['bad_wakes']} ended off the learned level")
     if version is not None and version >= ADC_ZERO_SHARED_FROM_VERSION:
         centre, radius = ADC_ZERO_CENTRE_LSB, ADC_ZERO_MAX_LSB
     elif version is not None and version >= ADC_ZERO_CENTRED_FROM_VERSION:
@@ -705,6 +721,29 @@ def describe_calibration_experiment(text: str) -> str:
     return "first calibration landed high: " + ", ".join(
         f"{name} DID NOT FINISH (no longer tried)" if high is None else f"{name} {high} of {turn}"
         for name, high, turn in zip(CAL_EXPERIMENT_ARMS, counts["high"], turns))
+
+
+# The zero this boot learned (application 262196 onward), in the experiment's place; see AdcZero.h.
+ADC_LEVEL_UUID = "4d535634-adc0-4e52-a001-000000000003"
+
+
+def parse_adc_level(text: str):
+    """Decode "L-1.3 k7/12": the level in LSB, and how many of the boot's calibrations were on it."""
+    match = re.fullmatch(r"L([+-]\d+\.\d) k(\d+)/(\d+)", text)
+    if not match:
+        return None
+    return {"level_lsb": float(match.group(1)), "on_level": int(match.group(2)), "of": int(match.group(3))}
+
+
+def describe_adc_level(text: str) -> str:
+    level = parse_adc_level(text)
+    if level is None:
+        return text
+    return (f"{level['level_lsb']:+.1f} LSB, where {level['on_level']} of {level['of']} "
+            "calibrations landed when it was learned")
+
+
+WATER_STATUS_UUID = "4d535634-adc0-4e52-a001-000000000011"
 
 
 async def read_build(address: str, timeout: float, rs_ohms: float = 5600.0) -> int:
@@ -783,12 +822,25 @@ async def read_build(address: str, timeout: float, rs_ohms: float = 5600.0) -> i
             print(f"ADC calibration: {describe_adc_calibration(cal, candidate, version)}", flush=True)
         except Exception as error:  # noqa: BLE001
             print(f"ADC calibration: not offered by this build ({type(error).__name__})", flush=True)
-        # Only in application 262165 and builds that keep its experiment.
+        # Application 262196 onward.
+        try:
+            level = bytes(await client.read_gatt_char(ADC_LEVEL_UUID)).split(b"\x00")[0].decode("utf-8", "replace")
+            print(f"ADC zero learned: {describe_adc_level(level)}", flush=True)
+        except Exception as error:  # noqa: BLE001
+            print(f"ADC zero learned: not offered by this build ({type(error).__name__})", flush=True)
+        # Only in applications 262165 to 262195.
         try:
             exp = bytes(await client.read_gatt_char(CAL_EXPERIMENT_UUID)).split(b"\x00")[0].decode("utf-8", "replace")
             print(f"calibration experiment: {describe_calibration_experiment(exp)}", flush=True)
         except Exception as error:  # noqa: BLE001
             print(f"calibration experiment: not offered by this build ({type(error).__name__})", flush=True)
+        # Only in images built with -WaterBlink: wakes the last WATER NOW is still believed for, and
+        # how many listens did and did not hear the receiver this boot.
+        try:
+            water = bytes(await client.read_gatt_char(WATER_STATUS_UUID)).split(b"\x00")[0].decode("utf-8", "replace")
+            print(f"water blink: {water}", flush=True)
+        except Exception as error:  # noqa: BLE001
+            print(f"water blink: not offered by this build ({type(error).__name__})", flush=True)
     if identity_missing:
         print("IDENTITY NOT PROVEN: " + ", ".join(identity_missing)
               + ". Do not record this build as installed.", flush=True)

@@ -406,6 +406,12 @@ const char TREEBEARD_MOBILE_APP_HTML[] PROGMEM = R"rawliteral(
     }
     .chart-tooltip .tt-value { font-weight: 700; }
     .chart-tooltip .tt-time { color: #aaa; font-size: 10px; }
+    .history-group { margin: 12px 0 4px; }
+    .history-group > summary { cursor: pointer; font-weight: 700; font-size: 15px; list-style: none; padding: 8px 2px; }
+    .history-group > summary::-webkit-details-marker { display: none; }
+    .history-group > summary::before { content: "\25b8  "; color: var(--muted); }
+    .history-group[open] > summary::before { content: "\25be  "; }
+    .history-group-hint { font-weight: 400; font-size: 12px; color: var(--muted); margin-left: 6px; }
     .smoothing-panel { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 10px; }
     .smoothing-panel summary { cursor: pointer; font-weight: 700; font-size: 13px; list-style: none; }
     .smoothing-panel summary::-webkit-details-marker { display: none; }
@@ -526,7 +532,7 @@ const char TREEBEARD_MOBILE_APP_HTML[] PROGMEM = R"rawliteral(
           <input id="soundEnabledInput" type="checkbox">
           <div>
             Play alert sounds
-            <span>Startup chime, plus a soft two-note chime that repeats hourly while a plant stays critically low on water.</span>
+            <span>Startup chime, plus a soft two-note chime that repeats hourly while a plant stays critically low on water. Always silent from 8 pm to 10 am.</span>
           </div>
         </label>
         <label class="check-row">
@@ -669,7 +675,7 @@ const char TREEBEARD_MOBILE_APP_HTML[] PROGMEM = R"rawliteral(
 
         <details class="smoothing-panel" id="smoothingPanel">
           <summary>Smoothing (recomputed from raw, on the fly)</summary>
-          <div class="notice">Both charts are recomputed from the loaded raw signal in your browser; nothing is re-flashed or refetched. Defaults mirror the current firmware math and use this sensor's current learned calibration span when available. This is a window-local simulation: filter state before the selected range and receiver reboot boundaries are not present in history, so it does not claim to reconstruct the originally displayed line exactly.</div>
+          <div class="notice">Both charts are recomputed from the loaded raw signal in your browser; nothing is re-flashed or refetched. The receiver itself has shown readings unsmoothed since 2026-12-11; these defaults are its former display filter, kept here for comparison, and use this sensor's current learned calibration span when available. This is a window-local simulation: filter state before the selected range and receiver reboot boundaries are not present in history, so it does not claim to reconstruct the originally displayed line exactly.</div>
 
           <div class="smoothing-sub">Moisture</div>
           <div class="smoothing-grid">
@@ -714,17 +720,22 @@ const char TREEBEARD_MOBILE_APP_HTML[] PROGMEM = R"rawliteral(
         </div>
       </section>
 
-      <section class="network-card chart-card">
+      <!-- 2026-12-15 (maintainer: "i want to see this new moisture value at the top of the history tab"): the
+           MSV4 card's water left, from the cloud with the drying rate (plant-dashboard water-left-history.ts). -->
+      <section class="network-card chart-card hidden" id="historyWaterLeftSection">
         <div class="chart-head">
-          <div class="chart-title">Moisture (oscillator, higher = wetter)</div>
-          <div class="chart-latest" id="historyMoistureLatest"></div>
+          <div class="chart-title">Water left · from soil R/C (the card's number)</div>
+          <div class="chart-latest" id="historyWaterLeftLatest"></div>
         </div>
         <div class="chart-wrap">
-          <svg class="chart" id="historyMoistureChart"></svg>
-          <div class="chart-tooltip" id="historyMoistureTooltip"><div class="tt-value"></div><div class="tt-time"></div></div>
+          <svg class="chart" id="historyWaterLeftChart" aria-label="Water left from soil resistance over capacitance"></svg>
+          <div class="chart-tooltip" id="historyWaterLeftTooltip"><div class="tt-value"></div><div class="tt-time"></div></div>
         </div>
+        <p class="hint">100 % is the wettest settled reading in this pot, and the line falls as the soil dries. The first 6 h after a watering can read a little over 100 % while free water drains; they do not set the 100 % mark. The whole line is on today's scale: if a watering ever comes in wetter than before, the earlier hours are redrawn lower. Temperature-corrected; sudden steps from a pushed-in or knocked blade are taken out. WATER NOW needs the drying slowdown and this at or below 25 %. The card clamps it to 1-100 %. Green lines: watering detected; dashed grey: probe went into soil.</p>
       </section>
 
+      <!-- 2026-12-15 (maintainer: "make watering rate metric a different color and have it at the top with the water
+           left level as the top 2 things and then take temp out and put that as 3rd"). -->
       <section class="network-card chart-card hidden" id="historyDryingSection">
         <div class="chart-head">
           <div class="chart-title">Drying rate · soil capacitance lost in 24 h</div>
@@ -738,24 +749,9 @@ const char TREEBEARD_MOBILE_APP_HTML[] PROGMEM = R"rawliteral(
         <p class="hint">A falling line means drying is slowing. The watering preview uses a longer rate window and checks how much of the last watering’s rise in measured moisture remains.</p>
       </section>
 
-      <section class="network-card chart-card">
-        <div class="chart-head">
-          <div class="chart-title">Battery</div>
-          <div class="chart-head-actions">
-            <div class="chart-latest" id="historyBatteryLatest"></div>
-            <div class="chart-unit-toggle" role="group" aria-label="Battery chart units">
-              <button type="button" class="ghost active" id="historyBatteryPercentButton" aria-pressed="true">%</button>
-              <button type="button" class="ghost" id="historyBatteryMvButton" aria-pressed="false">mV</button>
-            </div>
-          </div>
-        </div>
-        <div class="chart-wrap">
-          <svg class="chart" id="historyBatteryChart"></svg>
-          <div class="chart-tooltip" id="historyBatteryTooltip"><div class="tt-value"></div><div class="tt-time"></div></div>
-        </div>
-      </section>
-
-      <!-- MSV3-only: board_temp_quarter_c (nRF52840 on-die temperature, quarter-degree C)
+      <!-- 2026-12-15 (maintainer): third from the top, out of the Device group. On MSV4 this is the blade-tip
+           thermistor (the water left and the rate are temperature-sensitive), on MSV3 the die.
+           MSV3-only text below is the original note: board_temp_quarter_c (nRF52840 on-die temperature, quarter-degree C)
            is nullable and absent from every MSV2 probe and from MSV3 probes still on
            pre-diagnostics firmware, so this card starts hidden and only appears once
            renderHistoryFromCache() finds at least one non-null reading for the selected
@@ -771,187 +767,227 @@ const char TREEBEARD_MOBILE_APP_HTML[] PROGMEM = R"rawliteral(
         </div>
       </section>
 
-      <!-- MSV3-only, same nullable/hidden-until-seen convention as historyTempSection above.
-           raw_fdc_counts (moisture-connected, present since migration 029/037) - see
-           MSV3_MULTI_DAY_FDC_DRIFT_FOLLOWUP_2026-08-28.md. Own auto-scaled axis rather than
-           overlaying on the bare-tank chart below: the two run ~4M counts apart (electrodes
-           in parallel vs. disconnected), so a shared axis would flatten both lines' actual
-           (much smaller) day-to-day drift into a nearly invisible sliver. Compare this
-           chart's shape against the bare-tank and temperature charts by eye instead. -->
-      <section class="network-card chart-card hidden" id="historyRawFdcSection">
-        <div class="chart-head">
-          <div class="chart-title">Raw FDC counts (moisture-connected)</div>
-          <div class="chart-latest" id="historyRawFdcLatest"></div>
-        </div>
-        <div class="chart-wrap">
-          <svg class="chart" id="historyRawFdcChart"></svg>
-          <div class="chart-tooltip" id="historyRawFdcTooltip"><div class="tt-value"></div><div class="tt-time"></div></div>
-        </div>
-      </section>
+      <!-- 2026-12-15 (maintainer: "This is a lot of plots now, can we orginize them into dropdowns, like raw and
+           metrics?"): every chart below sits in one of three groups. A group hides itself while none of its
+           charts apply to the selected probe (updateHistoryGroups), and remembers open/closed per browser. -->
+      <details class="history-group" id="historyGroupMetrics" open>
+        <summary>Metrics <span class="history-group-hint">derived values: moisture, corrected readings</span></summary>
+        <section class="network-card chart-card">
+          <div class="chart-head">
+            <div class="chart-title">Moisture (oscillator, higher = wetter)</div>
+            <div class="chart-latest" id="historyMoistureLatest"></div>
+          </div>
+          <div class="chart-wrap">
+            <svg class="chart" id="historyMoistureChart"></svg>
+            <div class="chart-tooltip" id="historyMoistureTooltip"><div class="tt-value"></div><div class="tt-time"></div></div>
+          </div>
+        </section>
 
-      <!-- MSV3-only. bare_tank_fdc_counts (EC-check mux codes 2/3, electrodes disconnected,
-           oscillating on L2/C17 alone) - present since migration 035, only taken on
-           advertising wakes so this is naturally sparser than the raw-FDC chart above.
-           See MSV3_SOFTWARE_TEMPERATURE_TANK_REFERENCE_2026-08-25.md for the reserved
-           Cconnected/Cbare = (Dbare/Dconnected)^2 compensation formula this chart exists to
-           let you eyeball before trusting. -->
-      <section class="network-card chart-card hidden" id="historyBareTankSection">
-        <div class="chart-head">
-          <div class="chart-title">Bare-tank FDC reference (disconnected mux)</div>
-          <div class="chart-latest" id="historyBareTankLatest"></div>
-        </div>
-        <div class="chart-wrap">
-          <svg class="chart" id="historyBareTankChart"></svg>
-          <div class="chart-tooltip" id="historyBareTankTooltip"><div class="tt-value"></div><div class="tt-time"></div></div>
-        </div>
-      </section>
+        <section class="network-card chart-card hidden" id="historyMsv4Rsoil25Section">
+          <div class="chart-head">
+            <div class="chart-title">Soil resistance corrected to 25 °C (2 %/°C, tip temperature)</div>
+            <div class="chart-latest" id="historyMsv4Rsoil25Latest"></div>
+          </div>
+          <div class="chart-wrap">
+            <svg class="chart" id="historyMsv4Rsoil25Chart"></svg>
+            <div class="chart-tooltip" id="historyMsv4Rsoil25Tooltip"><div class="tt-value"></div><div class="tt-time"></div></div>
+          </div>
+        </section>
 
-      <!-- MSV3-only experimental derived observable. This is calculated from the connected
-           and bare counts carried by the SAME history row; never construct it by dividing
-           independently averaged/interpolated chart series. The squared ratio follows from
-           the FDC resonant-tank transfer function and cancels multiplicative reference-clock
-           and inductor drift to first order. It is not volumetric water content and does not
-           remove soil's own temperature/conductivity response, so the production moisture,
-           alerts, smoothing and calibration remain deliberately unchanged. -->
-      <section class="network-card chart-card hidden" id="historyFdcReferenceSection">
-        <div class="chart-head">
-          <div class="chart-title">Bare-reference normalized FDC (experimental, higher = wetter)</div>
-          <div class="chart-latest" id="historyFdcReferenceLatest"></div>
-        </div>
-        <div class="chart-wrap">
-          <svg class="chart" id="historyFdcReferenceChart"></svg>
-          <div class="chart-tooltip" id="historyFdcReferenceTooltip"><div class="tt-value"></div><div class="tt-time"></div></div>
-        </div>
-      </section>
+        <!-- Receiver-side model output stored independently from every raw input. The database
+             value is ln(Cconnected/Cbare) in parts per million; rendering converts it back to the
+             same "% capacitance above bare" units as the raw reference-normalized chart so the
+             amount of daily-cycle rejection can be compared directly. -->
+        <section class="network-card chart-card hidden" id="historyTemperatureCompensatedSection">
+          <div class="chart-head">
+            <div class="chart-title">Temperature-compensated FDC + 12 h EWMA moisture trend (experimental)</div>
+            <div class="chart-latest" id="historyTemperatureCompensatedLatest"></div>
+          </div>
+          <div class="chart-wrap">
+            <svg class="chart" id="historyTemperatureCompensatedChart"></svg>
+            <div class="chart-tooltip" id="historyTemperatureCompensatedTooltip"><div class="tt-value"></div><div class="tt-time"></div></div>
+          </div>
+        </section>
 
-      <!-- Receiver-side model output stored independently from every raw input. The database
-           value is ln(Cconnected/Cbare) in parts per million; rendering converts it back to the
-           same "% capacitance above bare" units as the raw reference-normalized chart so the
-           amount of daily-cycle rejection can be compared directly. -->
-      <section class="network-card chart-card hidden" id="historyTemperatureCompensatedSection">
-        <div class="chart-head">
-          <div class="chart-title">Temperature-compensated FDC + 12 h EWMA moisture trend (experimental)</div>
-          <div class="chart-latest" id="historyTemperatureCompensatedLatest"></div>
-        </div>
-        <div class="chart-wrap">
-          <svg class="chart" id="historyTemperatureCompensatedChart"></svg>
-          <div class="chart-tooltip" id="historyTemperatureCompensatedTooltip"><div class="tt-value"></div><div class="tt-time"></div></div>
-        </div>
-      </section>
+        <!-- MSV3-only experimental derived observable. This is calculated from the connected
+             and bare counts carried by the SAME history row; never construct it by dividing
+             independently averaged/interpolated chart series. The squared ratio follows from
+             the FDC resonant-tank transfer function and cancels multiplicative reference-clock
+             and inductor drift to first order. It is not volumetric water content and does not
+             remove soil's own temperature/conductivity response, so the production moisture,
+             alerts, smoothing and calibration remain deliberately unchanged. -->
+        <section class="network-card chart-card hidden" id="historyFdcReferenceSection">
+          <div class="chart-head">
+            <div class="chart-title">Bare-reference normalized FDC (experimental, higher = wetter)</div>
+            <div class="chart-latest" id="historyFdcReferenceLatest"></div>
+          </div>
+          <div class="chart-wrap">
+            <svg class="chart" id="historyFdcReferenceChart"></svg>
+            <div class="chart-tooltip" id="historyFdcReferenceTooltip"><div class="tt-value"></div><div class="tt-time"></div></div>
+          </div>
+        </section>
 
-      <!-- MSV4-only (moisture_scale 4), same hidden-until-seen convention as the MSV3 cards
-           above. An MSV4 row reuses three columns for different quantities: raw_fdc_counts is
-           soil resistance in 0.1 ohm, board_temp_quarter_c is the blade-tip NTC, and
-           bare_tank_fdc_counts packs Cm / Cp / fit residual (see msv4Diagnostics() in the
-           script; from probe application 262152 the word carries Cd above bit 32 in place of
-           Cp, which that firmware no longer sends), and
-           raw_moisture_khz is the nRF52840 die temperature in quarter-degrees (262150 onward).
-           A saturated resistance (4,000,000) is a ceiling meaning "nothing conducting", so it
-           is never drawn as a value, and Cm is not drawn for those rows either. The MSV3 cards above skip MSV4 rows for that reason. Packet layout and the
-           column mapping: MSV4/docs/MSV4_PRODUCTION_FIRMWARE_2026-10-06.md. -->
-      <section class="network-card chart-card hidden" id="historyMsv4CoupledSection">
-        <div class="chart-head">
-          <div class="chart-title">EXPERIMENTAL moisture reading: soil-coupled capacitance (Cm + Cd − this probe's Cd in air, so air reads about 0 pF; not yet tested against a watering)</div>
-          <div class="chart-latest" id="historyMsv4CoupledLatest"></div>
-        </div>
-        <div class="chart-wrap">
-          <svg class="chart" id="historyMsv4CoupledChart"></svg>
-          <div class="chart-tooltip" id="historyMsv4CoupledTooltip"><div class="tt-value"></div><div class="tt-time"></div></div>
-        </div>
-      </section>
+        <!-- MSV4-only (moisture_scale 4), same hidden-until-seen convention as the MSV3 cards
+             above. An MSV4 row reuses three columns for different quantities: raw_fdc_counts is
+             soil resistance in 0.1 ohm, board_temp_quarter_c is the blade-tip NTC, and
+             bare_tank_fdc_counts packs Cm / Cp / fit residual (see msv4Diagnostics() in the
+             script; from probe application 262152 the word carries Cd above bit 32 in place of
+             Cp, which that firmware no longer sends), and
+             raw_moisture_khz is the nRF52840 die temperature in quarter-degrees (262150 onward).
+             A saturated resistance (4,000,000) is a ceiling meaning "nothing conducting", so it
+             is never drawn as a value, and Cm is not drawn for those rows either. The MSV3 cards above skip MSV4 rows for that reason. Packet layout and the
+             column mapping: MSV4/docs/MSV4_PRODUCTION_FIRMWARE_2026-10-06.md. -->
+        <section class="network-card chart-card hidden" id="historyMsv4CoupledSection">
+          <div class="chart-head">
+            <div class="chart-title">EXPERIMENTAL moisture reading: soil-coupled capacitance (Cm + Cd − this probe's Cd in air, so air reads about 0 pF; not yet tested against a watering)</div>
+            <div class="chart-latest" id="historyMsv4CoupledLatest"></div>
+          </div>
+          <div class="chart-wrap">
+            <svg class="chart" id="historyMsv4CoupledChart"></svg>
+            <div class="chart-tooltip" id="historyMsv4CoupledTooltip"><div class="tt-value"></div><div class="tt-time"></div></div>
+          </div>
+        </section>
+      </details>
 
-      <section class="network-card chart-card hidden" id="historyMsv4DieTempSection">
-        <div class="chart-head">
-          <div class="chart-title">Board (die) temperature (nRF52840, at the board end, not the soil)</div>
-          <div class="chart-latest" id="historyMsv4DieTempLatest"></div>
-        </div>
-        <div class="chart-wrap">
-          <svg class="chart" id="historyMsv4DieTempChart"></svg>
-          <div class="chart-tooltip" id="historyMsv4DieTempTooltip"><div class="tt-value"></div><div class="tt-time"></div></div>
-        </div>
-      </section>
+      <details class="history-group" id="historyGroupRaw">
+        <summary>Raw signals <span class="history-group-hint">what the probe measured, uncorrected</span></summary>
+        <section class="network-card chart-card hidden" id="historyMsv4RsoilSection">
+          <div class="chart-head">
+            <div class="chart-title">Soil resistance, as measured (lower = wetter)</div>
+            <div class="chart-latest" id="historyMsv4RsoilLatest"></div>
+          </div>
+          <div class="chart-wrap">
+            <svg class="chart" id="historyMsv4RsoilChart"></svg>
+            <div class="chart-tooltip" id="historyMsv4RsoilTooltip"><div class="tt-value"></div><div class="tt-time"></div></div>
+          </div>
+        </section>
 
-      <section class="network-card chart-card hidden" id="historyMsv4CdSection">
-        <div class="chart-head">
-          <div class="chart-title">Direct plate capacitance Cd (measured on every sweep, in air too; rises with anything on or near the blade)</div>
-          <div class="chart-latest" id="historyMsv4CdLatest"></div>
-        </div>
-        <div class="chart-wrap">
-          <svg class="chart" id="historyMsv4CdChart"></svg>
-          <div class="chart-tooltip" id="historyMsv4CdTooltip"><div class="tt-value"></div><div class="tt-time"></div></div>
-        </div>
-      </section>
+        <section class="network-card chart-card hidden" id="historyMsv4CdSection">
+          <div class="chart-head">
+            <div class="chart-title">Direct plate capacitance Cd (measured on every sweep, in air too; rises with anything on or near the blade)</div>
+            <div class="chart-latest" id="historyMsv4CdLatest"></div>
+          </div>
+          <div class="chart-wrap">
+            <svg class="chart" id="historyMsv4CdChart"></svg>
+            <div class="chart-tooltip" id="historyMsv4CdTooltip"><div class="tt-value"></div><div class="tt-time"></div></div>
+          </div>
+        </section>
 
-      <section class="network-card chart-card hidden" id="historyMsv4RsoilSection">
-        <div class="chart-head">
-          <div class="chart-title">Soil resistance, as measured (lower = wetter)</div>
-          <div class="chart-latest" id="historyMsv4RsoilLatest"></div>
-        </div>
-        <div class="chart-wrap">
-          <svg class="chart" id="historyMsv4RsoilChart"></svg>
-          <div class="chart-tooltip" id="historyMsv4RsoilTooltip"><div class="tt-value"></div><div class="tt-time"></div></div>
-        </div>
-      </section>
+        <section class="network-card chart-card hidden" id="historyMsv4CmSection">
+          <div class="chart-head">
+            <div class="chart-title">Interface capacitance Cm (soil contact quality, not moisture)</div>
+            <div class="chart-latest" id="historyMsv4CmLatest"></div>
+          </div>
+          <div class="chart-wrap">
+            <svg class="chart" id="historyMsv4CmChart"></svg>
+            <div class="chart-tooltip" id="historyMsv4CmTooltip"><div class="tt-value"></div><div class="tt-time"></div></div>
+          </div>
+        </section>
 
-      <section class="network-card chart-card hidden" id="historyMsv4Rsoil25Section">
-        <div class="chart-head">
-          <div class="chart-title">Soil resistance corrected to 25 °C (2 %/°C, tip temperature)</div>
-          <div class="chart-latest" id="historyMsv4Rsoil25Latest"></div>
-        </div>
-        <div class="chart-wrap">
-          <svg class="chart" id="historyMsv4Rsoil25Chart"></svg>
-          <div class="chart-tooltip" id="historyMsv4Rsoil25Tooltip"><div class="tt-value"></div><div class="tt-time"></div></div>
-        </div>
-      </section>
+        <!-- The probe's own residual (a share of the drive voltage) had a card here until
+             2026-10-10. Removed at the maintainer's word: it rises when wetter soil loads the probe
+             harder, so it does not compare between dry and wet. The value is still decoded
+             (msv4Diagnostics().residualPercent) because the card below is made from it. -->
+        <section class="network-card chart-card hidden" id="historyMsv4RelativeResidualSection">
+          <div class="chart-head">
+            <div class="chart-title">Fit residual as a share of the electrode signal (how much of what the electrodes add the model fails to match; comparable between dry and wet; lower = better)</div>
+            <div class="chart-latest" id="historyMsv4RelativeResidualLatest"></div>
+          </div>
+          <div class="chart-wrap">
+            <svg class="chart" id="historyMsv4RelativeResidualChart"></svg>
+            <div class="chart-tooltip" id="historyMsv4RelativeResidualTooltip"><div class="tt-value"></div><div class="tt-time"></div></div>
+          </div>
+        </section>
 
-      <section class="network-card chart-card hidden" id="historyMsv4CmSection">
-        <div class="chart-head">
-          <div class="chart-title">Interface capacitance Cm (soil contact quality, not moisture)</div>
-          <div class="chart-latest" id="historyMsv4CmLatest"></div>
-        </div>
-        <div class="chart-wrap">
-          <svg class="chart" id="historyMsv4CmChart"></svg>
-          <div class="chart-tooltip" id="historyMsv4CmTooltip"><div class="tt-value"></div><div class="tt-time"></div></div>
-        </div>
-      </section>
+        <section class="network-card chart-card hidden" id="historyMsv4CpSection">
+          <div class="chart-head">
+            <div class="chart-title">Sense-node Cp: a calibration constant, not a soil reading (older probe firmware only; newer firmware reports it in its device information instead)</div>
+            <div class="chart-latest" id="historyMsv4CpLatest"></div>
+          </div>
+          <div class="chart-wrap">
+            <svg class="chart" id="historyMsv4CpChart"></svg>
+            <div class="chart-tooltip" id="historyMsv4CpTooltip"><div class="tt-value"></div><div class="tt-time"></div></div>
+          </div>
+        </section>
 
-      <!-- The probe's own residual (a share of the drive voltage) had a card here until
-           2026-10-10. Removed at the maintainer's word: it rises when wetter soil loads the probe
-           harder, so it does not compare between dry and wet. The value is still decoded
-           (msv4Diagnostics().residualPercent) because the card below is made from it. -->
-      <section class="network-card chart-card hidden" id="historyMsv4RelativeResidualSection">
-        <div class="chart-head">
-          <div class="chart-title">Fit residual as a share of the electrode signal (how much of what the electrodes add the model fails to match; comparable between dry and wet; lower = better)</div>
-          <div class="chart-latest" id="historyMsv4RelativeResidualLatest"></div>
-        </div>
-        <div class="chart-wrap">
-          <svg class="chart" id="historyMsv4RelativeResidualChart"></svg>
-          <div class="chart-tooltip" id="historyMsv4RelativeResidualTooltip"><div class="tt-value"></div><div class="tt-time"></div></div>
-        </div>
-      </section>
+        <!-- MSV3-only, same nullable/hidden-until-seen convention as historyTempSection above.
+             raw_fdc_counts (moisture-connected, present since migration 029/037) - see
+             MSV3_MULTI_DAY_FDC_DRIFT_FOLLOWUP_2026-08-28.md. Own auto-scaled axis rather than
+             overlaying on the bare-tank chart below: the two run ~4M counts apart (electrodes
+             in parallel vs. disconnected), so a shared axis would flatten both lines' actual
+             (much smaller) day-to-day drift into a nearly invisible sliver. Compare this
+             chart's shape against the bare-tank and temperature charts by eye instead. -->
+        <section class="network-card chart-card hidden" id="historyRawFdcSection">
+          <div class="chart-head">
+            <div class="chart-title">Raw FDC counts (moisture-connected)</div>
+            <div class="chart-latest" id="historyRawFdcLatest"></div>
+          </div>
+          <div class="chart-wrap">
+            <svg class="chart" id="historyRawFdcChart"></svg>
+            <div class="chart-tooltip" id="historyRawFdcTooltip"><div class="tt-value"></div><div class="tt-time"></div></div>
+          </div>
+        </section>
 
-      <section class="network-card chart-card hidden" id="historyMsv4CpSection">
-        <div class="chart-head">
-          <div class="chart-title">Sense-node Cp: a calibration constant, not a soil reading (older probe firmware only; newer firmware reports it in its device information instead)</div>
-          <div class="chart-latest" id="historyMsv4CpLatest"></div>
-        </div>
-        <div class="chart-wrap">
-          <svg class="chart" id="historyMsv4CpChart"></svg>
-          <div class="chart-tooltip" id="historyMsv4CpTooltip"><div class="tt-value"></div><div class="tt-time"></div></div>
-        </div>
-      </section>
+        <!-- MSV3-only. bare_tank_fdc_counts (EC-check mux codes 2/3, electrodes disconnected,
+             oscillating on L2/C17 alone) - present since migration 035, only taken on
+             advertising wakes so this is naturally sparser than the raw-FDC chart above.
+             See MSV3_SOFTWARE_TEMPERATURE_TANK_REFERENCE_2026-08-25.md for the reserved
+             Cconnected/Cbare = (Dbare/Dconnected)^2 compensation formula this chart exists to
+             let you eyeball before trusting. -->
+        <section class="network-card chart-card hidden" id="historyBareTankSection">
+          <div class="chart-head">
+            <div class="chart-title">Bare-tank FDC reference (disconnected mux)</div>
+            <div class="chart-latest" id="historyBareTankLatest"></div>
+          </div>
+          <div class="chart-wrap">
+            <svg class="chart" id="historyBareTankChart"></svg>
+            <div class="chart-tooltip" id="historyBareTankTooltip"><div class="tt-value"></div><div class="tt-time"></div></div>
+          </div>
+        </section>
+      </details>
 
-      <!-- Every probe generation: rssi has been in history since migration 013. -->
-      <section class="network-card chart-card hidden" id="historyRssiSection">
-        <div class="chart-head">
-          <div class="chart-title">Signal strength at the receiver</div>
-          <div class="chart-latest" id="historyRssiLatest"></div>
-        </div>
-        <div class="chart-wrap">
-          <svg class="chart" id="historyRssiChart"></svg>
-          <div class="chart-tooltip" id="historyRssiTooltip"><div class="tt-value"></div><div class="tt-time"></div></div>
-        </div>
-      </section>
+      <details class="history-group" id="historyGroupDevice">
+        <summary>Device <span class="history-group-hint">battery, board temperature, signal</span></summary>
+        <section class="network-card chart-card">
+          <div class="chart-head">
+            <div class="chart-title">Battery</div>
+            <div class="chart-head-actions">
+              <div class="chart-latest" id="historyBatteryLatest"></div>
+              <div class="chart-unit-toggle" role="group" aria-label="Battery chart units">
+                <button type="button" class="ghost active" id="historyBatteryPercentButton" aria-pressed="true">%</button>
+                <button type="button" class="ghost" id="historyBatteryMvButton" aria-pressed="false">mV</button>
+              </div>
+            </div>
+          </div>
+          <div class="chart-wrap">
+            <svg class="chart" id="historyBatteryChart"></svg>
+            <div class="chart-tooltip" id="historyBatteryTooltip"><div class="tt-value"></div><div class="tt-time"></div></div>
+          </div>
+        </section>
+
+        <section class="network-card chart-card hidden" id="historyMsv4DieTempSection">
+          <div class="chart-head">
+            <div class="chart-title">Board (die) temperature (nRF52840, at the board end, not the soil)</div>
+            <div class="chart-latest" id="historyMsv4DieTempLatest"></div>
+          </div>
+          <div class="chart-wrap">
+            <svg class="chart" id="historyMsv4DieTempChart"></svg>
+            <div class="chart-tooltip" id="historyMsv4DieTempTooltip"><div class="tt-value"></div><div class="tt-time"></div></div>
+          </div>
+        </section>
+
+        <!-- Every probe generation: rssi has been in history since migration 013. -->
+        <section class="network-card chart-card hidden" id="historyRssiSection">
+          <div class="chart-head">
+            <div class="chart-title">Signal strength at the receiver</div>
+            <div class="chart-latest" id="historyRssiLatest"></div>
+          </div>
+          <div class="chart-wrap">
+            <svg class="chart" id="historyRssiChart"></svg>
+            <div class="chart-tooltip" id="historyRssiTooltip"><div class="tt-value"></div><div class="tt-time"></div></div>
+          </div>
+        </section>
+      </details>
     </section>
 
     <!-- Bench: MSV3 bring-up probes. A DIFFERENT DATA SOURCE from every other tab here.
@@ -1442,7 +1478,17 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         : `${bootstrapText}. The receiver bootstraps cloud upload and config pull automatically after WiFi setup.`;
     }
 
+    // The receiver needs the time for its quiet hours; with no cloud, this phone is its clock.
+    async function sendTime() {
+      await fetch("/clock", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ utcMs: Date.now() })
+      }).catch(() => {});
+    }
+
     async function loadSound() {
+      await sendTime();
       const response = await fetch("/sound", { cache: "no-store" });
       if (!response.ok) throw new Error("HTTP " + response.status);
       soundInfo = await response.json();
@@ -1472,7 +1518,13 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body)
       });
-      $("soundNotice").textContent = response.ok ? okText : "Save failed: " + (await parseErrorText(response));
+      if (!response.ok) {
+        $("soundNotice").textContent = "Save failed: " + (await parseErrorText(response));
+        return;
+      }
+      const reply = await response.json().catch(() => ({}));
+      if (reply.played === false) okText = okText.startsWith("Playing") ? "Not played" : okText.replace(/\.$/, "");
+      $("soundNotice").textContent = reply.played === false ? okText + ": the receiver is silent from 8 pm to 10 am." : okText;
     }
 
     // Saves immediately on toggle, same pattern as wifiLocalOnlyInput's checkbox - no
@@ -1658,13 +1710,14 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         // Not learned yet, or disturbed after learning (autoCal.uncertain): no percent, colour or
         // advice, as on the physical display; a manual range is not this pot's.
         const uncertain = autoEnabled && !autoReady && autoCal?.uncertain === true;
+        const outOfSoil = autoEnabled && !autoReady && autoCal?.outOfSoil === true;
         const moistPct = moistureStale || learning ? null : pct(reading.moisture, dry, wet);
         // A region-calibrated sensor (autoCal.region, the cloud's water-now region) says so below
         // its watering line, as the physical display does (formatMoistureText() in the sketch).
         const waterNow = autoReady && autoCal.region === true && moistPct != null && moistPct < MOISTURE_WATER_LINE_PCT;
         const moistValueText = reading.moisture == null ? "--" : moistureStale ? "No recent reading" :
-          uncertain ? "Timing uncertain" : learning ? "Learning this pot" : waterNow ? "Water now" : (autoReady && moistPct != null ? moistPct + "%" : String(reading.moisture));
-        const moistureMetric = metric(learning ? "Moisture (learning)" : "Moisture", moistValueText, moistPct, false, true, autoReady && autoCal.region === true);
+          outOfSoil ? "Not in soil" : uncertain ? "Timing uncertain" : learning ? "Learning this pot" : waterNow ? "Water now" : (autoReady && moistPct != null ? moistPct + "%" : String(reading.moisture));
+        const moistureMetric = metric(learning && !outOfSoil ? "Moisture (learning)" : "Moisture", moistValueText, moistPct, false, true, autoReady && autoCal.region === true);
         const wateredNote = autoReady ? (waterNow && autoCal.soonerThanUsual === true
           ? "sooner than usual: " : "") + (wateredAgoText(autoCal.lastWateredAtMs) || "") || null : null;
         const trendNote = autoReady && autoCal.dryBoundTrendingLower;
@@ -1746,6 +1799,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
             ${diagCell("Probe", card.sensor || "--")}
             ${diagCell("RSSI", Number.isFinite(rssi) ? rssi + " dBm" : "--")}
             ${diagCell("Age", reading.ageMs == null ? "--" : formatAge(reading.ageMs))}
+            ${reading.measurementAgeMs == null ? "" : diagCell("Measured", (reading.measurementAgeAtLeast ? "over " : "") + formatAge(reading.measurementAgeMs))}
             ${diagCell("Wake", reading.wake ?? "--")}
             ${diagCell("Received", reading.received ?? "--")}
             ${diagCell("Missed", reading.missedTotal ?? "--")}
@@ -1810,13 +1864,13 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     }
 
     // Client-side, retroactive presentation smoothing (2026-08-23) ---------------------------
-    // Ports the receiver firmware's robust centered moisture filter (smoothMoistureForDisplay(),
-    // Treebeard_ESP32_Display_Runtime.ino) and battery EMA
+    // Ports the receiver firmware's FORMER robust centered moisture filter (smoothMoistureForDisplay(),
+    // removed from the receiver 2026-12-11, which now shows readings as measured) and battery EMA
     // (calibrateRawBattery()) so the History chart recomputes "displayed" from the stored RAW
     // signal every time it renders, instead of only ever showing whatever the receiver's
     // filter baked in at ingest time. A parameter change therefore applies to the ENTIRE
     // already-stored history the moment it's changed - not just to new packets going forward -
-    // with no refetch and no reflash. Defaults mirror the firmware constants; the chart remains
+    // with no refetch and no reflash. Defaults are the former firmware constants; the chart remains
     // a window-local simulation because history does not contain pre-window/reboot filter state.
     const SMOOTHING_DEFAULTS = {
       centerWindowPackets: 5,
@@ -1977,7 +2031,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       return sorted[Math.floor(sorted.length / 2)];
     }
 
-    // Browser port of smoothMoistureForDisplay() in Treebeard_ESP32_Display_Runtime.ino.
+    // Browser port of the receiver's former smoothMoistureForDisplay() (removed 2026-12-11).
     // The robust median center rejects isolated spikes before a symmetric low-pass tracks
     // it in both directions. The old drying ratchet accepted low excursions while ignoring
     // equal high excursions, which inevitably pulled a stationary signal below its centroid
@@ -2199,6 +2253,10 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       { sensor: 11, boot: "2026-10-15T20:16:38-07:00", cdAirPf: 13.74, cpPf: 8.74, rsOhm: 3300 },
       // Board 5 at the final R15 5.6 kohm, a 10-minute build (one wake per reading); Cp not read.
       { sensor: 14, boot: "2026-12-04T15:06:51-08:00", cdAirPf: 23.97, cpPf: null, rsOhm: 5600, wakePeriodMs: 600000 },
+      // Boards 1-3, sealed, at 5.6 kohm on the 10-minute build: overnight in air on the desk, 2026-12-12/13.
+      { sensor: 10, boot: "2026-12-12T22:20:04-08:00", cdAirPf: 15.20, cpPf: 8.99, rsOhm: 5600, wakePeriodMs: 600000 },
+      { sensor: 11, boot: "2026-12-12T21:40:41-08:00", cdAirPf: 15.13, cpPf: 8.92, rsOhm: 5600, wakePeriodMs: 600000 },
+      { sensor: 12, boot: "2026-12-12T22:04:31-08:00", cdAirPf: 15.22, cpPf: 8.86, rsOhm: 5600, wakePeriodMs: 600000 },
     ];
     // rsOhm is R15 for that boot: board 1's 1 kohm and board 2's 3.3 kohm periods; every board has
     // had 5.6 kohm since 2026-11-21 (the final configuration), MSV4_FITTED_RS_OHM below.
@@ -2348,7 +2406,24 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       return p.remaining > 0.25 ? "slow drying, moisture still elevated" : "confirming slowdown";
     }
 
-    function renderDryingHistory(series, isMsv4, from, until) {
+    const WATER_LEFT_STEP_TEXT = {
+      wetter: "wetter soil (a watering)",
+      depth: "blade depth changed (taken out)",
+      contact: "blade contact disturbed (taken out)",
+    };
+
+    function renderWaterLeftHistory(series, isMsv4, from, until, markers) {
+      $("historyWaterLeftSection").classList.toggle("hidden", !isMsv4);
+      if (!isMsv4) return;
+      const points = (series || []).filter(p => p.t >= from && p.t <= until);
+      const detail = (p) => (p.steps || []).map(k => "step: " + (WATER_LEFT_STEP_TEXT[k] || k)).join(" · ");
+      renderHistoryChart("historyWaterLeftChart", "historyWaterLeftTooltip", "historyWaterLeftLatest", points, "#257de0", "%", {
+        from, until, maxGapMs: 3600000, detail, markers, unclamped: true, dayTicks: true,
+        emptyText: series == null ? "Water-left history unavailable." : "No water-left value in this range yet. A probe needs 12 in-soil hours.",
+      });
+    }
+
+    function renderDryingHistory(series, isMsv4, from, until, markers) {
       $("historyDryingSection").classList.toggle("hidden", !isMsv4);
       if (!isMsv4) return;
       const points = (series || []).filter(p => p.t >= from && p.t <= until);
@@ -2357,8 +2432,8 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         p.remaining == null ? null : Math.round(100 * p.remaining) + "% of refill rise remaining",
         "Watering preview: " + refillSignal(p),
       ].filter(Boolean).join(" · ");
-      renderHistoryChart("historyDryingChart", "historyDryingTooltip", "historyDryingLatest", points, "#257de0", "pF/day", {
-        from, until, maxGapMs: 3600000, detail,
+      renderHistoryChart("historyDryingChart", "historyDryingTooltip", "historyDryingLatest", points, "#a78bfa", "pF/day", {
+        from, until, maxGapMs: 3600000, detail, markers,
         emptyText: series == null ? "Drying-rate history unavailable." : "No supported rate in this range. A new cycle needs 30 hours.",
       });
       $("historyDryingSignal").textContent = points.length ? detail(points[points.length - 1]) +
@@ -2501,6 +2576,29 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         return { ...point, trend };
       });
     }
+
+    // 2026-12-15: the History groups (Metrics / Raw signals / Device). A group with no visible chart for this probe
+    // is hidden; each group's open/closed state is remembered in this browser.
+    const HISTORY_GROUPS = ["historyGroupMetrics", "historyGroupRaw", "historyGroupDevice"];
+    function updateHistoryGroups() {
+      for (const id of HISTORY_GROUPS) {
+        const group = $(id);
+        if (!group) continue;
+        const shown = [...group.querySelectorAll(":scope > section.chart-card")].some((sec) => !sec.classList.contains("hidden"));
+        group.classList.toggle("hidden", !shown);
+      }
+    }
+    for (const id of HISTORY_GROUPS) {
+      const group = $(id);
+      if (!group) continue;
+      const saved = localStorage.getItem("historyGroupOpen:" + id);
+      if (saved !== null) group.open = saved === "1";
+      group.addEventListener("toggle", () => localStorage.setItem("historyGroupOpen:" + id, group.open ? "1" : "0"));
+    }
+    // Every chart shows or hides itself by its "hidden" class, from many places; watch for that instead of calling
+    // updateHistoryGroups() from each. A toggle that changes nothing writes no attribute, so this cannot loop.
+    new MutationObserver(updateHistoryGroups).observe($("historyView"), { subtree: true, attributes: true, attributeFilter: ["class"] });
+    updateHistoryGroups();
 
     function renderHistoryFromCache() {
       // Deliberately does NOT call writeSmoothingFormValues() here - this runs on every
@@ -2691,7 +2789,9 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         return;
       }
 
-      const width = 800, height = 200, padL = 44, padR = 10, padT = 10, padB = 26;
+      // dayTicks adds a row under the plot for the days-since-watering ticks (see below).
+      const dayRow = chartOptions.dayTicks ? 18 : 0;
+      const width = 800, height = 200 + dayRow, padL = 44, padR = 10, padT = 10, padB = 26 + dayRow;
       const plotW = width - padL - padR, plotH = height - padT - padB;
       const tMin = chartOptions.from ?? points[0].t, tMax = chartOptions.until ?? points[points.length - 1].t;
       const tSpan = Math.max(1, tMax - tMin);
@@ -2716,7 +2816,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       const pad = (vMax - vMin) * 0.1;
       vMin -= pad;
       vMax += pad;
-      if (unit === "%") { vMin = Math.max(0, vMin); vMax = Math.min(100, Math.max(vMax, vMin + 1)); }
+      if (unit === "%" && !chartOptions.unclamped) { vMin = Math.max(0, vMin); vMax = Math.min(100, Math.max(vMax, vMin + 1)); }
 
       const x = (t) => padL + ((t - tMin) / tSpan) * plotW;
       const y = (v) => padT + (1 - (v - vMin) / (vMax - vMin)) * plotH;
@@ -2759,6 +2859,96 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         label.setAttribute("class", "chart-axis");
         label.textContent = formatHistoryTick(t, tSpan);
         svg.appendChild(label);
+      }
+
+      // 2026-12-15: vertical cycle marks from the cloud (plant-dashboard cycleMarks): solid green where the slope
+      // rule detected a watering (its clock restarts there), dashed grey where the probe went into soil. Labels
+      // are skipped where they would collide.
+      let lastMarkLabelX = -Infinity;
+      for (const m of chartOptions.markers || []) {
+        if (m.t < tMin || m.t > tMax) continue;
+        const mx = x(m.t);
+        const watering = m.kind === "watering";
+        const markColor = watering ? "#3ddc97" : "#9aa4b2";
+        const mark = document.createElementNS(ns, "line");
+        mark.setAttribute("x1", mx);
+        mark.setAttribute("x2", mx);
+        mark.setAttribute("y1", padT);
+        mark.setAttribute("y2", padT + plotH);
+        mark.setAttribute("stroke", markColor);
+        mark.setAttribute("stroke-width", watering ? "1.5" : "1");
+        if (!watering) mark.setAttribute("stroke-dasharray", "4,4");
+        svg.appendChild(mark);
+        if (mx - lastMarkLabelX > 70) {
+          const nearEnd = mx > width - padR - 70;
+          const label = document.createElementNS(ns, "text");
+          label.setAttribute("x", nearEnd ? mx - 4 : mx + 4);
+          label.setAttribute("y", padT + 10);
+          label.setAttribute("text-anchor", nearEnd ? "end" : "start");
+          label.setAttribute("class", "chart-axis");
+          label.style.fill = markColor;
+          label.textContent = watering ? "watering detected" : "in soil";
+          svg.appendChild(label);
+          lastMarkLabelX = mx;
+        }
+      }
+
+      // 2026-12-15 (maintainer: "add like ticks on the bottom that show days since detected waterings"): one tick
+      // per whole day after each cycle mark, counting again from 1 at the next mark. The cloud also sends the last
+      // mark before the range, so a range that starts mid-cycle still counts from that watering.
+      if (dayRow) {
+        const dayMs = 86400000;
+        const rowY = padT + plotH;
+        const anchors = (chartOptions.markers || []).filter(m => m.t <= tMax).sort((a, b) => a.t - b.t);
+        const rowLabel = document.createElementNS(ns, "text");
+        rowLabel.setAttribute("x", padL - 6);
+        rowLabel.setAttribute("y", rowY + 15);
+        rowLabel.setAttribute("text-anchor", "end");
+        rowLabel.setAttribute("class", "chart-axis");
+        rowLabel.textContent = anchors.length ? "days" : "";
+        svg.appendChild(rowLabel);
+        let lastDayLabelX = -Infinity;
+        let drawn = 0;
+        anchors.forEach((a, k) => {
+          const next = k + 1 < anchors.length ? anchors[k + 1].t : Infinity;
+          for (let d = 1; a.t + d * dayMs < next && a.t + d * dayMs <= tMax; d++) {
+            const t = a.t + d * dayMs;
+            if (t < tMin) continue;
+            const dx = x(t);
+            const tick = document.createElementNS(ns, "line");
+            tick.setAttribute("x1", dx);
+            tick.setAttribute("x2", dx);
+            tick.setAttribute("y1", rowY);
+            tick.setAttribute("y2", rowY + 5);
+            tick.setAttribute("stroke", "#3ddc97");
+            tick.setAttribute("stroke-opacity", "0.7");
+            svg.appendChild(tick);
+            drawn++;
+            if (dx - lastDayLabelX >= 24 && dx <= width - padR - 8) {
+              const label = document.createElementNS(ns, "text");
+              label.setAttribute("x", dx);
+              label.setAttribute("y", rowY + 15);
+              label.setAttribute("text-anchor", "middle");
+              label.setAttribute("class", "chart-axis");
+              label.style.fill = "#3ddc97";
+              label.textContent = d + "d";
+              svg.appendChild(label);
+              lastDayLabelX = dx;
+            }
+          }
+        });
+        // A range shorter than a day between ticks: say where it sits instead.
+        const last = anchors[anchors.length - 1];
+        if (!drawn && last) {
+          const label = document.createElementNS(ns, "text");
+          label.setAttribute("x", width - padR);
+          label.setAttribute("y", rowY + 15);
+          label.setAttribute("text-anchor", "end");
+          label.setAttribute("class", "chart-axis");
+          label.style.fill = "#3ddc97";
+          label.textContent = ((tMax - last.t) / dayMs).toFixed(1) + " d since " + (last.kind === "watering" ? "watering" : "in soil");
+          svg.appendChild(label);
+        }
       }
 
       const RAW_COLOR = "#f5a742";
@@ -3057,7 +3247,10 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     async function loadHistoryInner(isCurrent) {
       populateHistorySensorSelect();
       const sensor = $("historySensorSelect").value;
-      if (Number(sensor) !== lastHistorySensor) $("historyDryingSection").classList.add("hidden");
+      if (Number(sensor) !== lastHistorySensor) {
+        $("historyDryingSection").classList.add("hidden");
+        $("historyWaterLeftSection").classList.add("hidden");
+      }
       if (!sensor) {
         if (isCurrent()) $("historyNotice").textContent = "No probes seen yet.";
         return;
@@ -3092,8 +3285,13 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       const until = Math.min(untilMs || now, now);
       const key = [claimInfo?.receiverId, sensor, hours, untilMs, Math.floor(now / 3600000)].join("|");
       const includeDrying = dryingCache?.key !== key;
-      if (includeDrying) $("historyDryingSection").classList.add("hidden");
+      if (includeDrying) {
+        $("historyDryingSection").classList.add("hidden");
+        $("historyWaterLeftSection").classList.add("hidden");
+      }
       let dryingSeries = includeDrying ? null : dryingCache.series;
+      let waterLeftSeries = includeDrying ? null : dryingCache.waterLeft;
+      let markSeries = includeDrying ? null : dryingCache.marks;
       if (isCurrent()) $("historyNotice").textContent = "Loading...";
 
       // Batches walk backward from the most recent row (beforeId=0 means "start at the
@@ -3135,7 +3333,11 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
           }
 
           const page_rows = body.readings || [];
-          if (!beforeId && includeDrying) dryingSeries = body.dryingRate ?? null;
+          if (!beforeId && includeDrying) {
+            dryingSeries = body.dryingRate ?? null;
+            waterLeftSeries = body.waterLeft ?? null;
+            markSeries = body.cycleMarks ?? null;
+          }
           pages.push(...page_rows);
           const bodyTotalReadings = Number(body.totalReadings);
           const bodySampleEvery = Number(body.sampleEvery);
@@ -3183,10 +3385,11 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         lastHistoryRows = rows;
         lastHistorySensor = Number(sensor);
         renderHistoryFromCache();
-        if (Array.isArray(dryingSeries)) dryingCache = { key, series: dryingSeries };
+        if (Array.isArray(dryingSeries)) dryingCache = { key, series: dryingSeries, waterLeft: waterLeftSeries, marks: markSeries };
         const chartStart = Number(hours) === 87600 && !untilMs && rows.length
           ? new Date(rows[0].received_at).getTime() : from;
-        renderDryingHistory(dryingSeries, rows.some(isMsv4Row), chartStart, until);
+        renderWaterLeftHistory(waterLeftSeries, rows.some(isMsv4Row), chartStart, until, markSeries || []);
+        renderDryingHistory(dryingSeries, rows.some(isMsv4Row), chartStart, until, markSeries || []);
       } catch (err) {
         if (isCurrent()) $("historyNotice").textContent = "Fetch failed: " + err.message;
       }
@@ -3250,6 +3453,10 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         const wet = Number(card.moisture?.wet ?? card.wet ?? 175);
         const presetName = presetFor(dry, wet);
         const autoEnabled = Boolean(card.moisture?.auto);
+        // 2026-12-15: the plant's water-now line (MSV4 slope rule): WATER NOW once the drying rate has
+        // fallen to this percent of its reference. Blank = the default 20 %.
+        const waterLine = Number(card.moisture?.waterLine);
+        const waterLineValue = Number.isFinite(waterLine) && waterLine > 0 ? String(waterLine) : "";
         const temperatureCompensation = ["off", "learning", "active"].includes(
           card.moisture?.temperatureCompensation)
           ? card.moisture.temperatureCompensation
@@ -3271,6 +3478,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
             <label>Dry<input type="number" min="0" max="4095" data-field="dry" data-index="${index}" value="${dry}" ${autoEnabled ? "disabled" : ""}></label>
             <label>Wet<input type="number" min="0" max="4095" data-field="wet" data-index="${index}" value="${wet}" ${autoEnabled ? "disabled" : ""}></label>
             ${autoEnabled ? `
+            <label class="wide">Water-now line, % of starting drying speed (MSV4; blank = 20)<input type="number" min="5" max="60" step="1" placeholder="20" data-field="waterLine" data-index="${index}" value="${waterLineValue}"></label>
             <div class="reset-row">
               <button type="button" class="ghost" data-action="reset-cal" data-index="${index}" data-sensor="${card.sensor || index + 1}">Reset calibration</button>
               <span class="editor-reset-status" data-reset-status="${index}">Forgets the learned range and starts relearning from now. History charts are unaffected.</span>
@@ -3313,6 +3521,14 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         if (field === "temperatureCompensation") card.moisture.temperatureCompensation = input.value;
         if (field === "dry") card.moisture.dry = Number(input.value || 0);
         if (field === "wet") card.moisture.wet = Number(input.value || 0);
+        if (field === "waterLine") {
+          const line = Number(input.value);
+          if (input.value.trim() !== "" && Number.isFinite(line) && line > 0) {
+            card.moisture.waterLine = Math.round(Math.max(5, Math.min(60, line)));
+          } else {
+            delete card.moisture.waterLine;
+          }
+        }
       });
       syncLayoutWithCards(next);
       return next;
@@ -3548,6 +3764,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         await loadSound();
         await loadOrientation();
         setInterval(loadReadings, 3000);
+        setInterval(sendTime, 60000);
         setInterval(() => {
           if (!$("historyView").classList.contains("hidden") && !historyLoadInFlight) loadHistory();
         }, 30000);

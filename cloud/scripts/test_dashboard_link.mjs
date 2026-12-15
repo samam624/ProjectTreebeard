@@ -41,3 +41,17 @@ assert.equal(paired.stored.get('msv2.householdShareToken'), 'household-B');
 assert.equal((await run('', 503)).stored.get('msv2.householdShareToken'), 'household-A');
 assert.equal((await run('', 401)).stored.has('msv2.householdShareToken'), false);
 console.log('PASS household switching and transient refresh recovery');
+
+// The board shows the cards in the display layout and nothing else, as the receiver's own screen
+// does. Probes 4 and 7 were out of the layout but still transmitting, and showed as "Unassigned"
+// (2026-12-14). With no layout at all, every probe heard is shown.
+const slice = (from, to) => source.slice(source.indexOf('function ' + from + '('), source.indexOf('function ' + to + '('));
+const displayPlants = vm.runInNewContext(
+  slice('displayPlants', 'cardsBySensor') + slice('readingsBySensor', 'artSrc') + 'displayPlants');
+const heard = [1, 4, 7, 10].map(sensor => ({ sensor, moisture: 100 + sensor }));
+const shown = displayPlants({ config: { cards: [{ sensor: 10 }, { sensor: 1 }, { sensor: 12 }] }, plants: heard });
+assert.equal(shown.map(plant => plant.sensor).join(), '10,1,12');
+assert.equal(shown[0].reading.moisture, 110);
+assert.equal(shown[2].reading, null);
+assert.equal(displayPlants({ plants: heard }).map(plant => plant.sensor).join(), '1,4,7,10');
+console.log('PASS board shows only the display layout');

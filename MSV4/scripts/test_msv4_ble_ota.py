@@ -114,6 +114,15 @@ class PreflightTest(unittest.TestCase):
         self.assert_refused(self.package(PRODUCTION, version=262155), "not above", board)
         self.assertEqual(self.preflight(self.package(PRODUCTION, version=262156), board)["version"], 262156)
 
+    def test_skip_jump_may_resend_only_the_version_still_owed(self):
+        # Board 3, 2026-11-21: "completed", never booted, and the same package had to go again.
+        board = {**BOARD, "highest_transferred_application_version": 262155}
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(ota.preflight(self.package(PRODUCTION, version=262155), board, resend=True)["version"], 262155)
+            for version, b in ((262154, board), (262150, BOARD)):   # below the floor; already installed
+                with self.assertRaises(ota.Refused):
+                    ota.preflight(self.package(PRODUCTION, version=version), b, resend=True)
+
     def test_bootloader_packages_are_refused(self):
         path = self.package(PRODUCTION, extra_manifest={"softdevice_bootloader": {}})
         self.assert_refused(path, "not an application-only package")
@@ -121,6 +130,31 @@ class PreflightTest(unittest.TestCase):
     def test_integrity_failure_is_a_refusal(self):
         ota.verify_package_integrity.side_effect = FleetError("SHA-256 mismatch")
         self.assert_refused(self.package(PRODUCTION), "SHA-256 mismatch")
+
+
+class AfterTransferTest(unittest.TestCase):
+    APP = "F9:18:9B:CA:10:B2"
+
+    @staticmethod
+    def packet(counter: int) -> bytes:
+        payload = bytearray(24)
+        payload[0:4], payload[4], payload[5:8], payload[14] = b"MSV2", 10, counter.to_bytes(3, "little"), 0x80
+        return bytes(payload)
+
+    def classify(self, payload=b"", services=(), bootloader=False, address=APP):
+        return ota.classify_after_transfer(address, payload, list(services), bootloader, self.APP)
+
+    def test_only_a_fresh_boot_counts_as_running(self):
+        self.assertEqual(self.classify(self.packet(1)), "app")
+        self.assertEqual(self.classify(self.packet(2)), "app")
+        self.assertIsNone(self.classify(self.packet(4251)))          # a packet from before the update
+        self.assertIsNone(self.classify(self.packet(1), address="F9:18:9B:CA:10:B3"))
+        self.assertEqual(self.classify(services=[ota.NUS_SERVICE_UUID.upper()]), "app")   # console
+        self.assertIsNone(self.classify())
+
+    def test_a_parked_bootloader_is_not_a_success(self):
+        self.assertEqual(self.classify(bootloader=True), "bootloader")
+        self.assertEqual(self.classify(bootloader=True, address="F9:18:9B:CA:10:B3"), "bootloader")
 
 
 class LoadBoardTest(unittest.TestCase):

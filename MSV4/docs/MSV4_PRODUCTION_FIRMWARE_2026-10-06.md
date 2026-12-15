@@ -1081,6 +1081,71 @@ Sources: Nordic DevZone case 59827 "SAADC calibration on nRF52840"; Nordic `nrfx
 `drivers/src/nrfx_saadc.c`; nRF52840 Rev 3 errata, anomaly 237; the Adafruit nRF52 core 1.7.0
 `wiring_analog_nRF52.c` installed on this machine.
 
+### Addendum 2026-12-12: boards 1 and 3 land low inside the accepted window
+
+The maintainer asked why the battery still moves between wakes on the dashboard (sensor 10, board 1,
+2026-12-12 afternoon). Stored rows from 2026-12-12 13:48 to 22:54 PST:
+
+| Sensor | Board | Wakes | Low wakes | Size | Other wakes |
+|---|---|---:|---:|---|---|
+| 10 | 1 (E73 replaced 2026-12-09) | 242 | 10 (4 %) | 8 to 24 mV, median 10 | within 7 mV, one +12 |
+| 11 | 2 | 356 | 0 | - | within 6 mV |
+| 12 | 3 | 373 | 145 (39 %) | median 14 mV under the upper level | two levels, about 3865 and 3881 mV |
+| 14 | 5 (since 12-05 12:00) | 1,066 | 2, both the first wake of a boot | 16 mV | within 9 mV |
+
+"Low" is 8 mV or more under the rolling median (sensors 10, 11, 14), or more than 8 mV under the
+rolling 85th percentile (sensor 12, whose median sits on either level).
+
+- **Sensor 12 is the ADC offset (measured).** Its tip thermistor reads 0.100 C high on the low wakes
+  (95 % 0.067 to 0.136, 14:15 to 19:25). A 9 LSB offset on both tip readings works out to 0.092 C
+  at 11 C. A real cell dip would not move the tip, which is read as a ratio to VDD.
+- **Sensor 10 fits the same cause but is not proven:** +0.071 C (se 0.046) on seven usable wakes.
+- **Why the check misses it.** The window accepts a zero of -15 to -1 LSB, 15 LSB wide, and the two
+  outcomes are 7 to 9 apart, so on board 3 both fit. Read over DIS on consecutive wakes of sensor 12
+  (12-12, 23:04 and 23:14 PST): zero -1 with 3876 mV, then zero -8 with 3860 mV, each accepted on
+  its first calibration.
+- **Board 1 fails the other way.** Its zero read +0 at 23:10, on the edge the window turns away. In
+  6 wakes it had calibrated again on 5 and ended out on 3, so good calibrations are being thrown
+  away. That this makes some of its low wakes is inferred.
+- **The calibration experiment: no way ends it, oversampling is the best.** Low wakes by first-calibration method, (wake - 1) mod 5:
+
+  | | As built | Oversampled | 5 ms later | DC/DC off | Crystal |
+  |---|---:|---:|---:|---:|---:|
+  | Sensor 10 | 3/59 | 0/46 | 6/48 | 1/48 | 0/41 |
+  | Sensor 12 | 33/80 | 22/74 | 30/69 | 26/73 | 34/77 |
+
+- Sensor 12's low share was 13 to 50 % an hour before 20:00 and 61 to 71 % after, once its tip
+  had gone from about 11 C to 22 C. Cause not established.
+
+### Learned ADC zero (first built as 262196, to be flashed as 262198; 2026-12-12, NOT flashed)
+
+Replaces the fixed window and takes the calibration experiment out. The rule is
+`MSV4/arduino/MSV4_Moisture_BLE_Sleep/AdcZero.h`:
+
+- A boot takes 12 calibrations, reads the grounded divider after each, and keeps the level most of
+  them landed on. No board's number is in the code.
+- A wake calibrates again, up to 5 times, while its zero is more than 3 LSB from that level.
+- The zero is subtracted from the battery, tip and VDD readings: the level's running average when the
+  wake is on it, this wake's own zero when it is not. (Subtracting every wake's own zero was tried
+  offline on 10-11 and added noise; the average does not carry it.)
+- The level follows temperature, and is learned again after 6 wakes in a row off it.
+- Every calibration is oversampled, the way with the fewest low wakes on every board.
+- The moisture sweep's own reads are untouched.
+
+**Expect a one-time step at the flash**, because the zero is now taken off: up (battery) by 1.76 mV
+for each LSB the board's zero sits below 0. From the zeros read on 12-12 that is about +12 mV on
+board 2 and 0 to +4 mV on boards 1, 3 and 5. The tip drops by about 0.01 C per LSB.
+
+DIS: `...0001` keeps its text (`z-1 n1 r2 b0`; `b` is now the wakes corrected by their own zero).
+`...0003` is new, `L-1.3 k7/12`: the level, and how many of the boot's calibrations were on it. It takes
+the place of the experiment's `...0002`, so later handles do not move.
+
+Checks: `test_msv4_adc_zero.py` runs the shipped header on synthetic boards beside the old rule. The old
+rule gives 22 to 60 % of wakes 10 mV or more out on two-level boards like 1 and 3; the new one under
+0.1 %. The converter itself is simulated there, so hardware still has to show it.
+
+Images, with the water blink in them, and the trial order: `MSV4_WATER_BLINK_2026-12-12.md`.
+
 ## Where the code comes from
 
 - **Hardware layer** (pins, SAADC, TIMER3/PPI/GPIOTE front end, spectrum sweep, the

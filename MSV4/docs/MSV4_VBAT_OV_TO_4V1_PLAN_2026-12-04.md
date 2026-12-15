@@ -88,6 +88,14 @@ VBIAS moves all four thresholds together, so the order survives its tolerance.
 The body-diode overcharge path seen on MSV3 does not exist here. The 2 V panel reads 2.11 V
 loaded, well below the cell, so VBAT_OV is the only limit.
 
+**Measured on the sealed boards, 2026-12-13, in window sun (telemetry mV):**
+
+| Board | Sensor | Start (09:15 PST) | Plateau | Flat since |
+|---|---|---:|---:|---|
+| 1 | 10 | 3952 | 4075-4083, median 4080 | 11:20 |
+| 2 | 11 | 3956 | 4068-4076, median 4073 | 11:10 |
+| 3 | 12 | 3861 | at least 4090, still rising ~3 mV per reading at 12:44 | not yet |
+
 ## 5. What it buys (inferred)
 
 On a generic LiPo open-circuit curve, the present ~3.83 V cap is about 45 % state of charge. The

@@ -29,6 +29,9 @@ param(
   # Sleep through the minutes between moisture samples. Every reporting cycle attempts a fresh
   # sweep. The existing cadence and low-battery floor are both in minutes.
   [switch]$FreshOnly,
+  # arduino/MSV4_Moisture_BLE_Sleep only, with -FreshOnly. Listen for the receiver's WATER NOW after
+  # each report and blink the LED three times every 15 s while it stands, above 3800 mV only. See WaterStatus.h.
+  [switch]$WaterBlink,
   # Report a floating-electrode Cp measurement on the first wake in DIS for bench verification.
   # The normal air and fit checks still decide whether to apply a calibration.
   [switch]$ReportBootOpenCp,
@@ -141,6 +144,9 @@ if ($AllowUncalibratedCp -and $sketchName -ne 'MSV4_Moisture_BLE_Sleep') {
 if ($sketchName -eq 'MSV4_Moisture_BLE_Sleep' -and $RsOhms -gt 1000 -and $CpCentiPf -eq 0 -and -not $AllowUncalibratedCp) {
   throw "R15 is $RsOhms ohm: the moisture image cannot calibrate Cp at boot, so give -CpCentiPf (this board's Cp in 0.01 pF, from fleet.json msv4_boards or its DIS string), or -AllowUncalibratedCp for a bench image."
 }
+if ($WaterBlink -and ($sketchName -ne 'MSV4_Moisture_BLE_Sleep' -or -not $FreshOnly)) {
+  throw "-WaterBlink applies only to the MSV4 moisture sketch, together with -FreshOnly."
+}
 if ($FreshOnly -and $BurnFloorMv -gt 0) {
   throw "The discharge-burn experiment requires one-minute battery checks."
 }
@@ -159,6 +165,7 @@ $defines = @("-DMSV4_APP_VERSION=$ApplicationVersion")
 if ($BuildTag) { $defines += "-DMSV4_BUILD_TAG=$BuildTag" }
 if ($SensorId -gt 0) { $defines += "-DMSV4_SENSOR_ID=$SensorId" }
 if ($FreshOnly) { $defines += "-DMSV4_FRESH_ONLY=1" }
+if ($WaterBlink) { $defines += "-DMSV4_WATER_BLINK=1" }
 if ($ReportBootOpenCp) { $defines += "-DMSV4_REPORT_BOOT_OPEN_CP=1" }
 if ($BurnFloorMv -gt 0) { $defines += "-DMSV4_BURN_FLOOR_MV=$BurnFloorMv" }
 if ($MoistureEveryNWakes -gt 0) {

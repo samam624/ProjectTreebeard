@@ -7,6 +7,10 @@
 // (parity: DisplayCenter/scripts/verify_slope_rule_cpp.mjs, which compiles this header on the host
 // and replays every cloud fixture hour by hour against slope.ts). Change one, change all three.
 //
+// 2026-12-15 (maintainer approved; MSV4/docs/MSV4_POT_MEMORY_PLAN_2026-12-14.md): the C rate stays the trigger;
+// LEVEL is per plant (the card's moisture.waterLine percent, default 20); WATER NOW also needs water left (from
+// temperature-corrected ln(Rsoil / soil C), steps classified by R*C) <= holdLeft; the OK percent is water left.
+//
 // Plain C++17 with no Arduino dependency, so the host test compiles exactly this file. Missing values
 // (SQL/JS null) are NaN here; every comparison below checks has() first, as the TS checks !== null.
 #pragma once
@@ -60,15 +64,51 @@ struct SlopeParams
   int overdueAfterH = 48;      // maintainer 2026-12-08: OVERDUE 2 days after WATER NOW
   int displayMedianH = 24;
   size_t minPerWindow = 8;
+  double holdLeft = 25.0;      // 2026-12-15: WATER NOW also needs water left at or below this
+  bool useLeft = true;         // false: the rule before 2026-12-15
+  bool depthClock = true;      // 2026-12-15: false = water-left-v1 (a depth step restarts the clock)
 };
+
+// slope.ts WATER_LEFT
+struct WaterLeftParams
+{
+  double tempK = 0.012;
+  double span = 4.25;
+  double onset = 0.10;
+  double step = 0.30;
+  double rcSteady = 0.04;
+  double rcGap = 0.06;
+  double gapDy = 0.05;
+  int refractoryH = 6;
+  size_t floorN = 24;
+  size_t floorMin = 12;
+  int showH = 6;
+  int settleH = 6;  // the floor ignores the first 6 h after a watering (free water draining; 2026-12-15)
+};
+
+static const double DEFAULT_WATER_LINE_PERCENT = 20.0;
+
+// slope.ts levelOf: the card's moisture.waterLine percent as LEVEL (NaN: default), clamped to 5..60 %.
+static inline double levelOf(double waterLinePercent)
+{
+  const double v = std::isfinite(waterLinePercent) ? waterLinePercent : DEFAULT_WATER_LINE_PERCENT;
+  return std::max(5.0, std::min(60.0, v)) / 100.0;
+}
 
 // water-balance.ts BALANCE, the constants runBalance's context, steps and splices use
 namespace B
 {
 static const double AIR_CM_PF = 8.0;
 static const double AIR_RSOIL_OHM = 30000.0;
-static const double AIR_RSOIL_ANY_OHM = 50000.0;
-static const double AIR_CS_PF = 2.0;
+// Dry soil must never read as air: msv4_watering_model.py has the measurements behind these.
+static const double AIR_RSOIL_ANY_OHM = 85000.0;
+static const double AIR_CS_PF = 1.2;
+static const double AIR_SURE_RSOIL_OHM = 110000.0;
+static const double AIR_SURE_CS_PF = 0.5;
+static const int AIR_JUMP_HOURS = 6;
+static const size_t AIR_JUMP_READINGS = 3;
+static const double AIR_JUMP_CS_PF = 1.0;
+static const double AIR_JUMP_RSOIL = 1.35;
 static const double HOT_ABOVE_C = 6.0;
 static const double HOT_ABS_C = 32.0;
 static const int CONTEXT_HOURS = 72;
@@ -79,7 +119,6 @@ static const double STEP_FLOOR = 500.0;
 static const double NOISE_FLOOR = 25.0;
 static const int SETTLE_H0 = 12, SETTLE_H1 = 24;
 static const int STEP_AT0 = 12, STEP_AT1 = 24;
-static const int SPLICE_MIN_AGE_H = 24;
 static const int SPLICE_MAX_GAP_H = 48;
 static const int RETURN_SETTLE_H = 3;
 static const size_t TEACH = 2;
@@ -222,11 +261,43 @@ struct Segment
 struct Run
 {
   int32_t first = 0;
+  Vec<Hour> hours;           // the dense hours, unspliced (water left reads Rsoil, soil C and tip)
   Vec<Ctx> ctx;
   Vec<uint8_t> pausedReturn; // state "paused (return)"
   Vec<Segment> segments;
   Vec<double> cs;            // soil capacitance, spliced like the stored number
 };
+
+// Whether hour i was measured in air; ctx is filled up to i (water-balance.ts isAir()).
+static inline bool isAir(const Vec<Hour>& hours, const Vec<Ctx>& ctx, int i)
+{
+  const Hour& h = hours[i];
+  if ((has(h.open) ? h.open : 0.0) >= 0.5 || !has(h.y)) return true;
+  if (has(h.rsoil) && h.rsoil > B::AIR_SURE_RSOIL_OHM && (!has(h.cs) || h.cs < B::AIR_SURE_CS_PF)) return true;
+  const bool likely = (!has(h.cs) || h.cs < B::AIR_CS_PF) &&
+      ((has(h.rsoil) && h.rsoil > B::AIR_RSOIL_ANY_OHM) ||
+       (has(h.cm) && h.cm < B::AIR_CM_PF && (!has(h.rsoil) || h.rsoil > B::AIR_RSOIL_OHM)));
+  if (!likely) return false;
+  // Already in air, or nothing recent in the soil to compare with: the limits decide.
+  const int from = std::max(0, i - B::AIR_JUMP_HOURS);
+  int last = i - 1;
+  while (last >= from && ctx[last] == GAP) last--;
+  if (last < from || ctx[last] == AIR) return true;
+  Vec<double> csBefore, rsoilBefore;
+  size_t found = 0;
+  for (int j = i - 1; j >= from && found < B::AIR_JUMP_READINGS; j--)
+  {
+    if (ctx[j] != SOIL) continue;
+    found++;
+    if (has(hours[j].cs)) csBefore.push_back(hours[j].cs);
+    if (has(hours[j].rsoil)) rsoilBefore.push_back(hours[j].rsoil);
+  }
+  const double wasCs = med(csBefore);
+  const double wasRsoil = med(rsoilBefore);
+  if (!has(h.cs) || !has(wasCs)) return true;
+  return wasCs - h.cs >= B::AIR_JUMP_CS_PF ||
+      (has(h.rsoil) && has(wasRsoil) && h.rsoil >= B::AIR_JUMP_RSOIL * wasRsoil);
+}
 
 static inline Run runBalance(const Vec<Row>& rowsIn, double cdAir)
 {
@@ -261,11 +332,7 @@ static inline Run runBalance(const Vec<Row>& rowsIn, double cdAir)
   {
     const Hour& h = hours[i];
     if (!h.n) continue;
-    const double open = has(h.open) ? h.open : 0.0;
-    const bool air = open >= 0.5 || !has(h.y) ||
-        (has(h.rsoil) && h.rsoil > B::AIR_RSOIL_ANY_OHM && (!has(h.cs) || h.cs < B::AIR_CS_PF)) ||
-        (has(h.cm) && h.cm < B::AIR_CM_PF && (!has(h.rsoil) || h.rsoil > B::AIR_RSOIL_OHM));
-    ctx[i] = air ? AIR : SOIL;
+    ctx[i] = isAir(hours, ctx, i) ? AIR : SOIL;
   }
   for (int i = 0; i < n; i++)
   {
@@ -386,12 +453,16 @@ static inline Run runBalance(const Vec<Row>& rowsIn, double cdAir)
       if (lastSoil >= 0) for (int j = lastSoil + 1; j < i; j++) if (ctx[j] != HOT) { hotOnly = false; break; }
       if (lastSoil >= 0 && i - lastSoil > 1 && segIdx >= 0 && !hotOnly)
       {
+        // A return that never settled (RETURN_SETTLE_H) does not end the absence: see water-balance.ts.
+        if (!pending.active)
+        {
+          pending.before = med(soilWindow(lastSoil - 2, lastSoil + 1));
+          pending.rBefore = rate24(lastSoil);
+          pending.il = lastSoil;
+        }
         pending.active = true;
         pending.ir = i;
-        pending.before = med(soilWindow(lastSoil - 2, lastSoil + 1));
-        pending.rBefore = rate24(lastSoil);
-        pending.il = lastSoil;
-        pending.gap = i - lastSoil - 1;
+        pending.gap = i - pending.il - 1;
       }
       if (segIdx < 0)
       {
@@ -407,13 +478,13 @@ static inline Run runBalance(const Vec<Row>& rowsIn, double cdAir)
         const int ir = pending.ir, il = pending.il, gap = pending.gap;
         const double before = pending.before, rBefore = pending.rBefore;
         Segment& seg = segments[segIdx];
-        const int age = il - seg.start;
         Vec<double> afterVals;
         for (int j : {i - 1, i}) if (ctx[j] == SOIL && has(hours[j].y)) afterVals.push_back(hours[j].y);
         const double after = med(afterVals);
         bool unseen = true;
-        for (int j = il + 1; j < ir; j++) if (ctx[j] != GAP && ctx[j] != HOT) { unseen = false; break; }
-        if ((age >= B::SPLICE_MIN_AGE_H || unseen) && gap <= B::SPLICE_MAX_GAP_H && has(before) && has(after))
+        for (int j = il + 1; j < ir; j++) if (ctx[j] == AIR) { unseen = false; break; }
+        // Hours in AIR: a new segment, never spliced (2026-12-14, water-balance.ts).
+        if (unseen && gap <= B::SPLICE_MAX_GAP_H && has(before) && has(after))
         {
           const int since = !seg.waterings.empty() ? seg.waterings.back().i + B::SETTLE_H0 : seg.start;
           const double change = returnChange(il, i, since, ys);
@@ -602,7 +673,182 @@ static inline Run runBalance(const Vec<Row>& rowsIn, double cdAir)
     // the hour-by-hour state: only "paused (return)" is read by the rule
     if (c == SOIL && pending.active) run.pausedReturn[i] = 1;
   }
+  run.hours = std::move(hours);
   return run;
+}
+
+enum StepKind : uint8_t { STEP_WETTER, STEP_DEPTH, STEP_CONTACT };
+
+struct StepEvent
+{
+  int i = 0;
+  StepKind kind = STEP_WETTER;
+  double dy = 0;
+};
+
+struct WaterLeft
+{
+  Vec<double> left;    // NaN on hours left out of the curve
+  Vec<double> shown;   // the latest value in the segment
+  Vec<StepEvent> events;
+};
+
+// slope.ts waterLeftHourly, line for line.
+static inline WaterLeft waterLeftHourly(const Run& run, const WaterLeftParams& W = WaterLeftParams())
+{
+  const Vec<Hour>& hours = run.hours;
+  const int n = (int)hours.size();
+  Vec<double> y(n, NA), lrc(n, NA);
+  for (int i = 0; i < n; i++)
+  {
+    const Hour& h = hours[i];
+    if (run.ctx[i] == SOIL && has(h.rsoil) && h.rsoil > 0 && has(h.cs) && h.cs > 0 && has(h.tip))
+    {
+      y[i] = std::log(h.rsoil / h.cs) + W.tempK * (h.tip - 20);
+      lrc[i] = std::log(h.rsoil * h.cs);
+    }
+  }
+  Vec<uint8_t> isStart(n, 0);
+  for (const Segment& s : run.segments) if (s.start >= 0 && s.start < n) isStart[s.start] = 1;
+  WaterLeft out;
+  out.left.assign(n, NA);
+  out.shown.assign(n, NA);
+  Vec<double> zs(n, NA);
+  Vec<double> vals;
+  int seg0 = -1;
+  double shift = 0;
+  double floorV = NA;
+  int last = -99;
+  int pending = -1;
+  double latest = NA;
+  int wet = -99;  // the last wetter step (a watering): the floor skips the draining hours after it
+  for (int i = 0; i < n; i++)
+  {
+    if (isStart[i])
+    {
+      seg0 = i; shift = 0; floorV = NA; last = -99; pending = -1; vals.clear(); latest = NA; wet = -99;
+    }
+    if (seg0 < 0) continue;
+    bool skip = false;
+    if (pending >= 0 && pending == i - 1)
+    {
+      const int k = pending;
+      if (has(y[k - 1]) && has(y[i]) && has(lrc[k - 1]) && has(lrc[i]))
+      {
+        const double dy = y[i] - y[k - 1];
+        const double drc = lrc[i] - lrc[k - 1];
+        int kind = -1;
+        if (dy <= -W.step && drc <= -W.rcSteady) kind = STEP_WETTER;
+        else if (std::fabs(dy) >= W.step && std::fabs(drc) < W.rcSteady) kind = STEP_DEPTH;
+        else if (drc >= W.rcGap && dy >= W.gapDy) kind = STEP_CONTACT;
+        if (kind >= 0)
+        {
+          out.events.push_back({k, (StepKind)kind, dy});
+          last = k;
+          skip = true;
+          if (kind != STEP_WETTER) shift += dy;
+          else wet = k;
+        }
+      }
+    }
+    pending = -1;
+    const double yi = y[i];
+    const double yp = i > 0 ? y[i - 1] : NA;
+    if (!skip && i - 1 >= seg0 && i - last >= W.refractoryH && has(yi) && has(yp) && has(lrc[i - 1]) &&
+        std::fabs(yi - yp) >= W.onset)
+    {
+      pending = i;
+      skip = true;
+    }
+    if (has(yi) && !skip)
+    {
+      const double z = yi - shift;
+      zs[i] = z;
+      // 2026-12-15 (maintainer: "be careful with the inital transient"): the first settleH hours after a watering
+      // read up to 16 points wetter than 12 h later, decaying like drainage; they are drawn but do not move the floor.
+      const bool settled = i - wet >= W.settleH;
+      if (settled)
+      {
+        vals.push_back(z);
+        if (vals.size() > W.floorN) vals.erase(vals.begin(), vals.end() - (std::ptrdiff_t)W.floorN);
+      }
+      if (settled && vals.size() >= W.floorMin)
+      {
+        const double md = med(vals);
+        floorV = has(floorV) ? std::min(floorV, md) : md;
+      }
+      Vec<double> w;
+      for (int j = std::max(seg0, i - W.showH + 1); j <= i; j++) w.push_back(zs[j]);
+      const double wm = med(w);
+      // 2026-12-15 (maintainer chose it): the floor also follows the shown 6 h median (of settled hours only), so
+      // the curve reads about 100 % after a watering instead of over 100 % while the 24-value median catches up.
+      Vec<double> ws;
+      const int lo = std::max(std::max(seg0, i - W.showH + 1), W.settleH ? wet + W.settleH : seg0);
+      for (int j = lo; j <= i; j++) ws.push_back(zs[j]);
+      const double wsm = ws.empty() ? NA : med(ws);
+      if (has(floorV) && has(wsm) && settled) floorV = std::min(floorV, wsm);
+      if (has(floorV) && has(wm))
+      {
+        out.left[i] = 100 * (1 - (wm - floorV) / W.span);
+        latest = out.left[i];
+      }
+    }
+    out.shown[i] = latest;
+  }
+  return out;
+}
+
+// slope.ts keepClockThroughDepth (2026-12-15, maintainer approved): a watering within one hour of a wetward
+// depth step (R*C steady: the blade pushed deeper) does not restart the clock. From that hour on soil C is
+// divided by the step's gain (raw hourly soil C one hour after / one hour before) and anchored at the last
+// value before it. With no such step, cs and waterings come back unchanged (x / 1 + 0 is x).
+static inline void keepClockThroughDepth(const Run& run, const Vec<StepEvent>& events, Vec<double>& cs,
+                                         Vec<int>& waterings)
+{
+  const Vec<double>& raw = run.cs;
+  const int n = (int)raw.size();
+  cs = raw;
+  waterings.clear();
+  Vec<int> depths;
+  for (const StepEvent& e : events) if (e.kind == STEP_DEPTH && e.dy < 0) depths.push_back(e.i);
+  auto isDepth = [&](int k) { return std::find(depths.begin(), depths.end(), k) != depths.end(); };
+  for (size_t idx = 0; idx < run.segments.size(); idx++)
+  {
+    const Segment& seg = run.segments[idx];
+    const int end = idx + 1 < run.segments.size() ? run.segments[idx + 1].start : n;
+    Vec<int> fixes;
+    for (const Watering& w : seg.waterings)
+    {
+      int match = -1;
+      const int tries[3] = {w.i, w.i - 1, w.i + 1};
+      for (int k : tries)
+      {
+        if (isDepth(k) && k > seg.start && k + 1 < n && has(raw[k - 1]) && has(raw[k]) && has(raw[k + 1]))
+        {
+          match = k;
+          break;
+        }
+      }
+      if (match < 0) waterings.push_back(w.i);
+      else if (std::find(fixes.begin(), fixes.end(), match) == fixes.end()) fixes.push_back(match);
+    }
+    if (fixes.empty()) continue;
+    double gain = 1.0;
+    double offset = 0.0;
+    for (int i = seg.start; i < end; i++)
+    {
+      if (std::find(fixes.begin(), fixes.end(), i) != fixes.end())
+      {
+        gain *= run.hours[i + 1].cs / run.hours[i - 1].cs;
+        offset = cs[i - 1] - raw[i + 1] / gain;
+        cs[i] = cs[i - 1];
+      }
+      else if (has(raw[i]))
+      {
+        cs[i] = raw[i] / gain + offset;
+      }
+    }
+  }
 }
 
 enum State : uint8_t { LEARNING, OK, WATER_NOW, OVERDUE };
@@ -613,15 +859,28 @@ struct Hourly
   Vec<double> percent; // display percent while OK
   Vec<double> ratio;
   Vec<int> cycle;      // index of the cycle's watering, -1: none
+  Vec<double> left;    // water left (latest in the segment), NaN without R, C and tip
 };
 
 static inline Hourly slopeHourly(const Run& run, const SlopeParams& S = SlopeParams())
 {
-  const Vec<double>& cs = run.cs;
+  Vec<double> wl;
+  Vec<double> cs;
+  Vec<int> waterings;
+  if (S.useLeft)
+  {
+    WaterLeft wlh = waterLeftHourly(run);
+    wl = wlh.shown;
+    if (S.depthClock) keepClockThroughDepth(run, wlh.events, cs, waterings);
+  }
+  else wl.assign(run.cs.size(), NA);
+  if (!(S.useLeft && S.depthClock))
+  {
+    cs = run.cs;
+    for (const Segment& s : run.segments) for (const Watering& w : s.waterings) waterings.push_back(w.i);
+  }
   const Vec<Ctx>& ctx = run.ctx;
   const int n = (int)cs.size();
-  Vec<int> waterings;
-  for (const Segment& s : run.segments) for (const Watering& w : s.waterings) waterings.push_back(w.i);
   Vec<int> bounds = waterings;
   for (const Segment& s : run.segments) bounds.push_back(s.start);
   std::sort(bounds.begin(), bounds.end());
@@ -648,14 +907,15 @@ static inline Hourly slopeHourly(const Run& run, const SlopeParams& S = SlopePar
   {
     const int i0 = bounds[k];
     const int i1 = k + 1 < bounds.size() ? bounds[k + 1] : n;
-    if (!isWatering(i0)) continue; // a new segment with no watering yet: learning
+    // No watering yet: LEARNING, but the rule runs from the insertion and may say WATER NOW (slope.ts).
+    const bool unwatered = !isWatering(i0);
     double r0 = NA;
     int held = 0;
     int fired = -1;
     double shown = 100.0;
     for (int i = i0; i < i1; i++)
     {
-      out.cycle[i] = i0;
+      if (!unwatered) out.cycle[i] = i0;
       if (fired < 0 && i - i0 >= S.refAtH)
       {
         const double r = rate(i);
@@ -663,7 +923,7 @@ static inline Hourly slopeHourly(const Run& run, const SlopeParams& S = SlopePar
         if (has(r0) && has(r)) out.ratio[i] = r / r0;
         const double q = out.ratio[i];
         held = has(q) && q <= S.level ? held + 1 : 0;
-        if (held >= S.holdH) fired = i;
+        if (held >= S.holdH && (!has(wl[i]) || wl[i] <= S.holdLeft)) fired = i;
       }
       if (fired < 0 && i - i0 >= S.backstopH) fired = i;
       if (fired >= 0)
@@ -671,6 +931,7 @@ static inline Hourly slopeHourly(const Run& run, const SlopeParams& S = SlopePar
         out.state[i] = i - fired >= S.overdueAfterH ? OVERDUE : WATER_NOW;
         continue;
       }
+      if (unwatered) continue;
       out.state[i] = OK;
       Vec<double> recent;
       for (int j = std::max(i0, i - S.displayMedianH + 1); j <= i; j++) if (has(out.ratio[j])) recent.push_back(out.ratio[j]);
@@ -679,9 +940,10 @@ static inline Hourly slopeHourly(const Run& run, const SlopeParams& S = SlopePar
         const double p = (med(recent) - S.level) / (1 - S.level) * 100;
         shown = std::min(shown, std::max(0.0, std::min(100.0, p)));
       }
-      out.percent[i] = shown;
+      out.percent[i] = has(wl[i]) ? std::max(1.0, std::min(100.0, wl[i])) : shown;
     }
   }
+  out.left = wl;
   return out;
 }
 
@@ -724,9 +986,12 @@ struct Status
   Reason reason = REASON_NO_HOURS;
   bool learning = false;
   bool uncertain = false;
+  bool outOfSoil = false;     // the latest usable hour reads as air: the card says NOT IN SOIL
   State verdict = LEARNING;   // meaningful when ready
   double percent = NA;        // display percent (encoded for the alert states)
   double ratio = NA;
+  double waterLeft = NA;      // water left at the latest hour (unclamped), NaN without R/C
+  double level = NA;          // the LEVEL the rule ran with
   double lastWateredHour = NA;
   double hoursSinceWatering = NA;
   double cdAir = NA;
@@ -740,6 +1005,7 @@ static inline Status slopeStatus(const Vec<Row>& rows, double storedCdAir, doubl
                                  const SlopeParams& S = SlopeParams())
 {
   Status st;
+  st.level = S.level;
   if (rows.empty()) { st.reason = REASON_NO_HOURS; return st; }
   const double autoCd = !has(storedCdAir) ? autoAirCd(rows) : NA;
   st.cdAir = has(storedCdAir) ? storedCdAir : has(autoCd) ? autoCd : DEFAULT_AIR_CD_PF;
@@ -747,20 +1013,30 @@ static inline Status slopeStatus(const Vec<Row>& rows, double storedCdAir, doubl
   st.cdAirDefault = !has(storedCdAir) && !has(autoCd);
   if (!has(st.cdAir)) { st.reason = REASON_NO_AIR; st.uncertain = true; return st; }
   const Run run = runBalance(rows, st.cdAir);
-  if (run.segments.empty()) { st.reason = REASON_NEVER_IN_SOIL; st.learning = true; return st; }
-  st.segmentStartHour = (double)run.first + run.segments.back().start;
-  const Hourly sl = slopeHourly(run, S);
   const int lastIdx = (int)run.ctx.size() - 1;
   int latest = lastIdx;
   while (latest > 0 && (run.ctx[latest] == GAP || run.ctx[latest] == HOT)) latest--;
+  st.outOfSoil = run.ctx[latest] == AIR;
+  if (run.segments.empty()) { st.reason = REASON_NEVER_IN_SOIL; st.learning = true; return st; }
+  st.segmentStartHour = (double)run.first + run.segments.back().start;
+  const Hourly sl = slopeHourly(run, S);
   const int c = sl.cycle[lastIdx];
   if (c >= 0)
   {
     st.lastWateredHour = (double)run.first + c;
     st.hoursSinceWatering = nowHour - st.lastWateredHour;
   }
-  if (run.ctx[latest] == AIR) { st.reason = REASON_OUT_OF_SOIL; st.uncertain = true; return st; }
-  if (run.pausedReturn[latest]) { st.reason = REASON_PAUSED_RETURN; st.uncertain = true; return st; }
+  if (st.outOfSoil) { st.reason = REASON_OUT_OF_SOIL; st.uncertain = true; return st; }
+  if (run.pausedReturn[latest])
+  {
+    // After hours in air a new segment is certain: LEARNING already (slope.ts).
+    bool seenAir = false;
+    for (int j = latest; j >= 0 && (run.ctx[j] != SOIL || run.pausedReturn[j]); j--) if (run.ctx[j] == AIR) seenAir = true;
+    st.reason = REASON_PAUSED_RETURN;
+    st.learning = seenAir;
+    st.uncertain = !seenAir;
+    return st;
+  }
   const State verdict = sl.state[lastIdx];
   if (verdict == LEARNING) { st.reason = REASON_WAITING; st.learning = true; return st; }
   st.ready = true;
@@ -768,6 +1044,7 @@ static inline Status slopeStatus(const Vec<Row>& rows, double storedCdAir, doubl
   st.verdict = verdict;
   st.percent = verdict == OK ? sl.percent[lastIdx] : verdict == WATER_NOW ? WATER_NOW_PERCENT : OVERDUE_PERCENT;
   st.ratio = sl.ratio[lastIdx];
+  st.waterLeft = sl.left[lastIdx];
   return st;
 }
 

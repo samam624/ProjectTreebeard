@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { autoAirCd, runBalance } from "../../cloud/supabase/functions/receiver-snapshot/water-balance.ts";
-import { DEFAULT_AIR_CD_PF, slopeBounds, slopeHourly, slopeStatus } from "../../cloud/supabase/functions/receiver-snapshot/slope.ts";
+import { DEFAULT_AIR_CD_PF, levelOf, SLOPE, slopeBounds, slopeHourly, slopeStatus } from "../../cloud/supabase/functions/receiver-snapshot/slope.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const fixtureDir = resolve(here, "../../cloud/supabase/functions/receiver-snapshot/fixtures");
@@ -68,6 +68,24 @@ for (const base of ["water-balance-sensor10.json", "water-balance-sensor11.json"
   mk("earlyrise", knockAt(clone(src.rows), at(0.08), 2200, 0));
   mk("hot", hotAt(hotAt(clone(src.rows), at(0.45), 5), at(0.7), 3));
   mk("air-then-gap", dropAt(airAt(clone(src.rows), at(0.25), 10), at(0.5), 20));
+  // One soil hour inside a long absence, and a return broken off after an hour (2026-12-14).
+  const blip = dropAt(clone(src.rows), at(0.5), 90);
+  blip.splice(at(0.5), 0, { ...src.rows[at(0.5) + 45] });
+  mk("blip-in-gap", blip);
+  mk("broken-return", airAt(airAt(clone(src.rows), at(0.3), 30), at(0.3) + 31, 25));
+  // Soil drying down toward air, slowly and in jumps, and a long dry pot nobody waters (2026-12-14).
+  const cd0 = src.cdAir ?? autoAirCd(src.rows) ?? DEFAULT_AIR_CD_PF;
+  for (const [tag, rEnd, csEnd] of [["dryout-a", 52000, 2.5], ["dryout-b", 100000, 1.1], ["dryout-c", 128000, 0.3]]) {
+    const rows = clone(src.rows);
+    for (let k = at(0.5); k < at(0.5) + 60 && k < n; k++) {
+      const f = Math.min(1, (k - at(0.5) + 1) / 50);
+      Object.assign(rows[k], { open: 0, y: 9000, cm: 15, rsoil: 20000 * (rEnd / 20000) ** f });
+      if (rows[k].cs !== undefined) rows[k].cs = 7 + (csEnd - 7) * f; else rows[k].cd = cd0 + 7 + (csEnd - 7) * f;
+    }
+    mk(tag, rows);
+  }
+  const still = clone(src.rows.slice(at(0.5), at(0.5) + 24));
+  mk("unwatered", Array.from({ length: 480 }, (_, k) => ({ ...still[k % 24], hour: src.rows[0].hour + k })));
   // No air reference of its own (no stored value, record starts in soil): the global default.
   const dry = (r) => (r.open ?? 0) >= 0.5 || r.y === null || (r.rsoil !== null && r.rsoil !== undefined && r.rsoil > 50000);
   let first = 0;
@@ -94,7 +112,11 @@ for (const { name: file, cdAir, rows, cutStep } of cases) {
   expected.push({ kind: "C", name: file });
   input += "HOURLY\n";
   const sl = slopeHourly(runBalance(rows, src.cdAir === null ? (autoAirCd(rows) ?? DEFAULT_AIR_CD_PF) : src.cdAir));
-  for (let i = 0; i < sl.state.length; i++) expected.push({ kind: "H", file, i, state: sl.state[i], percent: sl.percent[i], ratio: sl.ratio[i] });
+  for (let i = 0; i < sl.state.length; i++) expected.push({ kind: "H", file, i, state: sl.state[i], percent: sl.percent[i], ratio: sl.ratio[i], left: sl.left[i] });
+  // 2026-12-15: a card's own water-now line (35 %), as SlopeLocal.h and the cloud run it
+  input += "LINE 35\n";
+  const s35 = slopeHourly(runBalance(rows, src.cdAir === null ? (autoAirCd(rows) ?? DEFAULT_AIR_CD_PF) : src.cdAir), SLOPE, false, levelOf(35));
+  for (let i = 0; i < s35.state.length; i++) expected.push({ kind: "L", file, i, state: s35.state[i], percent: s35.percent[i] });
   const cuts = [];
   for (let cut = 1; cut < rows.length; cut += cutStep) cuts.push(cut);
   cuts.push(rows.length);
@@ -128,9 +150,17 @@ for (let k = 0; k < out.length; k++) {
   if (e.kind === "H") {
     hourly++;
     // "water now" is one word pair in the TS; the C++ prints it as two tokens
-    const got = f.slice(2).join(" ").match(/^(learning|ok|water now|overdue) (\S+) (\S+)$/);
-    if (!got || got[1] !== e.state || !close(n(got[2]), e.percent) || !close(n(got[3]), e.ratio)) {
-      bad.push(`${e.file} hour ${e.i}: C++ "${out[k]}" vs TS ${e.state} ${e.percent} ${e.ratio}`);
+    const got = f.slice(2).join(" ").match(/^(learning|ok|water now|overdue) (\S+) (\S+) (\S+)$/);
+    if (!got || got[1] !== e.state || !close(n(got[2]), e.percent) || !close(n(got[3]), e.ratio) || !close(n(got[4]), e.left)) {
+      bad.push(`${e.file} hour ${e.i}: C++ "${out[k]}" vs TS ${e.state} ${e.percent} ${e.ratio} ${e.left}`);
+    }
+    continue;
+  }
+  if (e.kind === "L") {
+    hourly++;
+    const got = f.slice(2).join(" ").match(/^(learning|ok|water now|overdue) (\S+)$/);
+    if (!got || got[1] !== e.state || !close(n(got[2]), e.percent)) {
+      bad.push(`${e.file} line 35 hour ${e.i}: C++ "${out[k]}" vs TS ${e.state} ${e.percent}`);
     }
     continue;
   }
@@ -142,13 +172,14 @@ for (let k = 0; k < out.length; k++) {
   const st = e.st;
   const want = [
     st.ready ? "1" : "0", st.reason.replace(/ /g, "_"), st.learning ? "1" : "0", st.uncertain ? "1" : "0",
+    st.outOfSoil ? "1" : "0",
     st.ready ? st.verdict.replace(/ /g, "_") : "NA",
   ];
-  const nums = [st.percent, st.ratio, st.lastWateredHour, st.hoursSinceWatering, st.cdAir];
+  const nums = [st.percent, st.ratio, st.lastWateredHour, st.hoursSinceWatering, st.cdAir, st.waterLeft];
   const okHead = want.every((w, j) => g[2 + j] === w);
-  const okNums = nums.every((v, j) => close(n(g[7 + j]), v));
+  const okNums = nums.every((v, j) => close(n(g[8 + j]), v));
   const b = e.bounds;
-  const okBounds = b === null ? g[12] === "NA" && g[13] === "NA" : Number(g[12]) === b.dry && Number(g[13]) === b.wet;
+  const okBounds = b === null ? g[14] === "NA" && g[15] === "NA" : Number(g[14]) === b.dry && Number(g[15]) === b.wet;
   if (!okHead || !okNums || !okBounds) {
     bad.push(`${e.file} cut ${e.cut} R ${e.R}: C++ "${out[k]}" vs TS ${JSON.stringify({ ...st, bounds: b })}`);
   }

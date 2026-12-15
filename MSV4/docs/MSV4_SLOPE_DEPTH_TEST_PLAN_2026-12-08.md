@@ -19,6 +19,28 @@ restarts it. It runs offline only; the receivers do not show it.
 d6.0 / 1131 g and d5.3 / 1127 g). For every probe and cycle it gives the fire day, the pot weight then,
 and the skewer dry depth next to that probe then.
 
+## The Dugtrio test: as built, 2026-12-13 (replaces the layout below)
+
+The maintainer named this run the **Dugtrio test**.
+
+All three sealed probes share one glazed ceramic pot of bare soil, 12.5 cm deep and 13 cm in diameter.
+There is no pothos probe this round. The plan is to rotate the boards through the three depths, one step per cycle.
+
+| Board | Sensor | Tip below the soil surface |
+|---|---|---|
+| 1 | 10 | about 7 cm |
+| 2 | 11 | 5 cm |
+| 3 | 12 | 3 cm |
+
+The first watering is a small one on 2026-12-14, to start the cycle. If the rule does not register it,
+the start is set by hand in the offline analysis.
+
+Pot 1090 g empty, 1925 g with dry soil, 2319 g with moist soil, 2376 g with the
+three probes in. The pot has a drain hole. Current state and times:
+`slope_depth_test` in `MSV3/fleet.json`.
+
+![Three sealed MSV4 probes in the depth test pot](images/MSV4_depth_test_pot_2026-12-13.jpg)
+
 ## Layout
 
 | Pot | Probes | Role |
@@ -44,6 +66,10 @@ and the skewer dry depth next to that probe then.
 2. **Fill:** a known weight of soil, tap the pot 5 times, fill to a fixed height. Weigh and tell me.
 3. **Air reference:** each probe powered at least 3 h with the blade clean, dry and in air, touching
    nothing. The cloud's soil capacitance needs it.
+   - **No Cp work left (2026-12-12).** Boards 1-3 are sealed and carry their own Cp. Cp does not affect
+     the result; see "Cp and the air reference" below.
+   - **Cadence (updated 2026-12-12 evening):** every probe sends one fresh reading every 10 min and
+     nothing in between.
 4. **Insert** at the marks, firm the soil the same way around each, and photograph each mark at the
    soil line. Tell me the times.
    - The second insertion is also an interference check: I look for a step in the first probe.
@@ -128,3 +154,84 @@ soil but roots change what the slowdown means.
 2. The pots' inside height and diameter. The deep mark must leave soil below the blade, and the two
    blades need at least 6 cm between them.
 3. Which 3 boards stay. If board 5 stays, it is already in the pothos.
+
+## Cp and the air reference (2026-12-12)
+
+**Measured.** Board 2's real sweeps of 2026-10-15 (3.3 kohm R15) were refitted with the right Cp
+(8.74 pF) and with Cp 1 pF low and 1 pF high. Only Cd moved, by the same 1 pF in air and in soil.
+
+| | Rsoil | Cm | Cd | Cd minus air | Soil capacitance |
+|---|---:|---:|---:|---:|---:|
+| Soil, Cp 7.74 pF | 9892 ohm | 34.21 pF | 24.74 pF | 10.025 pF | 12.963 pF |
+| Soil, Cp 8.74 pF | 9892 ohm | 34.21 pF | 23.74 pF | 10.025 pF | 12.963 pF |
+| Soil, Cp 9.74 pF | 9892 ohm | 34.21 pF | 22.74 pF | 10.025 pF | 12.963 pF |
+
+So each probe needs its own Cd in air on its current boot, not a new Cp.
+
+All three were updated on 2026-12-12 between 21:36 and 22:20 PST. The new build measures the open Cp at
+each boot and reports it; it still computes with the built-in value.
+
+| Sensor | Board | Build (read over DIS) | Built-in Cp | Cp measured at this boot | Cd in dry indoor air, first readings on this boot |
+|---|---|---|---:|---:|---|
+| 10 | 1 (module replaced 2026-12-09) | prod10-b1-2026-12-12, 262192 | 8.99 pF | 8.98 pF | 15.21-15.26 pF (2 readings) |
+| 11 | 2 | prod10-b2-2026-12-12, 262192 | 8.92 pF | 8.94 pF | 15.06-15.25 pF (6 readings) |
+| 12 | 3 | prod10-b3-2026-12-12, 262192 | 8.86 pF | 8.92 pF | 15.21-15.34 pF (3 readings) |
+
+Those first readings were provisional. **Final, overnight in air on the desk, 2026-12-12 to 12-13:**
+
+| Sensor | Readings | Window (PST) | Median Cd in air | Range | Tip |
+|---|---:|---|---:|---:|---:|
+| 10 | 64 | 22:30-09:00 | **15.20 pF** | 15.08-15.30 pF | 18.75-21.75 C |
+| 11 | 69 | 21:40-09:00 | **15.13 pF** | 15.06-15.41 pF | 19.25-22.25 C |
+| 12 | 67 | 22:04-09:04 | **15.22 pF** | 15.17-15.58 pF | 19.25-22.25 C |
+
+They are in `AIR_BASELINES`, its copy in `MobileAppPage.h`, and the cloud's
+`msv4_sensor_air_reference` (main receiver, written 2026-12-13 09:44 PST). Without a stored value the
+cloud takes the start of each probe's record, which for sensors 10 and 11 is October data on other
+resistors.
+
+## Dugtrio pot, first 28 hours: R, C and R·C by depth (2026-12-15)
+
+**Measured.** The data is receiver history, hourly (`msv4_watering_model.load_hours`), from 2026-12-13 19:00 to
+12-14 23:00 PST. The pot was weighed at 2376 g and then 2348 g (28 g lost in 22 h, no watering).
+
+| Time (PST) | R at 7/5/3 cm (kohm) | Soil C at 7/5/3 cm (pF) | R·C at 7/5/3 cm (µs) | Tip temperature |
+|---|---|---|---|---|
+| 12-13 21:00 | 1.74 / 2.94 / 3.85 | 44.6 / 26.5 / 19.6 | 0.078 / 0.078 / 0.075 | 18.4 C |
+| 12-14 09:00 | 1.78 / 3.11 / 3.98 | 44.9 / 27.3 / 19.6 | 0.080 / 0.085 / 0.078 | 19.5 C |
+| 12-14 13:00 | 1.70 / 3.00 / 3.83 | 46.9 / 27.6 / 20.5 | 0.080 / 0.083 / 0.078 | 23.6 C |
+| 12-14 23:00 | 1.92 / 3.39 / 4.28 | 43.7 / 26.7 / 19.4 | 0.084 / 0.090 / 0.083 | 20.5 C |
+
+- **Depth scales R and C together.**
+  - R(3 cm)/R(7 cm) held at 2.16-2.25 throughout, and C(7 cm)/C(3 cm) at 2.25-2.33. The wetted-length ratio is 7/3 = 2.33.
+  - So R·C agrees across depths within about ±5 %. The 5 cm probe reads 4-8 % high throughout, probe to probe.
+  - Physics: R = ρ·k and C = ε/k with the same geometry factor k, so R·C = ρ·ε. That is the soil's own dielectric relaxation
+    time, independent of the electrode and of how much of it is in soil.
+- **Drying moves R·C, mainly through R.**
+  - From 12-14 03:00 to 23:00, R rose 10 / 13 / 11 % (7 / 5 / 3 cm) while C fell 4 / 1.5 / 2 %.
+  - So R·C rose 6 / 12 / 9 %, matching the ~0.08 wet to ~0.12 dry range seen in the planted pots.
+  - No drying front yet: the 3 cm probe is not drying faster than the 7 cm one.
+- **R·C partly cancels temperature.** This is one warm-up only, so it is not a coefficient. **Superseded on
+  12-15:** season-wide, R·C is -0.36 to -0.40 %/C against R's -0.71 to -0.78 %/C, while it keeps only about 25 % of
+  R's drying change. See the pot-memory plan, "Correction (December 15)".
+  - From 09:00 to 13:00 the tip warmed 4.1 C. R7 fell 4.5 % and C7 rose 4.5 %, so R·C moved +0.3 %.
+  - Same at 3 cm: R -3.8 %, C +4.6 %, R·C +0.4 %.
+- **The 5 cm probe settled after insertion.** It read 3.94 kohm and 21.4 pF at 19:00 (in at 18:14), then 2.94 kohm
+  and 26.5 pF by 21:00. The other two were already steady at 19:00.
+
+## Dugtrio pot at 1.7 days (2026-12-15 11:00 PST)
+
+**Measured**, receiver history through 12-15 11:34 PST. No watering since setup. Plot: `MSV4/scripts/msv4_dugtrio_plot.py`
+writes `data/sensor_logs/latest/dugtrio_progress.png`.
+
+| Probe (tip) | R 12-13 21:00 → 12-15 11:00 | Soil C | R·C | Rise of temp-corrected ln(R/C) |
+|---|---|---|---|---|
+| sensor 10 (7 cm) | 1.74 → 2.06 kohm (+18 %) | 44.6 → 41.0 pF (−8 %) | 0.078 → 0.084 µs | 0.28 |
+| sensor 11 (5 cm) | 2.94 → 3.59 kohm (+22 %) | 26.5 → 24.9 pF (−6 %) | 0.078 → 0.089 µs | 0.27 |
+| sensor 12 (3 cm) | 3.85 → 4.41 kohm (+15 %) | 19.6 → 18.4 pF (−6 %) | 0.075 → 0.081 µs | 0.24 |
+
+- The three depths dry together. There is still no drying front: the 3 cm probe rises slightly *less* than the 7 cm one.
+- The R/C rise was flat for about the first 19 h and started near the 12-14 13:00 warm peak (tip 23.6 C).
+- A rise of 0.24-0.28 is 93-94 % water left on the Begonia span of 4.25. The built water-left-v1 hold needs a rise of 3.19.
+- Weight: 2376 g → 2348 g over the first 22 h, about 31 g/day. There have been no weighings since; the maintainer is away
+  about 12-15 to 12-25.

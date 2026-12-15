@@ -8,14 +8,21 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { autoAirCd, runBalance, type BalanceRow } from "./water-balance.ts";
-import { DEFAULT_AIR_CD_PF, SLOPE, slopeAutoCalRow, slopeBounds, slopeHourly, slopeStatus, type SlopeStatus } from "./slope.ts";
+import {
+  DEFAULT_AIR_CD_PF, levelOf, parseWaterLines, SLOPE, slopeAutoCalRow, slopeBounds, slopeHourly, slopeStatus, WATER_LEFT,
+  waterLeftHourly, type SlopeStatus,
+} from "./slope.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const fixtureDir = join(here, "fixtures");
 const fixtures = readdirSync(fixtureDir).filter((f) => f.startsWith("slope-") && f.endsWith(".json"));
 
 type Rows = { cdAir: number | null; rows: BalanceRow[] };
-type Fixture = { name: string; rowsFrom: string; slope: typeof SLOPE; state: string[]; percent: (number | null)[]; ratio: (number | null)[] };
+type Fixture = {
+  name: string; rowsFrom: string; slope: typeof SLOPE; waterLeft: typeof WATER_LEFT; state: string[];
+  percent: (number | null)[]; ratio: (number | null)[]; left: (number | null)[]; events: [number, string, number][];
+  stateLine35: string[]; percentLine35: (number | null)[];
+};
 
 const load = (file: string) => {
   const fx = JSON.parse(readFileSync(join(fixtureDir, file), "utf-8")) as Fixture;
@@ -43,7 +50,83 @@ for (const file of fixtures) {
     }
     assert.equal(bad.length, 0, bad.slice(0, 5).join("\n"));
   });
+
+  test(`water left and a 35 % line, hour by hour: ${file}`, () => {
+    const { fx, src } = load(file);
+    assert.deepEqual(fx.waterLeft, WATER_LEFT, "constants match the reference");
+    const run = runBalance(src.rows, src.cdAir === null ? autoAirCd(src.rows) : src.cdAir);
+    const wl = waterLeftHourly(run);
+    assert.equal(wl.events.length, fx.events.length, "step events");
+    wl.events.forEach((e, k) => {
+      assert.equal(e[0], fx.events[k][0]);
+      assert.equal(e[1], fx.events[k][1]);
+      assert.ok(close(e[2], fx.events[k][2]));
+    });
+    const l35 = slopeHourly(run, SLOPE, false, levelOf(35));
+    const bad: string[] = [];
+    for (let i = 0; i < fx.left.length; i++) {
+      if (!close(wl.left[i], fx.left[i])) bad.push(`left hour ${i}: ${wl.left[i]} vs ${fx.left[i]}`);
+      if (l35.state[i] !== fx.stateLine35[i] || !close(l35.percent[i], fx.percentLine35[i])) {
+        bad.push(`line 35 hour ${i}: ${l35.state[i]} ${l35.percent[i]} vs ${fx.stateLine35[i]} ${fx.percentLine35[i]}`);
+      }
+    }
+    assert.equal(bad.length, 0, bad.slice(0, 5).join("\n"));
+  });
 }
+
+// 2026-12-15: a blade pushed deeper (R*C steady) 100 h into the Begonia's 10-27 cycle. Water-left-v1 took it as a
+// watering and lost the cycle's WATER NOW; the depth-step clock keeps the cycle and the alert comes back.
+for (const name of ["depth-push-s11-10-31-16", "depth-pull-reversed-s11-10-31-16"]) {
+  test(`a depth step does not restart the clock: ${name}`, () => {
+    const { src } = load(`slope-${name}.json`);
+    const run = runBalance(src.rows, src.cdAir as number);
+    const pushAt = run.hours.findIndex((h, i) => i + run.first === Date.parse("2026-10-31T23:00:00Z") / 3600000);
+    const nextWater = Date.parse("2026-11-05T22:00:00Z") / 3600000 - run.first;
+    const fires = (st: string[]) => st.slice(pushAt, nextWater).some((s, k, a) => s === "water now" && a[k - 1] === "ok");
+    assert.ok(pushAt > 0);
+    const v1 = slopeHourly(run, SLOPE, false, null, true, false);
+    const fixed = slopeHourly(run);
+    assert.equal(fires(v1.state), false, "water-left-v1 restarts the clock at the push and misses the alert");
+    assert.equal(fires(fixed.state), true, "the fix keeps the cycle and alerts before the next watering");
+    assert.equal(fixed.cycle[nextWater - 1], v1.cycle[pushAt - 1], "the cycle still dates from the 10-27 watering");
+  });
+}
+
+test("levelOf: the card's line in percent, default 20, clamped to 5..60", () => {
+  assert.equal(levelOf(undefined), 0.2);
+  assert.equal(levelOf(null), 0.2);
+  assert.equal(levelOf("x"), 0.2);
+  assert.equal(levelOf(30), 0.3);
+  assert.equal(levelOf("25"), 0.25);
+  assert.equal(levelOf(1), 0.05);
+  assert.equal(levelOf(99), 0.6);
+});
+
+test("parseWaterLines reads the receiver's sensor:percent pairs", () => {
+  const m = parseWaterLines("11:30,14:25,bad,0:20,12:x,11:40");
+  assert.deepEqual([...m.entries()], [[11, 30], [14, 25]]);
+  assert.equal(parseWaterLines(null).size, 0);
+});
+
+// 2026-12-15: the Alocasia's one slope alert (11-09, ~40 % water left, its scale still well above the
+// Begonia's at watering) is held by the water-left check; the Begonia's three are not.
+test("water left holds the Alocasia's slope alert and not the Begonia's", () => {
+  for (const [file, before, after] of [["slope-sensor10.json", 1, 0], ["slope-sensor11.json", 3, 3]] as const) {
+    const { src } = load(file);
+    const run = runBalance(src.rows, src.cdAir === null ? autoAirCd(src.rows) : src.cdAir);
+    const fires = (st: string[]) => st.filter((s, i) => i > 0 && s === "water now" && st[i - 1] === "ok").length;
+    assert.equal(fires(slopeHourly(run, SLOPE, false, null, false).state), before, `${file} without the check`);
+    assert.equal(fires(slopeHourly(run).state), after, `${file} with it`);
+  }
+});
+
+test("the card percent while ok is water left, 1..100", () => {
+  const { fx } = load("slope-sensor11.json");
+  for (let i = 0; i < fx.state.length; i++) {
+    if (fx.state[i] !== "ok" || fx.percent[i] === null) continue;
+    assert.ok((fx.percent[i] as number) >= 1 && (fx.percent[i] as number) <= 100, `hour ${i}: ${fx.percent[i]}`);
+  }
+});
 
 test("the Begonia record fires on days 6.5, 6.6 and 6.4 and is overdue 48 h later", () => {
   const { fx } = load("slope-sensor11.json");
@@ -53,6 +136,111 @@ test("the Begonia record fires on days 6.5, 6.6 and 6.4 and is overdue 48 h late
   for (const f of fires) {
     assert.equal(fx.state[f + 47], "water now");
     assert.equal(fx.state[f + 48], "overdue");
+  }
+});
+
+// Sensor 10, 2026-12-12/13: 22 days out of the pot, one wet-blade hour that read as soil, 28 hours in
+// air, then a new pot. The stray hour must not turn the new pot into a return to the old one.
+test("one stray soil hour does not join a new pot to the old one", () => {
+  const { src } = load("slope-sensor10.json");
+  const soil = src.rows.filter((r) => r.y !== null && (r.open ?? 0) < 0.5).slice(-8);
+  const last = src.rows[src.rows.length - 1].hour;
+  const air = (hour: number): BalanceRow => ({ ...soil[0], hour, open: 1, y: null, cm: 0, rsoil: null });
+  const back = last + 530;
+  const rows = [...src.rows, { ...soil[0], hour: back }];
+  for (let h = 1; h <= 28; h++) rows.push(air(back + h));
+  soil.forEach((r, k) => rows.push({ ...r, hour: back + 29 + k }));
+  const st = slopeStatus(rows, src.cdAir, rows[rows.length - 1].hour);
+  assert.equal(st.reason, "waiting for a watering");
+  assert.equal(st.learning, true);
+  assert.equal(st.lastWateredHour, null);
+});
+
+// The old pot's answer must not follow the probe into another pot (maintainer 2026-12-14).
+test("a probe seen in air for a few hours starts its next pot fresh", () => {
+  const { fx, src } = load("slope-sensor11.json");
+  const first = src.rows[0].hour;
+  const out = fx.state.indexOf("overdue");
+  assert.ok(out > 0);
+  const wet = src.rows.filter((r) => r.hour - first >= 140 && r.hour - first < 260);
+  for (const gone of [1, 3, 12, 30]) {
+    const rows: BalanceRow[] = src.rows.filter((r) => r.hour - first < out + 5);
+    const base = rows[rows.length - 1];
+    for (let h = 1; h <= gone; h++) rows.push({ ...base, hour: base.hour + h, open: 0, y: 5000, cm: 20, rsoil: 130000, cd: 13.6, tip: 20 });
+    wet.forEach((r, k) => rows.push({ ...r, hour: base.hour + gone + 1 + k }));
+    const st = slopeStatus(rows, src.cdAir, rows[rows.length - 1].hour);
+    assert.equal(st.reason, "waiting for a watering", `out ${gone} h`);
+    assert.equal(st.lastWateredHour, null);
+  }
+});
+
+// What a card says around a pot move (maintainer 2026-12-14): NOT IN SOIL while the probe is out, then
+// LEARNING from its first hour back, never UNCERTAIN in between. Hours nobody measured are not "out".
+test("a pulled probe says not in soil until it is back, then learning", () => {
+  const { fx, src } = load("slope-sensor11.json");
+  const first = src.rows[0].hour;
+  const kept = src.rows.filter((r) => r.hour - first < fx.state.indexOf("overdue") + 5);
+  const base = kept[kept.length - 1];
+  const wet = src.rows.filter((r) => r.hour - first >= 140 && r.hour - first < 152);
+  const says = (rows: BalanceRow[]) => {
+    const st = slopeStatus(rows, src.cdAir, rows[rows.length - 1].hour);
+    return st.outOfSoil ? "not in soil" : st.uncertain ? "uncertain" : st.learning ? "learning" : st.verdict;
+  };
+  assert.equal(says(kept), "overdue");
+  const rows = [...kept];
+  for (let h = 1; h <= 12; h++) {
+    rows.push({ ...base, hour: base.hour + h, open: 0, y: 5000, cm: 20, rsoil: 130000, cd: 13.6, tip: 20 });
+    assert.equal(says(rows), "not in soil", `out ${h} h`);
+  }
+  wet.forEach((r, k) => {
+    rows.push({ ...r, hour: base.hour + 13 + k });
+    assert.equal(says(rows), "learning", `back ${k + 1} h`);
+  });
+  // silent for 12 h, never seen in air: the old cycle may still be joined
+  assert.equal(says([...kept, { ...wet[0], hour: base.hour + 13 }]), "uncertain");
+  // a probe that has only ever been in air
+  assert.equal(says(rows.slice(kept.length, kept.length + 12)), "not in soil");
+});
+
+test("the row carries outOfSoil beside uncertain, so an older receiver still shows no advice", () => {
+  const { src } = load("slope-sensor11.json");
+  const base = src.rows[src.rows.length - 1];
+  const raw = (rows: BalanceRow[]) => ({ sensorId: 11, scale: 4, latestMoisture: 20000, airCdPf: src.cdAir, balanceRows: asRaw(rows) });
+  const at = (h: number) => (base.hour + h) * 3600000;
+  const out = slopeAutoCalRow(raw([...src.rows, { ...base, hour: base.hour + 1, open: 0, y: 5000, cm: 20, rsoil: 130000, cd: 13.6, tip: 20 }]), at(1));
+  assert.deepEqual([out.ready, out.uncertain, out.outOfSoil], [false, true, true]);
+  assert.equal(slopeAutoCalRow(raw(src.rows), at(0)).outOfSoil, false);
+});
+
+test("a pot that is never watered is told at 14 days, not left at LEARNING", () => {
+  const { src } = load("slope-sensor10.json");
+  const day = src.rows.filter((r) => r.y !== null && (r.open ?? 0) < 0.5).slice(600, 624);
+  const at = (hours: number) => {
+    const rows = Array.from({ length: hours }, (_, h) => ({ ...day[h % 24], hour: 490000 + h }));
+    return slopeStatus(rows, 12.97, 490000 + hours - 1);
+  };
+  assert.equal(at(14 * 24).reason, "waiting for a watering");
+  assert.equal(at(14 * 24 + 1).verdict, "water now");
+  assert.equal(at(14 * 24 + 1).lastWateredHour, null, "no watering was seen, so none is claimed");
+  assert.equal(at(16 * 24 + 1).verdict, "overdue");
+});
+
+// Sensor 14's pothos, 2026-12-11, the driest soil measured so far, then drier still: a dry pot must keep
+// its alert, and pulling the probe out of it must still read as air.
+test("soil drying out never reads as air", () => {
+  const { src } = load("slope-sensor11.json");
+  const base = src.rows[src.rows.length - 1];
+  const air = 13.535;
+  const dry = (rsoilEnd: number, csEnd: number) => Array.from({ length: 100 }, (_, k) => {
+    const f = (k + 1) / 100;
+    return { ...base, hour: base.hour + k + 1, open: 0, y: 9000 - 10 * k, cm: 15, tip: 22, rsoil: 20000 * (rsoilEnd / 20000) ** f, cd: air + 7 + (csEnd - 7) * f };
+  });
+  for (const [rsoil, cs] of [[52000, 2.5], [84000, 1.7], [105000, 1.3]]) {
+    const rows = [...src.rows, ...dry(rsoil, cs)];
+    const ctx = runBalance(rows, air).ctx;
+    assert.ok(!ctx.slice(-100).includes("air"), `${rsoil} ohm, +${cs} pF`);
+    const pulled = runBalance([...rows, { ...base, hour: base.hour + 101, open: 0, y: 5000, cm: 20, tip: 22, rsoil: 130000, cd: air + 0.1 }], air).ctx;
+    assert.equal(pulled[pulled.length - 1], "air");
   }
 });
 

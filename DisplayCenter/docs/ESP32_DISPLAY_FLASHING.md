@@ -6,6 +6,73 @@ Builds omit the private `WiFiCredentials.h` by default. Pass `-IncludeWifiCreden
 `arduino_display.ps1` to embed the local header deliberately. Phone-provisioned WiFi continues
 to come from the receiver's saved settings. Private builds use a separate build directory.
 
+**FLASHED 2026-12-15, main receiver only** (COM16, MAC `28:84:85:46:70:d8` read before the write; `/device` reports it; checked in a browser on sensor 14, 30 days): `Treebeard runtime build 2026-12-15 settle-floor-v1`. It is
+history-top3-v1 plus the local rule's water-left floor ignoring the first 6 h after a watering (`settleH`, same in
+`slope.ts` and `msv4_slope_rule.py`) and a new water-left hint (one scale per pot; the cloud draws the history
+rebased). Record: `MSV4/docs/MSV4_POT_MEMORY_PLAN_2026-12-14.md`, "One scale per pot ...". Build two NOT updated.
+
+**FLASHED 2026-12-15, main receiver only, superseded the same day by settle-floor-v1** (COM16, MAC `28:84:85:46:70:d8` read before the write; `/device` reports it; checked in a browser on sensor 14, 7 days): `Treebeard runtime build 2026-12-15 history-top3-v1`. It is
+water-left-days-v1 with the History tab reordered (maintainer: "make watering rate metric a different color and have
+it at the top with the water left level as the top 2 things and then take temp out and put that as 3rd"): water left,
+drying rate (now violet `#a78bfa`), then the temperature chart (blade-tip NTC on MSV4, die on MSV3), all three above
+and outside the dropdowns. Build two NOT updated.
+
+**FLASHED 2026-12-15, main receiver only, superseded the same day by history-top3-v1** (COM16, MAC `28:84:85:46:70:d8` read before the write; `/device` reports it; checked in a browser on sensor 14, 7 days): `Treebeard runtime build 2026-12-15 water-left-days-v1`. It is
+cycle-marks-v1 plus (1) the local slope rule's water-left wet floor now also follows the shown 6 h median, so the
+curve reads 100 % right after a watering instead of over 100 % for ~10 h (same change in `slope.ts`, cloud
+receiver-snapshot and plant-dashboard redeployed the same day; record in
+`MSV4/docs/MSV4_POT_MEMORY_PLAN_2026-12-14.md`, "The wet floor follows the curve"); (2) a "days" row under the
+History water-left chart, one tick per whole day after each cycle mark (maintainer: "add like ticks on the bottom
+that show days since detected waterings"). `verify_slope_rule_cpp.mjs` and `verify_slope_local.mjs` pass on the
+regenerated fixtures. Build two NOT updated.
+
+**FLASHED 2026-12-15, main receiver only, superseded the same day by water-left-days-v1** (COM16, MAC `28:84:85:46:70:d8` read before the write; `/device` reports it; checked in a browser on sensor 14, 7 days): `Treebeard runtime build 2026-12-15 cycle-marks-v1`. It is
+history-groups-v1 plus vertical cycle marks on the water-left and drying-rate charts (maintainer: "add a vertical
+'watering detected' line so its easier for me tosee whats going on"). Solid green = a watering the slope rule counts
+(a depth step that `keepClockThroughDepth` removes is not marked); dashed grey = the probe went into soil (segment
+start that is not a watering). The marks come from the cloud (`plant-dashboard` `cycleMarks`, from
+`water-left-history.ts`, redeployed the same day), so this needs the cloud; a receiver without it shows the charts
+without lines. The water-left chart is no longer clamped to 0-100, so the post-watering peak above 100 % (wetter than
+the wet floor) is visible; the card still clamps. Build two NOT updated.
+
+**FLASHED 2026-12-15, main receiver only, superseded the same day by cycle-marks-v1** (COM16, MAC `28:84:85:46:70:d8` read before the write; `/device` reports it, the served page has the three groups): `Treebeard runtime build 2026-12-15 history-groups-v1`. It is
+water-left-history-v1 with the History tab's charts in three dropdowns (maintainer: "can we orginize them into
+dropdowns, like raw and metrics?"). Water left stays on top. **Metrics** (open by default): moisture, drying rate,
+Rsoil at 25 °C, the MSV3 temperature-compensated and bare-reference charts, the soil-coupled reading. **Raw
+signals** (closed): Rsoil as measured, Cd, Cm, fit residual, Cp, raw FDC, bare-tank FDC. **Device** (closed):
+battery, die temperatures, signal. A group with no chart for the selected probe hides itself; open/closed is kept
+per browser. Every element id is unchanged; it compiles at 2,403,486 B (76 %).
+
+**FLASHED 2026-12-15 ~13:00 PST, main receiver only** (COM16, MAC `28:84:85:46:70:d8` read before the write):
+`Treebeard runtime build 2026-12-15 water-left-history-v1`. `/device` reports that build with the cloud enabled.
+It is depth-clock-v1 below plus a History-tab chart at the top: "Water left · from soil R/C (the card's
+number)", served by plant-dashboard v21 with the drying rate (`water-left-history.ts`). The same minute the cloud
+went to receiver-snapshot v48 (water-left hold and card percent, depth-step clock, per-card lines, NOT IN SOIL flag)
+and plant-dashboard v21. Checked on the receiver at ~13:10: sensor 14's card 63.7 % (water left; 88 % on the
+slope rule before), sensors 10/11/12 LEARNING (Dugtrio, unwatered). Build two was not connected and keeps its old
+build. The History chart itself was not opened by me (a direct API test would mint a new share token).
+Compiles at 2,400,270 B (76 %).
+
+**Built 2026-12-15, superseded by the line above:** `Treebeard runtime build 2026-12-15 depth-clock-v1`. It is
+water-left-v1 below plus the depth-step clock: a rise that the water-left classifier labels a wetward depth
+step (R·C steady, the blade pushed deeper) no longer restarts the slope rule's watering clock
+(`keepClockThroughDepth`; record in `MSV4/docs/MSV4_POT_MEMORY_PLAN_2026-12-14.md`, "Outside review").
+Checks: `verify_slope_rule_cpp.mjs` matches slope.ts on 14 records + 48 disturbed copies (101,268 hours,
+21,801 statuses), including two simulated-push fixtures; `verify_slope_local.mjs` passes; it compiles at
+2,397,806 B (76 %) with the regression gate passing.
+
+water-left-v1 (superseded by the line above, never flashed) carries everything
+built since the last flash (water-card-v3 and earlier) plus the water-left check on the MSV4 slope rule
+(`MSV4/docs/MSV4_POT_MEMORY_PLAN_2026-12-14.md`, "Built, December 15"):
+- `SlopeRule.h`: water left from temperature-corrected R/C; WATER NOW also needs water left <= 25 %; the OK
+  card percent is water left; the per-plant line (LEVEL).
+- The card editor has a "Water-now line" field on auto cards (`moisture.waterLine`, 5-60 %, blank = 20).
+  The sketch caches it per sensor for `SlopeLocal.h` and sends it to the cloud as `&lines=11:30` on the
+  autocal pull. `/data` `receiverSlope` gains `waterLeft` and `level`.
+- Checks: `verify_slope_rule_cpp.mjs` matches slope.ts on 12 records + 48 disturbed copies (97,656 hours,
+  20,715 statuses, plus the 35 % line); `verify_slope_local.mjs` passes; it compiles at 2,396,442 B (76 %)
+  with the regression gate passing.
+
 ## Build-two receiver (second DisplayCenter, V2 enclosure)
 
 There are now two receivers. Identify them by chip MAC (`esptool read-mac`), not by COM port:
@@ -99,6 +166,94 @@ local-only WiFi mode (which never pulls the cloud's answer) or one whose cloud a
   sensor(s)`). Later on 12-09 (maintainer's go) `receiver-snapshot` with the default was deployed, and
   the main receiver (COM16, MAC 28:84:85:46:70:d8) was flashed with the normal `default-air-v1`
   build: `/device` reports it and uploads return HTTP 200.
+- **`unsmoothed-v1` (2026-12-11):** display moisture is no longer smoothed (maintainer's request; see
+  DISPLAY_MOISTURE_UNSMOOTHED_2026-12-11.md). Main receiver (COM16, MAC 28:84:85:46:70:d8), normal
+  build: `/device` reports it and `/data` shows `moisture == measuredMoisture`. Build two (COM4, MAC
+  28:84:85:27:9a:d8), FORCED first-time setup build without `WiFiCredentials.h`: boot log shows
+  `unsmoothed-v1`, `forced setup mode; no saved phone setup choice found`, BLE deferred.
+- **`brightness-steps-v1` (2026-12-11):** hold window rebuilt (- / + steps instead of the slider,
+  value and level bar between them, Flip no longer overlapped by the percentage, even bottom
+  buttons); expanded card shows signal bars and no Range row. Main receiver only (COM16, MAC
+  28:84:85:46:70:d8): `/device` reports it. Build two stays on `unsmoothed-v1` until the
+  maintainer has the kinks worked out.
+- **`review-fixes-v1` (2026-12-11):** from an outside code review, each claim checked against the
+  source first. A touch press needs real pressure (XPT2046 1.4 keeps the last X/Y when pressure
+  is 0), retries are bounded at 4, and then the touch is ignored until the finger lifts. A
+  long-press no longer swallows a slow tap inside the hold window. The water alert is served
+  while the hold window is open. The animation tick marks the display busy only when it drew a
+  frame, and an age-due history commit waits at most 15 s for display quiet. Adds the temporary
+  `GET /backlight-test?hz=N`. Main receiver only (COM16, MAC 28:84:85:46:70:d8): `/device`
+  reports it.
+- **`backlight-levels-v1`, `backlight-suspects-v1`, `backlight-1khz-v2` (2026-12-11):**
+  - The maintainer clarified that the stripes stay while the saved brightness is below 100%,
+    everywhere on screen. They start at the first press of -.
+  - Sweeps run after the receiver had been up a while, all showing stripes:
+    - Levels 90 to 5% at 600 Hz.
+    - Bluetooth scan paused.
+    - Wi-Fi modem sleep off.
+    - Both together.
+  - The earlier "clean at 300/600 Hz" sweep began 12 s after a boot, and only its first ~36 s were
+    clean. That result does not hold, so 600 Hz was reverted.
+  - `backlight-1khz-v2`: 1000 Hz again, plus the test endpoints `?levels=1` and `?suspects=1`.
+  - Main receiver only.
+- **`backlight-600hz-v1` (2026-12-11):** the backlight PWM went from 1000 to 600 Hz.
+  - In the on-screen sweep at 10% (`/backlight-test?cycle=1&pct=10`, now able to dim for the cycle
+    only), the maintainer saw no stripes at 300 or 600 Hz. Stripes appeared from 1500 Hz up.
+  - `/backlight-probe` measured 600.0 Hz (period 1666.7 µs). High time is 4.87 µs at 5%, 16.2 µs at
+    10% and 416.6 µs at 50%.
+  - Main receiver only. Build two still runs 1 kHz on `unsmoothed-v1`.
+- **A/B, 2026-12-11:** the main receiver was put back on `default-air-v1`, built from commit
+  7a0c71a in a separate worktree, which is the firmware from before any 12-11 change. This tests
+  the maintainer's report that dimming had no lines before. The 12-11 work stays in the working tree
+  (`backlight-probe-v1`) and goes back on afterwards.
+  - **Result:** the maintainer saw the same stripes on `default-air-v1`, so they predate every
+    12-11 change.
+  - The main receiver went back on `backlight-probe-v1`, verified on `/device`.
+- **`backlight-probe-v1` (2026-12-11):** `backlight-cycle-v1` plus a temporary
+  `GET /backlight-probe[?pct=N]`. It reads GPIO11's own pad against the CPU cycle counter for 20 ms
+  (~140 ns per sample).
+  - Measured on the main receiver:
+
+    | pct | high time (µs) | period (µs) |
+    |---|---|---|
+    | 5 | 2.81-2.95 | 1000.0 ± 0.1 |
+    | 10 | 9.7-9.9 | 1000.0 ± 0.1 |
+    | 20 | 39.9-40.1 | 1000.0 ± 0.1 |
+    | 50 | 249.9-250.1 | 1000.0 ± 0.1 |
+
+    No stray edges. This is exactly the curve in `brightnessPercentToDuty()`, which is unchanged
+    since 2026-08-12, so the gate signal is what the August firmware produced.
+  - The lines are vertical stripes travelling left to right, along the panel's scan in landscape.
+    That points at the slow turn-off of the light pulse (R8 = 100k) beating against the panel's
+    refresh, not at the firmware signal.
+
+  Main receiver only.
+- **`backlight-cycle-v1` (2026-12-11):** `reliability-v1` plus a temporary
+  `GET /backlight-test?cycle=1`. It steps the backlight PWM through A 1000, B 300, C 600, D 1500,
+  E 2000, F 3000, G 5000 and H 10000 Hz, 8 s each, with the letter drawn top-left, then returns to
+  1 kHz. Nothing is saved.
+  - Unchanged since August: the backlight drive (1 kHz, 10-bit, squared curve, 1% floor), the
+    display init and library, and the 32 ms touch polling.
+  - Working hypothesis: the lines are the slow Q1 turn-off strobe (R8 = 100k) beating against the
+    panel refresh.
+
+  Main receiver only (COM16, MAC 28:84:85:46:70:d8).
+- **`reliability-v1` (2026-12-11):** fixes from a second outside review, every claim checked
+  first. See [RECEIVER_RELIABILITY_REVIEW_2026-12-11.md](RECEIVER_RELIABILITY_REVIEW_2026-12-11.md).
+  - A router outage at boot no longer stops collection. The setup AP runs as AP+station with BLE
+    on, retries the saved network every minute, and switches back in place.
+  - Journal recovery keeps every valid record.
+  - LittleFS never auto-formats a partition that holds data. `POST /format-storage` does it on
+    purpose.
+  - The stall reboot threshold is 3 sync intervals.
+  - The admin window uses a 64-bit deadline.
+  - Compact uploads carry freshness and fault fields.
+  - Settings files are written atomically.
+  - The bench view ignores end-of-scan re-reports.
+  - A failed slope save is retried.
+  - Cards redraw when a reading goes stale.
+
+  Main receiver only (COM16, MAC 28:84:85:46:70:d8): `/device` reports it.
 - **`slope-local-v4`, built 2026-12-08 ~23:40.** On build two (COM4, MAC 28:84:85:27:9a:d8, local-only
   mode) since ~23:50; the main receiver stays on v3, which already has the title it wants.
   - Local-only restart, measured 12-09 on build two:
