@@ -1,4 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { dryingHistory } from "./drying-history.ts";
+import type { BalanceRawSensor } from "../receiver-snapshot/water-balance.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -366,9 +368,24 @@ async function shareHistoryApi(request: Request): Promise<Response> {
     rows.length = requestedTotal;
   }
 
+  let dryingRate;
+  if (beforeId === 0 && moistureScale === 4 && url.searchParams.get("dryingRate") === "1") {
+    // The share density RPC above has verified household membership for this receiver.
+    // Use the hourly model input before History's display downsampling.
+    try {
+      const hourly = await supabase.rpc("msv2_read_sensor_hourly_moisture", { p_receiver_id: receiverId });
+      if (hourly.error) throw hourly.error;
+      const sensor = (hourly.data as BalanceRawSensor[]).find(s => s.sensorId === sensorId);
+      dryingRate = sensor ? dryingHistory(sensor, Date.parse(since), until ? Math.min(Date.parse(until), Date.now()) : Date.now()) : [];
+    } catch (error) {
+      console.error("Could not read drying-rate history", error);
+      dryingRate = null;
+    }
+  }
   return jsonResponse({
     ok: true,
     readings: rows,
+    dryingRate,
     hasMore,
     totalReadings: totalRows,
     sampleEvery,

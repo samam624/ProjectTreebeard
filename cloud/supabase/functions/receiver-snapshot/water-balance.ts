@@ -221,6 +221,7 @@ export type BalanceRun = {
   segments: Segment[];
   events: { i: number; kind: string; dy: number; dcs: number | null }[];
   hours: Hour[];
+  ys: (number | null)[];                // stored moisture with handling offsets spliced out
   cs: (number | null)[];                // soil capacitance, spliced like the stored number
 };
 
@@ -534,7 +535,7 @@ export function runBalance(rows: BalanceRow[], cdAir: number | null): BalanceRun
     balance[i] = balanceEstimate(T, cur, since, fused2, provisional);
     state[i] = verdictOf(balance[i] as number);
   }
-  return { first, ctx, state, balance, segments, events, hours, cs };
+  return { first, ctx, state, balance, segments, events, hours, cs, ys };
 }
 
 // What the displays get for one MSV4 sensor at the latest hour of its record.

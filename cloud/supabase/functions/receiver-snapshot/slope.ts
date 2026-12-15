@@ -42,7 +42,7 @@ export type SlopeHourly = {
   cycle: (number | null)[];        // index of the cycle's watering
 };
 
-export function slopeHourly(run: BalanceRun, S = SLOPE): SlopeHourly {
+export function slopeHourly(run: BalanceRun, S = SLOPE, trackAfterAlert = false): SlopeHourly {
   const { cs, ctx } = run;
   const n = cs.length;
   const waterings = new Set<number>();
@@ -77,13 +77,13 @@ export function slopeHourly(run: BalanceRun, S = SLOPE): SlopeHourly {
     let shown = 100.0;
     for (let i = i0; i < i1; i++) {
       cycle[i] = i0;
-      if (fired === null && i - i0 >= S.REF_AT_H) {
+      if ((fired === null || trackAfterAlert) && i - i0 >= S.REF_AT_H) {
         const r = rate(i);
         if (r0 === null && r !== null && r > 0) r0 = r;
         if (r0 !== null && r !== null) ratio[i] = r / r0;
         const q = ratio[i];
         held = q !== null && q <= S.LEVEL ? held + 1 : 0;
-        if (held >= S.HOLD_H) fired = i;
+        if (fired === null && held >= S.HOLD_H) fired = i;
       }
       if (fired === null && i - i0 >= S.BACKSTOP_H) fired = i;
       if (fired !== null) {

@@ -725,6 +725,19 @@ const char TREEBEARD_MOBILE_APP_HTML[] PROGMEM = R"rawliteral(
         </div>
       </section>
 
+      <section class="network-card chart-card hidden" id="historyDryingSection">
+        <div class="chart-head">
+          <div class="chart-title">Drying rate · soil capacitance lost in 24 h</div>
+          <div class="chart-latest" id="historyDryingLatest"></div>
+        </div>
+        <div class="chart-wrap">
+          <svg class="chart" id="historyDryingChart" aria-label="Soil capacitance lost over 24 hours"></svg>
+          <div class="chart-tooltip" id="historyDryingTooltip"><div class="tt-value"></div><div class="tt-time"></div></div>
+        </div>
+        <div id="historyDryingSignal"></div>
+        <p class="hint">A falling line means drying is slowing. The watering preview uses a longer rate window and checks how much of the last watering’s rise in measured moisture remains.</p>
+      </section>
+
       <section class="network-card chart-card">
         <div class="chart-head">
           <div class="chart-title">Battery</div>
@@ -2325,6 +2338,32 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     // The probe those rows belong to. The selector can already show another one while its rows
     // are still loading, and the experimental MSV4 reading needs the probe's own air value.
     let lastHistorySensor = null;
+    let dryingCache = null;
+
+    function refillSignal(p) {
+      if (p.fired) return "WATER NOW";
+      if (p.remaining == null) return "waiting for a measured refill";
+      if (p.ratio == null) return "waiting for a reference rate";
+      if (p.ratio > 0.2) return "still drying";
+      return p.remaining > 0.25 ? "slow drying, moisture still elevated" : "confirming slowdown";
+    }
+
+    function renderDryingHistory(series, isMsv4, from, until) {
+      $("historyDryingSection").classList.toggle("hidden", !isMsv4);
+      if (!isMsv4) return;
+      const points = (series || []).filter(p => p.t >= from && p.t <= until);
+      const detail = (p) => [
+        p.ratio == null ? null : Math.round(100 * p.ratio) + "% of reference speed",
+        p.remaining == null ? null : Math.round(100 * p.remaining) + "% of refill rise remaining",
+        "Watering preview: " + refillSignal(p),
+      ].filter(Boolean).join(" · ");
+      renderHistoryChart("historyDryingChart", "historyDryingTooltip", "historyDryingLatest", points, "#257de0", "pF/day", {
+        from, until, maxGapMs: 3600000, detail,
+        emptyText: series == null ? "Drying-rate history unavailable." : "No supported rate in this range. A new cycle needs 30 hours.",
+      });
+      $("historyDryingSignal").textContent = points.length ? detail(points[points.length - 1]) +
+        (points.some(p => p.alertStart) ? " · Orange dots mark preview alerts." : "") : "";
+    }
 
     // FDC2214 DATA is proportional to 1/sqrt(L*C)/fref. Connected and bare readings in one
     // packet use the same FDC, reference clock, inductor and close-in-time thermal state, so
@@ -2654,7 +2693,8 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
 
       const width = 800, height = 200, padL = 44, padR = 10, padT = 10, padB = 26;
       const plotW = width - padL - padR, plotH = height - padT - padB;
-      const tMin = points[0].t, tMax = points[points.length - 1].t, tSpan = Math.max(1, tMax - tMin);
+      const tMin = chartOptions.from ?? points[0].t, tMax = chartOptions.until ?? points[points.length - 1].t;
+      const tSpan = Math.max(1, tMax - tMin);
 
       // Diagnostic raw overlay (2026-08-23): points optionally carry `.raw`, the unsmoothed
       // measured value alongside the displayed one - same timestamps, built from the same
@@ -2756,7 +2796,10 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
 
       if (drawSmoothed) {
         const path = document.createElementNS(ns, "path");
-        path.setAttribute("d", points.map((p, i) => `${i === 0 ? "M" : "L"}${x(p.t).toFixed(1)},${y(p.v).toFixed(1)}`).join(" "));
+        path.setAttribute("d", points.map((p, i) => {
+          const move = i === 0 || (chartOptions.maxGapMs && p.t - points[i - 1].t > chartOptions.maxGapMs);
+          return `${move ? "M" : "L"}${x(p.t).toFixed(1)},${y(p.v).toFixed(1)}${move && chartOptions.maxGapMs ? " l0,0" : ""}`;
+        }).join(" "));
         path.setAttribute("fill", "none");
         path.setAttribute("stroke", color);
         path.setAttribute("stroke-width", hasTrend ? "1.25" : "2");
@@ -2764,6 +2807,15 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         path.setAttribute("stroke-linecap", "round");
         if (hasTrend) path.setAttribute("opacity", "0.65");
         svg.appendChild(path);
+        for (const p of points) {
+          if (!p.alertStart) continue;
+          const dot = document.createElementNS(ns, "circle");
+          dot.setAttribute("cx", x(p.t));
+          dot.setAttribute("cy", y(p.v));
+          dot.setAttribute("r", 4);
+          dot.setAttribute("fill", "#ffad39");
+          svg.appendChild(dot);
+        }
       }
 
       if (hasTrend) {
@@ -2867,7 +2919,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
           ? `${chartOptions.trendLabel || "trend"} ${formatHistoryValue(p.trend, unit)}; ${chartOptions.primaryLabel || "corrected"} ${formatHistoryValue(p.v, unit)}; ${chartOptions.rawLabel || "raw"} ${formatHistoryValue(p.raw, unit)}`
           : hasRaw && p.raw != null
             ? `${formatHistoryValue(p.v, unit)} (raw ${formatHistoryValue(p.raw, unit)})`
-            : formatHistoryValue(p.v, unit);
+            : formatHistoryValue(p.v, unit) + (chartOptions.detail ? " · " + chartOptions.detail(p) : "");
         tooltip.querySelector(".tt-time").textContent = new Date(p.t).toLocaleString();
       });
       hitRect.addEventListener("pointerleave", () => {
@@ -2956,13 +3008,14 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       return shareToken;
     }
 
-    async function fetchHistoryPage(token, sensor, hours, beforeId, untilMs) {
+    async function fetchHistoryPage(token, sensor, hours, beforeId, untilMs, includeDrying) {
       let query = `receiverId=${encodeURIComponent(claimInfo.receiverId)}&sensorId=${encodeURIComponent(sensor)}` +
         `&sinceHours=${encodeURIComponent(hours)}&beforeId=${beforeId}&limit=${HISTORY_BATCH_ROWS}`;
       // Extra, optional upper bound alongside sinceHours - lets a custom range pin an exact
       // historical window (e.g. 2026-10-29 through 2026-10-31) instead of always reading
       // through whatever's newest right now. Omitted entirely for the preset-range case.
       if (untilMs) query += `&untilMs=${encodeURIComponent(untilMs)}`;
+      if (includeDrying && !beforeId) query += "&dryingRate=1";
       return fetch(`${SHARE_API_BASE}/api/share-history?${query}`, {
         cache: "no-store",
         headers: { "Authorization": "Bearer " + token },
@@ -3004,6 +3057,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     async function loadHistoryInner(isCurrent) {
       populateHistorySensorSelect();
       const sensor = $("historySensorSelect").value;
+      if (Number(sensor) !== lastHistorySensor) $("historyDryingSection").classList.add("hidden");
       if (!sensor) {
         if (isCurrent()) $("historyNotice").textContent = "No probes seen yet.";
         return;
@@ -3033,6 +3087,13 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         hours = $("historyRangeSelect").value;
         untilMs = null;
       }
+      const now = Date.now();
+      const from = untilMs ? new Date($("historyCustomStart").value + "T00:00:00").getTime() : now - hours * 3600000;
+      const until = Math.min(untilMs || now, now);
+      const key = [claimInfo?.receiverId, sensor, hours, untilMs, Math.floor(now / 3600000)].join("|");
+      const includeDrying = dryingCache?.key !== key;
+      if (includeDrying) $("historyDryingSection").classList.add("hidden");
+      let dryingSeries = includeDrying ? null : dryingCache.series;
       if (isCurrent()) $("historyNotice").textContent = "Loading...";
 
       // Batches walk backward from the most recent row (beforeId=0 means "start at the
@@ -3050,10 +3111,10 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         let token = await getOrMintShareToken();
 
         for (let page = 0; page < HISTORY_MAX_BATCHES; page++) {
-          let response = await fetchHistoryPage(token, sensor, hours, beforeId, untilMs);
+          let response = await fetchHistoryPage(token, sensor, hours, beforeId, untilMs, includeDrying);
           if (response.status === 401) {
             token = await getOrMintShareToken(true);
-            response = await fetchHistoryPage(token, sensor, hours, beforeId, untilMs);
+            response = await fetchHistoryPage(token, sensor, hours, beforeId, untilMs, includeDrying);
           }
 
           const body = await response.json();
@@ -3074,6 +3135,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
           }
 
           const page_rows = body.readings || [];
+          if (!beforeId && includeDrying) dryingSeries = body.dryingRate ?? null;
           pages.push(...page_rows);
           const bodyTotalReadings = Number(body.totalReadings);
           const bodySampleEvery = Number(body.sampleEvery);
@@ -3121,6 +3183,10 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         lastHistoryRows = rows;
         lastHistorySensor = Number(sensor);
         renderHistoryFromCache();
+        if (Array.isArray(dryingSeries)) dryingCache = { key, series: dryingSeries };
+        const chartStart = Number(hours) === 87600 && !untilMs && rows.length
+          ? new Date(rows[0].received_at).getTime() : from;
+        renderDryingHistory(dryingSeries, rows.some(isMsv4Row), chartStart, until);
       } catch (err) {
         if (isCurrent()) $("historyNotice").textContent = "Fetch failed: " + err.message;
       }

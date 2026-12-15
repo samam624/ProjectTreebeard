@@ -1,0 +1,39 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import { dryingHistory } from "./drying-history.ts";
+import type { BalanceRow } from "../receiver-snapshot/water-balance.ts";
+
+const H = 3600000;
+
+test("signed 24-hour difference uses hourly medians, previous-day context and complete hours", () => {
+  // Cd-air=1, Cm=1/(Csoil-1) gives precisely the desired soil capacitance.
+  const check = (direction: number) => {
+    const rows = Array.from({ length: 65 }, (_, i) =>
+      [i, 6, 0, 12000, 11, 1 / (20 + direction * i / 24 - 1), 10000, 22]);
+    const raw = { sensorId: 14, airCdPf: 10, balanceRows: rows };
+    const all = dryingHistory(raw, 0, 65 * H);
+    assert.equal(all[0].t, 31 * H);
+    assert.ok(all.every(p => Math.abs(p.v + direction) < 1e-8 && !p.fired));
+    assert.deepEqual(dryingHistory(raw, 60 * H, 64.5 * H), all.filter(p => p.t >= 60 * H && p.t <= 64 * H));
+    const missing = rows.filter(r => r[0] < 36 || r[0] > 39);
+    assert.ok(!dryingHistory({ ...raw, balanceRows: missing }, 0, 65 * H).some(p => p.t === 65 * H));
+  };
+  check(-1);
+  check(1);
+});
+
+test("a recorded Begonia drydown confirms three refills and resets the preview on watering", () => {
+  const src = JSON.parse(readFileSync(new URL("../receiver-snapshot/fixtures/water-balance-sensor11.json", import.meta.url), "utf8"));
+  const raw = { sensorId: 11, airCdPf: src.cdAir, balanceRows: src.rows.map((r: BalanceRow) =>
+    [r.hour, r.n, r.open, r.y, r.cd, r.cm, r.rsoil, r.tip]) };
+  const points = dryingHistory(raw, 0, Infinity);
+  const starts = points.filter((p, i) => p.fired && !points[i - 1]?.fired);
+  assert.deepEqual(starts.map(p => new Date(p.t).toISOString()), [
+    "2026-10-25T19:00:00.000Z", "2026-11-03T14:00:00.000Z", "2026-11-12T13:00:00.000Z",
+  ]);
+  for (const p of starts) {
+    assert.ok(p.remaining !== null && p.remaining <= 0.25);
+    assert.ok(p.ratio !== null && p.ratio <= 0.2);
+  }
+});
