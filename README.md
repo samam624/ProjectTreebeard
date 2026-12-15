@@ -11,8 +11,10 @@ and goes back to sleep, running on a small battery charged by a solar panel. A r
 hears every probe, shows each plant on a screen and uploads the history to a phone dashboard. Four
 probe generations, MSV1 to MSV4 ("moisture sensor version"), have been built since April 2026.
 **MSV4 is the final generation.** After a month in two weighed pots, its readings are good enough
-to decide when to water. The sensing work is done apart from coating and enclosing the probes for
-outdoor use, and the next stage is a pump that waters automatically.
+to decide when to water, and since December the receiver says "water now" for MSV4 probes from how
+fast the soil is drying rather than from a fixed level. Three MSV4 probes are now sealed for good
+and sharing one weighed pot at three depths, and the pump board that will do the watering has been
+ordered.
 
 **Sam's role:** hardware architecture, Altium schematic and PCB design, hand assembly and rework,
 test planning, bench and field measurement, firmware requirements, and hardware validation.
@@ -45,6 +47,7 @@ pot for a side-by-side test, and the DisplayCenter receiver.</em></p>
 - [Start here for engineering roles](#start-here-for-engineering-roles)
 - [The hardware](#the-hardware)
 - [Four generations](#four-generations)
+- [Deciding when to water](#deciding-when-to-water)
 - [Engineering highlights](#engineering-highlights)
 - [Status and next steps](#status-and-next-steps)
 - [Repository guide](#repository-guide)
@@ -85,9 +88,11 @@ flowchart LR
 ```
 
 Plant names, artwork, probe assignments and Wi-Fi are set up from a phone. The receiver keeps raw
-and filtered history, flags probes that have gone quiet, and marks a "water now" region on each
-plant's meter, learned from where that plant was actually watered. Probes take signed firmware over
-Bluetooth without leaving their pots.
+and filtered history and flags probes that have gone quiet. For MSV4 probes it says WATER NOW when
+the soil's drying has slowed to a fifth of its pace after the last watering; older probes keep a
+"water now" region learned from where that plant was actually watered. A receiver set up without
+internet runs the same rule itself, so a home with no Wi-Fi still gets the alert. Probes take signed
+firmware over Bluetooth without leaving their pots.
 
 **Why it is harder than it sounds.** Two electrodes in soil give a number easily. A number that
 means "wet" or "dry" is another matter: the reading also moves with temperature, sunlight on the
@@ -240,8 +245,54 @@ Sources: [both pots against the scale](MSV4/docs/MSV4_R15_NOISE_SENSOR10_VS_11_2
 
 The probe also checks that it is in clean air before calibrating itself, after one calibrated
 against a hand. A window-light test raised the battery 108 mV over a morning and showed the
-charger stopping at 3.82-3.83 V. Its current draw has not been measured directly; one board held
-3.82-3.85 V through a twelve-day drying cycle.
+charger stopping at 3.82-3.83 V. In December one resistor on every board was swapped so the charger
+now stops near 4.1 V instead, which stores more of the battery, and the final build carries two
+60 mAh cells. Measured in window sun afterwards, boards 1 and 2 stopped near 4.08 and 4.07 V, and
+board 3 reached at least 4.09 V. Its current draw has not been measured directly; one board held
+3.82-3.85 V through a twelve-day drying cycle on the old setting.
+
+## Deciding when to water
+
+A good moisture number is not yet an answer to "water now?". Three approaches were tried against
+the kitchen-scale record, and one is live.
+
+- **A fixed level fails after a top-up.** The probe measures how much a watering adds correctly:
+  across five Alocasia waterings, top-ups included, the rise matched the weighed share of a full
+  watering to within 0.08. What drifts is the absolute level afterwards, so any rule that reads a
+  level inherits the drift.
+- **A model of the owner's habit learns the owner's mistakes.** A water-balance model ran in the
+  cloud for a day. Replayed on the record, it said "water" one day after each Alocasia top-up
+  because it had learned the watering routine, and that routine has since been judged
+  overwatering.
+- **The rate of drying works.** After a watering the soil dries quickly, then slows as the easy
+  water is used up. The receiver takes the drying rate 84 hours after a watering as its reference
+  and says WATER NOW once the rate has stayed at or below a fifth of that for 12 hours, or 14 days
+  after the watering, whichever comes first. OVERDUE follows 48 hours later. The rule ignores the
+  size of the signal on purpose, because the size is the least reliable part of the whole system.
+  Replayed on the Begonia, it fired on day 6.4 and day 6.6 of two cycles at nearly the same pot
+  weight (1,105 and 1,118 g), about two and a half days before that plant was actually watered.
+
+**Where that sits against the plant.** The scale shows how fast the whole pot was losing water at
+the moment the probe fired. In the Begonia the plant's water use had dropped to 0.41-0.53 of its
+early rate: past the point where the FAO-56 irrigation guide says stress begins, well short of
+wilting. That is the slight underwatering this design aims for. In the larger, overwatered Alocasia
+pot the top layer dried while the plant's water use barely slowed, so there the probe answers the
+care guides' "dry 2-3 cm down" question instead.
+
+**Why the probe's slowdown runs ahead of the pot's.** The probe's signal per gram of water lost
+falls about threefold between day 3 and day 5 after a watering, then holds steady (0.045 pF per gram
+in both Begonia cycles). With the reference taken after that knee, the probe's slowdown and the
+plant's matched: 0.47 against 0.46. In the Alocasia it never settles, so a probe in a big pot reports
+its own layer of soil rather than the whole pot.
+
+**Is depth the calibration?** The board has depth markings, and the idea is that pushing the probe
+deeper makes the alert come later. That is the open question. Since 2026-12-13 three sealed probes
+have been in one weighed pot with their tips at 7, 5 and 3 cm, with the pass and fail criteria
+written down before the data.
+
+Sources: [watering rules against the scale](MSV4/docs/MSV4_WATERING_MODEL_TEST_2026-12-07.md) ·
+[depth test plan](MSV4/docs/MSV4_SLOPE_DEPTH_TEST_PLAN_2026-12-08.md) ·
+[probe gain against the scale](data/sensor_logs/latest/probe_gain_vs_scale.png)
 
 ## Engineering highlights
 
@@ -282,30 +333,41 @@ Problems that were measured to the bottom rather than patched around.
   against the record and rejected by about 5.7 sigma. These are two pots, not a calibrated accuracy specification.
   [Write-up](MSV4/docs/MSV4_R15_NOISE_SENSOR10_VS_11_2026-11-04.md) ·
   [First eight days](MSV4/docs/MSV4_MOISTURE_SLOPE_AND_THERMAL_FIT_2026-10-17.md)
+- **One watering rule, two places it runs.** The cloud and the receiver each run the WATER NOW
+  rule, the receiver for homes set up without internet. The receiver's C++ copy was checked against
+  the cloud's hour by hour, on 12 real records and 27 deliberately disturbed copies of them (probes
+  pulled out, knocked, left out for days): 33,360 hours and 14,823 answers, all matching.
+  [Write-up](MSV4/docs/MSV4_WATERING_MODEL_TEST_2026-12-07.md#slope-rule-on-the-receiver-2026-12-08-for-the-no-internet-setup)
+- **An outdoor probe against the weather.** The one MSV2 probe left outdoors was compared with a
+  local rain gauge. Since the first rain in October, every rain of about 3 mm or more produced a
+  wetting step (11 of 11), and every sizeable step but one fell during rain; the exception came in
+  drizzle. The size of the step does not follow the amount: 3 mm and 70 mm gave similar rises. It
+  tells you that it rained, not how much. [Write-up](MSV2/docs/MSV2_SENSOR1_VS_WEATHER_2026-12-07.md)
 - **A receiver that stopped uploading for 6.7 hours with Wi-Fi up.** Nothing was lost: 1,812 rows
   were queued and delivered after a reset. The receiver now records the real TLS error and
   restarts itself after a stall. [Incident report](DisplayCenter/docs/RECEIVER_TLS_STALL_2026-10-14.md)
 
 ## Status and next steps
 
-*MSV4, receiver and dashboard rows as of 2026-11-21; MSV3 and MSV2 rows as of 2026-10-18.
+*MSV4, MSV3, receiver and dashboard rows as of 2026-12-15; MSV2 row as of 2026-12-07.
 [`MSV3/fleet.json`](MSV3/fleet.json) is the live record of where every board is.*
 
 | | State |
 | --- | --- |
-| **MSV4** | **Final design.** Five boards built and flashed, all with the same 5.6 kΩ drive resistor. The month-long weighed pot test ended on 2026-11-20. The moisture number in use is soil resistance corrected to 25 °C on the tip thermistor. Boards 1-4 are being sealed for outdoor use: epoxy on the board edges and thermistor (done), conformal coating on the electronics and an epoxy-sealed enclosure, with the sensing blade left as bare solder mask. Board 5 stays in a screw-together enclosure as a demonstration unit. |
-| **MSV3** | Five boards built. One is back in soil; the rest are on the desk or out of soil since a two-week comparison experiment ended on 2026-09-30. |
-| **MSV2** | One probe is still in a pot outdoors. |
-| **DisplayCenter** | Running. It hears all three probe generations, marks a learned "water now" region on each plant and uploads to the cloud. A second receiver for a separate household was built and tested alongside it in November. |
+| **MSV4** | **Final design.** Five boards built, all with the same 5.6 kΩ drive resistor and the charger stopping near 4.1 V; the final build carries two 60 mAh cells. Every board in use runs the same production firmware: one fresh reading every 10 minutes and nothing in between. Boards 1-3 are **sealed**: conformal coating on the electronics, an epoxy-sealed enclosure and the sensing blade left as bare solder mask. Sealed means no wired access, so a new image reaches them only over Bluetooth after it has run on an unsealed board, including an update back out of it. Since 2026-12-13 the three sealed boards share one weighed pot at 7, 5 and 3 cm for the depth test. Board 5 stays in a screw-together enclosure as the demonstration unit, in a Begonia. Board 4 is coated and waiting for final assembly. |
+| **MSV3** | Five boards built. All are out of service since 2026-12-12; the MSV4 boards have taken over. |
+| **MSV2** | One probe is still in a pot outdoors, compared against local rain into early December. |
+| **DisplayCenter** | Running. It hears every probe generation and shows LEARNING, UNCERTAIN, WATER NOW or OVERDUE on each MSV4 card from the drying-rate rule. Two receivers are built, the main one and a second for another household. Either can be set up without internet, and then works out WATER NOW on its own. |
 | **Dashboard** | [Live](https://msv2-plants.netlify.app). |
 
-The moisture sensor is complete apart from coating and enclosing it for outdoors. Next:
+The moisture sensor is complete. Next:
 
-1. **Seal boards 1-4 and test them outdoors**, checking each probe's air reading again after
-   coating before trusting its earlier calibration.
-2. **Automatic watering.** A dedicated pump board, taking its signal from the receiver's "water
-   now" region, drives a 12 V peristaltic pump. The board and the pump's mounting are designed in
-   Altium; none of it has been built yet.
+1. **The depth test.** Find out whether insertion depth moves the WATER NOW alert in a repeatable
+   way, by rotating the three sealed boards through the three depths, one watering cycle each.
+   [Test plan](MSV4/docs/MSV4_SLOPE_DEPTH_TEST_PLAN_2026-12-08.md)
+2. **Automatic watering.** A dedicated pump board, taking its signal from the receiver's WATER NOW,
+   drives a 12 V peristaltic pump. The board has been designed in Altium and ordered; the pump's
+   mounting is designed. None of it has been assembled yet.
    [Pump mounting plan](DisplayCenter/docs/AUTO_WATERING_PUMP_MOUNT_PLAN_2026-11-11.md)
 
 ## Repository guide
@@ -348,8 +410,12 @@ powershell -ExecutionPolicy Bypass -File MSV3\scripts\arduino_msv3_probe.ps1 -Ac
 
 # MSV4 probe
 powershell -ExecutionPolicy Bypass -File MSV4\scripts\arduino_msv4_probe.ps1 -Action doctor
-powershell -ExecutionPolicy Bypass -File MSV4\scripts\arduino_msv4_probe.ps1 -Sketch arduino/MSV4_Moisture_BLE_Sleep -SensorId 10
+powershell -ExecutionPolicy Bypass -File MSV4\scripts\arduino_msv4_probe.ps1 -Sketch arduino/MSV4_Moisture_BLE_Sleep -SensorId 10 -CpCentiPf 899
 ```
+
+An MSV4 moisture build needs that board's measured stray capacitance (`-CpCentiPf`, in 0.01 pF,
+from [`MSV3/fleet.json`](MSV3/fleet.json)): with the 5.6 kΩ drive resistor the probe cannot measure
+it at boot, so the script refuses to build without it.
 
 > [!WARNING]
 > **Always use the script for that generation, never the Arduino IDE Upload button or a raw
