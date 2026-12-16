@@ -72,7 +72,7 @@ struct SlopeParams
 // slope.ts WATER_LEFT
 struct WaterLeftParams
 {
-  double tempK = 0.012;
+  double tempK = 0.033;        // 2026-12-16: fitted against the scale (was 0.012)
   double span = 4.25;
   double onset = 0.10;
   double step = 0.30;

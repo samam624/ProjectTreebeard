@@ -529,7 +529,7 @@ function renderPlant(plant) {
   const batteryClass = typeof battery === "number" && battery < 20 ? "danger" : typeof battery === "number" && battery < 50 ? "warn" : "ok";
   const art = card.art || "sprout_pot";
   return '<article class="plant"><div class="plant-head"><div class="plant-title"><h3 class="plant-name">' + escapeHtml(name) + '</h3><div class="meta">Probe ' + escapeHtml(plant.sensor ?? "--") + '</div></div><img class="plant-art" src="' + escapeHtml(artSrc(art)) + '" alt=""></div>' +
-    metric("Moisture", stale ? "No recent reading" : outOfSoil ? "Not in soil" : uncertain ? "Timing uncertain" : learning ? "Learning this pot" :
+    metric("Moisture", stale ? "No recent reading" : outOfSoil ? "Not in soil" : uncertain ? "Timing uncertain" : learning ? "Learning · water once to start" :
       String(reading.moisture ?? "--") + " display / " + (waterNow ? "Water now" + soonerNote : String(pct ?? "--") + "%"), moistureClass) +
     bar(pct, moistureClass, region) +
     metric("Battery", battery == null ? "--" : String(battery) + "%", batteryClass) +

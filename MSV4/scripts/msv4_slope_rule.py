@@ -65,7 +65,9 @@ SLOPE = {
 # Water left from R/C (2026-12-15). Every constant is fit on the Begonia/Alocasia season and the 12-07..12-13
 # disturbances of sensor 14 (MSV4_POT_MEMORY_PLAN_2026-12-14.md, "The fixed history-tab curve").
 WATER_LEFT = {
-    "TEMP_K": 0.012,        # ln R/C per degree C at the tip (Begonia -1.17 %/C, Alocasia -1.22 %/C)
+    # ln R/C per degree C at the tip. 2026-12-16: 3.3 %/C against the Alocasia's weighings (32 intervals;
+    # Begonia 8 intervals, 5.4 +/- 2.1). The 12-15 value 0.012 was a within-day fit, pulled low by noon drying.
+    "TEMP_K": 0.033,
     "SPAN": 4.25,           # ln R/C from the wet floor to the Begonia's waterings (median)
     "ONSET": 0.10,          # y moved this much in one hour (drying is under 0.03/h)
     "STEP": 0.30,           # a watering or a geometry step moves y at least this much over two hours

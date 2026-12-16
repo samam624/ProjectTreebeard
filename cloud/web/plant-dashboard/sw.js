@@ -1,10 +1,10 @@
-const TREEBEARD_CACHE = "msv2-cloud-app-v26";
+const TREEBEARD_CACHE = "msv2-cloud-app-v27";
 const TREEBEARD_ASSETS = [
   "/",
   "/index.html",
   "/manifest.webmanifest",
   "/app-icon.svg",
-  "/assets/app.v26.js",
+  "/assets/app.v27.js",
   "/assets/jsQR-1.4.0.min.js",
   "/assets/plant_gifs/cactus_cluster.gif",
   "/assets/plant_gifs/cup_plant.gif",

@@ -45,7 +45,9 @@ export const SLOPE = {
 
 // Water left from R/C. The reference's WATER_LEFT, constant for constant.
 export const WATER_LEFT = {
-  TEMP_K: 0.012,
+  // 2026-12-16: 3.3 %/C, fitted against the Alocasia's weighings (32 intervals; the Begonia's 8 give
+  // 5.4 +/- 2.1). The old 0.012 came from a within-day fit, which sun-timed drying pulls low.
+  TEMP_K: 0.033,
   SPAN: 4.25,
   ONSET: 0.10,
   STEP: 0.30,

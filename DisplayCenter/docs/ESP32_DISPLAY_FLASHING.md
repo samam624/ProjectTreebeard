@@ -1,5 +1,23 @@
 # ESP32 Display Flashing Notes
 
+**FLASHED 2026-12-16, both receivers** (MAC read before each write: main `28:84:85:46:70:d8` on COM16,
+build two `28:84:85:27:9a:d8` on COM4; both verified the flash hash; boot serial on each printed the tag):
+`Treebeard runtime build 2026-12-16 tempk-033-v1`. It is settle-floor-v1 with two changes:
+
+- The local slope rule's R/C temperature coefficient goes from 0.012 to 0.033, the same as `slope.ts`. Record:
+  `MSV4/docs/MSV4_RC_TEMPCO_VS_SCALE_2026-12-16.md`.
+- The phone page's learning text now reads "Learning · water once to start". The physical display still says
+  LEARNING.
+
+Main receiver: back on Wi-Fi with the cloud. Build two: local-only mode, as before. Compiles at 2,409,402 B (76 %).
+
+**December 15, build two.** USB serial and `esptool read-mac` both matched
+`28:84:85:27:9a:d8` on COM4. The standard upload wrapper passed its pre-flash checks, compiled
+2,409,386 bytes, and verified the application flash hash. After reboot, `/device` over the receiver's
+own Display-Center access point reported `MSV2D89A27858428`, `settle-floor-v1`, and local-only
+mode. `/sound` still reported disabled. Both receivers now run this build including quiet hours,
+the water beacon, the December 14 pot-move/dry-soil changes and the six-hour wet-floor rule.
+
 Use this when reflashing the wall-powered ESP32-S3 display receiver.
 
 Builds omit the private `WiFiCredentials.h` by default. Pass `-IncludeWifiCredentials` to

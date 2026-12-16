@@ -1716,7 +1716,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         // its watering line, as the physical display does (formatMoistureText() in the sketch).
         const waterNow = autoReady && autoCal.region === true && moistPct != null && moistPct < MOISTURE_WATER_LINE_PCT;
         const moistValueText = reading.moisture == null ? "--" : moistureStale ? "No recent reading" :
-          outOfSoil ? "Not in soil" : uncertain ? "Timing uncertain" : learning ? "Learning this pot" : waterNow ? "Water now" : (autoReady && moistPct != null ? moistPct + "%" : String(reading.moisture));
+          outOfSoil ? "Not in soil" : uncertain ? "Timing uncertain" : learning ? "Learning · water once to start" : waterNow ? "Water now" : (autoReady && moistPct != null ? moistPct + "%" : String(reading.moisture));
         const moistureMetric = metric(learning && !outOfSoil ? "Moisture (learning)" : "Moisture", moistValueText, moistPct, false, true, autoReady && autoCal.region === true);
         const wateredNote = autoReady ? (waterNow && autoCal.soonerThanUsual === true
           ? "sooner than usual: " : "") + (wateredAgoText(autoCal.lastWateredAtMs) || "") || null : null;
