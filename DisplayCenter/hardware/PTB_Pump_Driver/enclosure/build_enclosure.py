@@ -42,6 +42,7 @@ def body_blank(width, length, height, radius, z):
 def build_shell():
     inner_roof = PUMP_PLATE_Z - WALL
     shell = body_blank(WIDTH, LENGTH, PUMP_PLATE_Z - REAR_SEAM_Z, CORNER_RADIUS, REAR_SEAM_Z)
+    shell = cq.Workplane(obj=shell).faces(">Z").edges().chamfer(1.3).val()
     cavity = body_blank(
         WIDTH - 2 * WALL, LENGTH - 2 * WALL, inner_roof - REAR_SEAM_Z + 1,
         CORNER_RADIUS - WALL, REAR_SEAM_Z - 1,
@@ -57,14 +58,18 @@ def build_shell():
     for offset in (-PUMP_HOLE_SPACING / 2, PUMP_HOLE_SPACING / 2):
         shell = shell.cut(cylinder(3.4, WALL + 2, x, y + offset, inner_roof - 1))
 
-    # Open to the rear seam for axial installation over the board and access to the plug boot.
-    jack_opening = box(9.0, 17.0, 18.8, 143.0, JACK_Y, REAR_SEAM_Z - 0.1)
-    return shell.cut(jack_opening).clean()
+    # J1 sits entirely inboard of this wall, so the PCB can slide in past a closed port.
+    outer_x = PCB_CENTER[0] + WIDTH / 2
+    jack_opening = cq.Solid.makeCylinder(8.0, WALL + 2, (outer_x - WALL - 1, JACK_Y, 5.5), (1, 0, 0))
+    lead_in = cq.Solid.makeCone(8.0, 8.5, 0.5, (outer_x - 0.5, JACK_Y, 5.5), (1, 0, 0))
+    return shell.cut(jack_opening, lead_in).clean()
 
 
 def build_cover():
     bottom = REAR_SEAM_Z - COVER_THICKNESS
     cover = body_blank(WIDTH, LENGTH, COVER_THICKNESS, CORNER_RADIUS, bottom)
+    # Keep a flat rim outside the four countersinks.
+    cover = cq.Workplane(obj=cover).faces("<Z").edges().chamfer(0.4).val()
 
     # The two tabs locate the cover inside the shell with 0.35 mm clearance at each end.
     for y in (35.95, 123.05):

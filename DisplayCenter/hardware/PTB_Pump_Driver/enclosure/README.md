@@ -8,7 +8,7 @@ Print the [shell STL](output/PTB_Pump_Driver_shell.stl) and [rear cover STL](out
 
 1. Insert the motor through the Ø31 mm opening. Use two **M3 × 10 mm** screws through the pump plate and shell into **38 mm M3 female-to-female hex standoffs**. The two screw centers are 48.5 mm apart. Check screw engagement on the actual hardware.
 2. Feed the pump tabs into the board's routed slots and secure the board to the standoffs with **M3 × 6 mm** screws. Fit the shell before soldering the pump tabs. With the cover off, the solder side remains accessible.
-3. Verify that the DC plug seats fully in J1. The port is 17 mm wide and CAD clearance was checked with a nominal Ø15 mm plug boot. Close the rear with four **M2 × 6 mm flat-head screws**. The printed bosses have Ø1.65 mm pilots for direct threading.
+3. Verify that the DC plug seats fully in J1. The round port has a Ø16 mm bore and a Ø17 mm beveled entry. The nominal Ø15 mm plug boot has 0.5 mm radial clearance. Close the rear with four **M2 × 6 mm flat-head screws**. The printed bosses have Ø1.65 mm pilots for direct threading.
 
 ## Fit basis
 
