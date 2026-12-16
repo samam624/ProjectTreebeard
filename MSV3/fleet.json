@@ -3081,6 +3081,17 @@
             "commission": "AWAITING ASSEMBLY (not in commission). Battery planned from the MSV3 probes 4 and 7 harvest (maintainer 2026-12-12: 'harvest their batteries for the last msv4 sensor'; read as this board, the only one not in commission).",
             "display": "no card"
           },
+          "power_test_2026_12_16": {
+            "verified": "2026-12-16",
+            "source": "maintainer stated 2026-12-16: 'I am going to use board 4 which is still unassebled to get series battery reading under different loads' ('the tools today'); asked which instrument: 'Not sure yet i think its a Keystone meter? I will have the actual model when i get down there'",
+            "status": "PLANNED, not started. Board 4 still UNASSEMBLED (as of 2026-12-12). Method read as an ammeter in SERIES WITH THE CELL at J1 (the MSV3 2026-08-21 sleep-test method), NOT cells in series: the final config is two 60 mAh cells in parallel. Meter model NOT STATED ('Keystone' read as possibly Keysight; unconfirmed). Which cell goes on J1, and its voltage, NOT STATED. Firmware on the board: 262182, one fresh measurement + long window every minute (installed_verification); no reflash planned for this test.",
+            "plan": "MSV4/docs/MSV4_POWER_CHARACTERIZATION_PLAN_2026-12-16.md"
+          },
+          "solar_arms_reprint_2026_12_16": {
+            "verified": "2026-12-16",
+            "source": "maintainer stated 2026-12-16: 'i will be printing the last PETG solar arms because they got messed up in the print so i need those prepped as well, just 2 tiny arms one with a slot in them for the P1S PETG 0.4 nozzle'; asked what went wrong: 'Lifted / warped'; filament: 'Other brand' PETG; then 'You dont need to fix the arms just have 2 arms ready to print and thats all i need'",
+            "fact": "The previous PETG print of one pair of MSV4 solar arms lifted/warped; a reprint of the UNCHANGED v5.5 arms (left = wire-slot arm, right) is planned on the P1S, 0.4 nozzle, generic PETG. Which board's enclosure they are for NOT STATED; read as this board's (the only MSV4 not yet assembled). Sliced file: MSV4/hardware/MSV4_Probe_Enclosures/output/p1s_0p4_petg_arms/."
+          },
           "verified": "2026-11-21",
           "source": "maintainer stated 2026-11-21 ~18:17 PST: 'for board 4 both the moisuture and temp on the tip are working, do your in air test', then ~18:22 PST that R15 is now 5.6 kohm (reworked), that the FR4 edges and NTC are epoxied like board 3, and that it is getting the conformal coating with board 3 tomorrow. Location, pot and power were NOT restated. Before that: maintainer stated 2026-10-29: '2 probes are resoldered, do a test to see if the mux is working now'; in the immediate context this means boards 3 and 4 and the requested retest is their failed U3 mux check. Before that: maintainer stated 2026-10-26 ~13:24 PDT: 'Ok board 4 is up do a check'. Before that: maintainer stated ~13:21 PDT: 'Ok ima flash another one and see if it has similar issues'",
           "location": "NOT STATED (at the maintainer's computer for the SWD flash, by inference from the hand-held pins)",
