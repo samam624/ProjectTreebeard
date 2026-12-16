@@ -36,7 +36,7 @@ Miss is the rms grams over those intervals.
   water-left curve changes.
 - **Tests:** parity fixtures regenerated. Cloud tests pass 137/137. `verify_slope_rule_cpp.mjs` and
   `verify_slope_local.mjs` pass.
-- **Deployed 2026-12-16:** receiver-snapshot, dashboard app v27, and both receivers on `tempk-033-v1`.
+- **Deployed 2026-12-16:** receiver-snapshot, dashboard app v27, and both receivers on `tempk-033-v1`. `plant-dashboard`, which draws the History water-left chart, was redeployed later the same night. It bundles its own copy of `slope.ts`, so every slope.ts change needs both functions deployed.
 
 ## Limits and open points
 
