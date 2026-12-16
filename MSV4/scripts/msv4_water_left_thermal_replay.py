@@ -13,6 +13,7 @@ from pathlib import Path
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+import matplotlib.dates as mdates
 import numpy as np
 from dateutil import tz
 
@@ -162,14 +163,54 @@ def plot(examples, day, path):
     plt.close(fig)
 
 
+def plot_historical_pots(pots, path):
+    """Show every evaluated day and the hourly trace for the largest fixed bump."""
+    fig, axes = plt.subplots(2, 2, figsize=(12, 6.7), layout="constrained",
+                             gridspec_kw={"width_ratios": [1.4, 1]})
+    for (season, detail), (name, sensor, scored, example) in zip(axes, pots):
+        days = [date.fromisoformat(r["date"]) for r in scored]
+        worst = max(scored, key=lambda r: r["fixed_bump"])
+        selected = date.fromisoformat(worst["date"])
+        before = [r["fixed_bump"] for r in scored]
+        after = [r["active_bump"] for r in scored]
+        season.vlines(days, after, before, color="#a8aab0", lw=1.3)
+        season.scatter(days, before, facecolors="white", edgecolors="#b45a26", s=49, zorder=3)
+        season.scatter(days, after, color="#116587", s=14, zorder=4)
+        season.set_title(f"{name}  ·  Probe {sensor-9}  ·  {len(days)} scored days", loc="left")
+        season.set_ylabel("Largest rise (percentage points)")
+        season.xaxis.set_major_locator(mdates.WeekdayLocator(byweekday=mdates.MO, interval=1))
+        season.xaxis.set_major_formatter(mdates.DateFormatter("%b %d"))
+        season.set_ylim(-.07, 1.08)
+        clock, _, baseline, _, active, _, k, _ = example
+        detail.plot(clock, baseline, color="#b45a26", lw=2.2, label=f"Fixed  {DEFAULT:.3f}")
+        detail.plot(clock, active, color="#116587", lw=2.2, label=f"Validated  {k:.3f}")
+        detail.set_title(f"{selected:%b %d}  ·  largest original bump", loc="left")
+        detail.set_ylabel("Water-left change (points)")
+        detail.set_xticks([0, 6, 12, 18, 23])
+        detail.legend(frameon=False, fontsize=9)
+    axes[1, 0].set_xlabel("Scored warm–cool days, 2026")
+    axes[1, 1].set_xlabel("Hour of day (Pacific)")
+    for ax in axes.flat:
+        ax.spines[["right", "top"]].set_visible(False)
+        ax.grid(axis="y", alpha=.2)
+    fig.suptitle("Water-left rebounds in the original two pots\n"
+                 "Orange shows the fixed correction. Blue uses the coefficient validated on earlier days.",
+                 fontsize=14)
+    fig.savefig(path, dpi=155)
+    plt.close(fig)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--through", type=date.fromisoformat, default=date(2026, 12, 15))
     parser.add_argument("--min-swing", type=float, default=1.0)
     parser.add_argument("--out", type=Path, default=OUT)
+    parser.add_argument("--historical-pots", action="store_true",
+                        help="Also chart all scored days for the original Alocasia and Begonia runs.")
     args = parser.parse_args()
     stop = datetime.combine(args.through + timedelta(days=1), datetime.min.time(), PACIFIC)
     records, examples = [], {}
+    pots = []
     for sensor, runs in RUNS.items():
         rows = wm.cloud_hour_rows(sensor, end=stop)
         for name, start, end, air in runs:
@@ -179,11 +220,19 @@ def main():
             if not run:
                 continue
             waterings = wm.pot_truth(sensor)[1] if name in ("Alocasia", "Begonia") else []
-            scored, example = replay(sensor, name, wm.hours_from_cloud_rows(run, air), waterings,
+            hours = wm.hours_from_cloud_rows(run, air)
+            scored, example = replay(sensor, name, hours, waterings,
                                      args.through, args.min_swing)
             records.extend(scored)
             if example:
                 examples[sensor] = example
+            if args.historical_pots and name in ("Alocasia", "Begonia"):
+                held_out = [r for r in scored if r["prior_days"]]
+                if held_out:
+                    worst = max(held_out, key=lambda r: r["fixed_bump"])
+                    _, trace = replay(sensor, name, hours, waterings, date.fromisoformat(worst["date"]),
+                                      args.min_swing)
+                    pots.append((name, sensor, held_out, trace))
     if not records:
         parser.exit(1, "No qualifying warm-cool days in this interval.\n")
     args.out.mkdir(parents=True, exist_ok=True)
@@ -192,6 +241,8 @@ def main():
         writer.writeheader()
         writer.writerows(records)
     plot(examples, args.through, args.out / "water_left_thermal_replay.png")
+    if pots:
+        plot_historical_pots(pots, args.out / "water_left_thermal_historical_pots.png")
 
 
 if __name__ == "__main__":
