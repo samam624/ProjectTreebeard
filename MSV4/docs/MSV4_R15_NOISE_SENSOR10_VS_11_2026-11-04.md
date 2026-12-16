@@ -264,6 +264,15 @@ Begonia's pot is small enough that 279-337 g wets most of it.
 **Check:** the 11-15 watering was 337 g. A full soak (about 2 cups, as on 10-19) should bring the
 offset back toward the 10-19 line once it settles; another small watering should step it up again.
 
+**December 15 follow-up on the November 15 cycle.** One matched weighing qualifies at least 48 h after
+the pour and before removal: November 19 at 22:36 PST, 4642 g. On the fixed 14.75 units/g line it
+reads **+1214 units (82 g equivalent)** after centring the intercept on the 13 qualifying October 19
+cycle weighings. Using that identical intercept, the cycle means are 0, +513, +1346 and +1214 units
+from October 19 onward. The last point is 132 units below the preceding cycle mean and 105 above its
+last point. The offset persisted after the 337 g watering. One settled weighing cannot establish a
+new step at the pour or a within-cycle slope. Calculation uses `pot_truth(10)`, the existing
+weighing-to-readings `pair()`, and the median non-open stored number at each weighing.
+
 ## Update 2026-11-18: what the within-day wobble is made of (measured)
 
 **Question (maintainer, 2026-11-18):** the within-day wobble of hourly medians (3.6 g Alocasia

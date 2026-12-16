@@ -44,22 +44,26 @@
   ],
   "display_center_receivers": {
     "MSV2088A3104A7AC": {
-      "verified": "2026-12-11",
-      "source": "Maintainer reports review-fixes-v1 confirmed running on the main display and identifies its backlight test address.",
-      "installed_build": "review-fixes-v1",
+      "flash_2026_12_15": {
+        "verified": "2026-12-15",
+        "source": "Maintainer reports today's main receiver flashes included quiet hours (20:00 to 10:00) and the water beacon. Exact build string not supplied."
+      },
+      "verified": "2026-12-16",
+      "source": "Chip MAC 28:84:85:46:70:d8 read with esptool on COM16 before the write; standard upload wrapper, flash hash verified; boot serial printed 'Treebeard runtime build 2026-12-16 tempk-033-v1' and joined Wi-Fi. Before: settle-floor-v1 read from /device at 10.0.0.35 on 2026-12-15.",
+      "installed_build": "tempk-033-v1",
       "backlight_test_host": "10.0.0.35",
       "backlight_gate_pullup": "R8, 100 kOhm per the maintainer's Altium schematic."
     },
     "MSV2D89A27858428": {
       "firmware": {
-        "verified": "2026-12-12",
-        "source": "Read build and receiver ID from /device on the receiver's setup network.",
-        "installed_build": "unsmoothed-v1"
+        "verified": "2026-12-16",
+        "source": "Chip MAC 28:84:85:27:9a:d8 read with esptool on COM4 before the write; standard upload wrapper (no embedded credentials), flash hash verified; boot serial printed 'Treebeard runtime build 2026-12-16 tempk-033-v1', local-only mode, AP Display-Center. /device not read this time. Before: settle-floor-v1 on 2026-12-15.",
+        "installed_build": "tempk-033-v1"
       },
-      "verified": "2026-12-12",
-      "source": "Maintainer reports the parents' receiver is plugged in. Host USB enumeration confirms 28:84:85:27:9A:D8 on COM4.",
-      "power": "Plugged in; USB connected on COM4 at verification.",
-      "network_observed": "Broadcasting Display-Center, BSSID 2A:84:85:27:9A:D8. Receiver ID confirmed at 192.168.4.1 on 2026-12-12.",
+      "verified": "2026-12-15",
+      "source": "Maintainer confirmed plugged in. USB serial and chip MAC matched COM4; /device read back on its own AP after the flash.",
+      "power": "Plugged in on COM4.",
+      "network_observed": "Display-Center, BSSID 2A:84:85:27:9A:D8. /device at 192.168.4.1 confirmed receiver ID and localOnly=true on 2026-12-15.",
       "sound_enabled": false,
       "sound_source": "Muted at maintainer request on 2026-12-12 and confirmed by GET /sound.",
       "dimming_test_2026_12_12": "On the Wi-Fi setup page, the maintainer saw a clean image at 100% and a visibly dimmer, clean image at 10%. GET /display still reported 10% after a one-minute hold. Original brightness restored and verified at 75%; the maintainer then confirmed the display looked fine. No reboot or firmware change."
@@ -2199,7 +2203,9 @@
     "water_blink_2026_12_12": {
       "verified": "2026-12-12",
       "source": "maintainer stated 2026-12-12 evening: 'prep another firmware, same cadence but ... get a time to water warning and then blink 3 times on every wake while that is happening ... >3800 mV battery is required for this feature'",
-      "fact": "PREPARED, NOT FLASHED on any board or receiver. Images 262198 for boards 1-5 (prod10-v2-b<N>-2026-12-12) and 262199 for board 5 (prod10-v2-b5r): three 50 ms blinks every 15 s while WATER NOW stands, stopping at least 30 s before each wake, dark 22:00-08:00; plus the learned ADC zero. Receiver build quiet-hours-v2 (2026-12-13; also NOT flashed): beacon layout 2, NO receiver sound 20:00-10:00 US Pacific, and the time of day kept across restarts so both quiet hours work on a local-only receiver too. 262194 to 262197 are superseded (beacon layout 1, which this receiver does not send) and must not be flashed. Board 5 goes first, including the update back out, before any sealed board.",
+      "battery_check_2026_12_16": "Part of trial step 5 (battery only), measured from cloud raw history. Board 5 (sensor 14): before 262198 (12-12 to 12-15 17:13 PST), 10 of 548 wake-to-wake battery jumps were 10 mV or more (2 %, max 22 mV). After it (to 12-16 00:55 PST), 0 of 46 (max 7 mV). Board 5 barely showed the fault, so this shows no regression, NOT that the fix works. Board 3 (sensor 12, not flashed) jumped on 36-49 % of wakes over the same span (max 51 mV): proof of the learned ADC zero needs board 1 or 3. Moisture comparison and steps 4 and 6 still owed.",
+      "status_2026_12_15": "Both receivers run settle-floor-v1 (tempk-033-v1 since 2026-12-16, same beacon and quiet hours), which carries the water beacon and quiet hours (see display_center_receivers). Board 5 runs 262198 since 2026-12-15 ~17:15 PST, DIS-verified (msv4_boards board 5 installed_verification); the maintainer designated it for testing the new firmware. Boards 1-4 are NOT flashed. Remaining trial steps on board 5: LED watch under POST /water-beacon, battery/moisture comparison, update back out to 262199.",
+      "fact": "As of 2026-12-12: PREPARED, NOT FLASHED on any board or receiver. Images 262198 for boards 1-5 (prod10-v2-b<N>-2026-12-12) and 262199 for board 5 (prod10-v2-b5r): three 50 ms blinks every 15 s while WATER NOW stands, stopping at least 30 s before each wake, dark 22:00-08:00; plus the learned ADC zero. Receiver build quiet-hours-v2 (2026-12-13; also NOT flashed): beacon layout 2, NO receiver sound 20:00-10:00 US Pacific, and the time of day kept across restarts so both quiet hours work on a local-only receiver too. 262194 to 262197 are superseded (beacon layout 1, which this receiver does not send) and must not be flashed. Board 5 goes first, including the update back out, before any sealed board.",
       "decision": "APPROVED by the maintainer 2026-12-12, after the duty-cycle power comparison: keep the 10-minute cadence and the receiver check-in as built, in the next firmware patch ('10 min looks like a good sweet spot ... Lets add this method to the next firmware patch I like this a lot'). That patch is now 262198. ON HOLD, maintainer 2026-12-12: 'leave for now since theres more features i want to add later but this is good'. Do not flash it or the receiver build until he says so.",
       "quiet_hours_decision": "maintainer 2026-12-12: 'make sure all noise from reciever is muted from 8pm to 10am that would be really annoying to have that going constantly overnight'. Given in answer to the offer of the 15 s pattern with a 30 s pause and LED quiet hours 22:00-08:00.",
       "record": "MSV4/docs/MSV4_WATER_BLINK_2026-12-12.md"
@@ -3153,6 +3159,10 @@
       },
       {
         "board": 5,
+        "firmware_test_access": {
+          "verified": "2026-12-15",
+          "source": "Maintainer confirms board 5 can be recovered if a firmware flash fails and designates it for testing the new firmware."
+        },
         "identity_basis": "OBSERVED 2026-10-29: a 15-second BLE scan found the two known bring-up boards 5667 and D7D2 plus one new board, MSV4-BU-9FA3 at C8:48:67:8B:9F:A3, immediately after the maintainer reported the last board alive from its SWD flash. The console then read its exact build identity.",
         "sensor_id": 14,
         "sensor_id_source": "Assigned by the maintainer on 2026-11-19 for board 5's living-room hourly test.",
@@ -3165,10 +3175,10 @@
         "bootloader_key_sha256": "0fc6341903a1391ec264d98e9ae7d3fcead2cebee9f6adeb944c7038d3976daa",
         "device_type": "0x3356",
         "pending_install_2026_11_20": "CLOSED, superseded by the 2026-12-12 update (see installed_verification). Record: TRANSFERRED, NOT YET OBSERVED RUNNING. MSV4_Moisture_BLE_Sleep v262180, MSV4-BUILD:fresh10-rs5600-2026-11-20, built -SensorId 14 -RsOhms 5600 -MoistureEveryNWakes 10 -FreshOnly -ReportBootOpenCp (262176 with only the cadence changed, 1 -> 10 minutes) at the maintainer's request 2026-11-20 ~15:05 PST: 'I am gonna leave the epoxy to dry on it over the weekend, lower its cadence back to the 10 min intervals so it doesnt drain battery to 0'. Last reading on 262176 before the update: wake #283 at 15:10:19 PST, battery 4006 mV, Rsoil 134.0 kohm, Cd 23.64 pF. Preflight passed; msv4_ble_ota.py --no-high-mtu read the running build MSV4-BUILD:fresh1-rs5600-2026-11-20 at -62 dBm, jumped, and completed the transfer on the first attempt (15:20:30-15:25:19 PST, 3m53s, bootloader at -61 dBm). The verifying progress scan (--seconds 1500 --sensor 14 --require-progress) was STOPPED before it logged anything, at the maintainer's request ('stop the scans and finish your analysis im sure its fine need to go'). installed_application_version is deliberately LEFT at 262176 until progress and the DIS build string are observed (msv4_adv_scan.py --seconds 1500 --sensor 14 --require-progress, then --read-build C8:48:67:8B:9F:A3); the next image must be ABOVE 262180. A failed boot would show as no sensor 14 packets at all: if none are heard, scan for the bootloader at C8:48:67:8B:9F:A3/A4.",
-        "highest_transferred_application_version": 262193,
-        "installed_application_version": 262193,
-        "installed_build": "MSV4-BUILD:prod10-b5r-2026-12-12",
-        "installed_verification": "OBSERVED 2026-12-12: MSV4_Moisture_BLE_Sleep v262193, MSV4-BUILD:prod10-b5r-2026-12-12, built -SensorId 14 -RsOhms 5600 -MoistureEveryNWakes 10 -FreshOnly -ReportBootOpenCp -AllowUncalibratedCp (Cp stays 0, so the planted record is continuous). Went FIRST as the unsealed trial: 262192 (prod10-b5) booted 20:50:50 PST and was heard fresh on two wakes 10 min apart, then 262193 replaced it over the air, which proves this image accepts an update. DIS: 262193, \"Cp 0.00 pF default; boot open 8.99 pF\" (8.98 on 262192). Boot 21:23:19 PST; the cloud had wakes 1-7 by 22:31, 4096-4113 mV, Cd 35.01-35.50 pF in the pot, no step from before the update. One wake = one fresh reading every 10 min. Logs: data/sensor_logs/msv4_prod10_rollout_2026-12-12/. Before: OBSERVED 2026-11-20: msv4_ble_ota.py --board 5 preflight passed (262176 over 262174), the live updater read the running build MSV4-BUILD:fresh30-rs5600-2026-11-19 at -62 dBm and sent the signed package in 42 s. msv4_adv_scan.py --sensor 14 --require-progress heard fresh, valid wakes 1-3 at 10:28:18, 10:29:11 and 10:30:11 PST and confirmed progress; --read-build then read firmware MSV4-BUILD:fresh1-rs5600-2026-11-20, software 262176, hardware 'Cp 0.00 pF default; boot open 8.96 pF'. Built with -SensorId 14 -RsOhms 5600 -MoistureEveryNWakes 1 -FreshOnly -ReportBootOpenCp at the maintainer's request (2026-11-20 ~10:20 PST: 'can we try and move the measurement cadence down to a minute again so i can troubleshoot'). ONE-MINUTE TEST IMAGE; return to the 30-minute cadence when the maintainer ends troubleshooting. 262175 (fresh30-cp894) was built but never installed. Before: Signed BLE OTA from 262173 completed in 40 s. DIS at C8:48:67:8B:9F:A3 returned the installed build string and version 262174. The sensor 14 progress scan captured fresh, valid counters 1 and 2 at 23:57:25 PST on November 19 and 00:27:23 PST on November 20, 2026, with no intervening reports.",
+        "highest_transferred_application_version": 262198,
+        "installed_application_version": 262198,
+        "installed_build": "MSV4-BUILD:prod10-v2-b5-2026-12-12",
+        "installed_verification": "OBSERVED 2026-12-15: MSV4_Moisture_BLE_Sleep v262198, MSV4-BUILD:prod10-v2-b5-2026-12-12 (water blink + learned ADC zero), step 2 of the MSV4_WATER_BLINK_2026-12-12.md trial. msv4_ble_ota.py --board 5 started 17:04 PST and recorded the transfer; its own output was not captured. msv4_adv_scan.py --sensor 14 --require-progress heard fresh, valid wakes #3 at 17:35:08 (4117 mV, Cd 29.41 pF, Rsoil 24.9 kohm) and #4 at 17:45:08 PST (4115 mV, Cd 29.29 pF), -60 to -64 dBm. --read-build: firmware MSV4-BUILD:prod10-v2-b5-2026-12-12, software 262198, hardware \"Cp 0.00 pF default; boot open 8.95 pF\"; mask check A -1.8 / B -2.6 mV; ADC zero learned -9.4 LSB (11 of 12), this wake zero -2 LSB, 4 of 5 wakes this boot ended off the learned level; water blink: hold 0, heard 3, silent 0. Trial steps 4 (POST /water-beacon, watch the LED), 5 (moisture and battery against the hours before) and 6 (update back out to 262199) NOT yet done. Before: OBSERVED 2026-12-12: MSV4_Moisture_BLE_Sleep v262193, MSV4-BUILD:prod10-b5r-2026-12-12, built -SensorId 14 -RsOhms 5600 -MoistureEveryNWakes 10 -FreshOnly -ReportBootOpenCp -AllowUncalibratedCp (Cp stays 0, so the planted record is continuous). Went FIRST as the unsealed trial: 262192 (prod10-b5) booted 20:50:50 PST and was heard fresh on two wakes 10 min apart, then 262193 replaced it over the air, which proves this image accepts an update. DIS: 262193, \"Cp 0.00 pF default; boot open 8.99 pF\" (8.98 on 262192). Boot 21:23:19 PST; the cloud had wakes 1-7 by 22:31, 4096-4113 mV, Cd 35.01-35.50 pF in the pot, no step from before the update. One wake = one fresh reading every 10 min. Logs: data/sensor_logs/msv4_prod10_rollout_2026-12-12/. Before: OBSERVED 2026-11-20: msv4_ble_ota.py --board 5 preflight passed (262176 over 262174), the live updater read the running build MSV4-BUILD:fresh30-rs5600-2026-11-19 at -62 dBm and sent the signed package in 42 s. msv4_adv_scan.py --sensor 14 --require-progress heard fresh, valid wakes 1-3 at 10:28:18, 10:29:11 and 10:30:11 PST and confirmed progress; --read-build then read firmware MSV4-BUILD:fresh1-rs5600-2026-11-20, software 262176, hardware 'Cp 0.00 pF default; boot open 8.96 pF'. Built with -SensorId 14 -RsOhms 5600 -MoistureEveryNWakes 1 -FreshOnly -ReportBootOpenCp at the maintainer's request (2026-11-20 ~10:20 PST: 'can we try and move the measurement cadence down to a minute again so i can troubleshoot'). ONE-MINUTE TEST IMAGE; return to the 30-minute cadence when the maintainer ends troubleshooting. 262175 (fresh30-cp894) was built but never installed. Before: Signed BLE OTA from 262173 completed in 40 s. DIS at C8:48:67:8B:9F:A3 returned the installed build string and version 262174. The sensor 14 progress scan captured fresh, valid counters 1 and 2 at 23:57:25 PST on November 19 and 00:27:23 PST on November 20, 2026, with no intervening reports.",
         "active_test": {
           "verified": "2026-11-20",
           "source": "Maintainer requested one fresh reading every 30 minutes for a planned living-room deployment. Build flags, signed OTA, BLE Device Information and two consecutive reporting windows verified. See MSV4/docs/MSV4_BOARD5_AIR_AND_CADENCE_2026-11-19.md.",
@@ -3182,6 +3192,7 @@
             "source": "maintainer stated 2026-12-12 ~14:30 PST: 'all msv3s now out of commision MSV4 1-3 and 5 in commission. 4 is still awaiting assembly, 1-3 are outside on the back table drying, 5 is in the begonia right now actually but awaitng the depth calibration test. Thaumatphilum coming out later today to see how it fared in around 6 months outside'",
             "commission": "IN COMMISSION",
             "pot": "IN A BEGONIA now (maintainer: 'in the begonia right now'); which Begonia pot NOT STATED, nor when it moved from the pothos or at what depth. NO LONGER in the pothos.",
+            "location_2026_12_16": "Maintainer stated 2026-12-16: 'its the exact same board as the other ones 5 inches away in the same window' (asked why probe 5 could lag its tip temperature when probes 1-3 do not). Read as: the Begonia with board 5 sits about 5 inches from the depth-test (Dugtrio) pot holding boards 1-3, in the same window. Which window/room and blade depth NOT STATED. Differences from boards 1-3 that remain on record: a live plant (the depth-test pot is bare soil), the unsealed board, and the 2026-12-13 knock (probable air gap).",
             "next": "AWAITING the depth calibration test (MSV4/docs/MSV4_SLOPE_DEPTH_TEST_PLAN_2026-12-08.md).",
             "display": "card 'MSV4 unsealed' on the main receiver (cloud config v23)"
           },

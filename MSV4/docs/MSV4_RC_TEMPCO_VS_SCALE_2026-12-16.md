@@ -45,5 +45,18 @@ Miss is the rms grams over those intervals.
   these are the least biased within-day fits, and they agree.
 - Probe 5 (sensor 14) is in a live Begonia. Its corrected curve keeps a sharp drop at about 12:00–13:00, which
   is probably the plant drinking (inferred). A weighing at about 11:00 and about 15:00 on a sunny day would test it.
+- Die-minus-tip is a candidate, not adopted. It was measured in a separate session the same day and not
+  reproduced here. On the Alocasia, each model was fitted on one cycle and scored on the other, in rms grams:
+
+  | Model | Cycle 1 → cycle 2 | Cycle 2 → cycle 1 |
+  |---|---|---|
+  | Capacitance + tip | 9.94 g | 7.99 g |
+  | Capacitance + tip, with die−tip | 8.85 g | 6.85 g |
+  | R/C + tip | 9.83 g | 7.75 g |
+  | R/C + tip, with die−tip | 8.19 g | 6.13 g |
+
+  - The gain is 1–1.6 g. The scale repeats to about 8 g, and there are 13–17 intervals each way, so the gain
+    is not yet significant.
+  - Only 3 intervals were entirely daytime and 1 entirely overnight.
 - Learned per-day coefficients, and night-only fits, are not calibration. The night fit gave resistance
   0.76 %/°C on the Alocasia, against the scale's 1.9.
