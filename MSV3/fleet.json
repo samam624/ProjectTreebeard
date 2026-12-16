@@ -69,6 +69,11 @@
       "dimming_test_2026_12_12": "On the Wi-Fi setup page, the maintainer saw a clean image at 100% and a visibly dimmer, clean image at 10%. GET /display still reported 10% after a one-minute hold. Original brightness restored and verified at 75%; the maintainer then confirmed the display looked fine. No reboot or firmware change."
     }
   },
+  "ptb_pump_driver": {
+    "pcb_thickness_mm": 1.6,
+    "verified": "2026-12-16",
+    "source": "Maintainer confirmed the fabricated PTB Pump Driver PCB thickness."
+  },
   "component_reuse": {
     "verified": "2026-11-11",
     "source": "maintainer stated during BLE watering-pump parts search: 'I have 5 E73 modules from the MSV3s i can harvest them from.'",

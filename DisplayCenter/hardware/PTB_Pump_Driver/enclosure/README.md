@@ -1,6 +1,6 @@
 # PTB Pump Driver enclosure
 
-The enclosure measures **73.2 × 92.8 × 47 mm** across the shell and rear cover. The pump head and tube fittings sit outside the 2 mm front face. The case follows the pump's existing 40 mm plate-to-PCB stack and leaves 5 mm from the Altium component plane to the inside of the rear cover for leads and solder joints.
+The enclosure measures **73.2 × 92.8 × 47 mm** across the shell and rear cover. The pump head and tube fittings sit outside the 2 mm front face. The 40 mm pump stack locates the component face of the PCB. The fabricated board is **1.6 mm thick**, leaving **3.4 mm from the solder side to the flat rear cover**. Dry-fit the cover over the screw heads, pump tabs and trimmed leads before tightening it.
 
 ## Print and assemble
 

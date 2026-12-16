@@ -8,6 +8,7 @@ import cadquery as cq
 
 # Altium STEP coordinates, in millimetres. The PCB component plane is Z=0.
 PCB_CENTER = (109.0, 79.5)
+PCB_THICKNESS = 1.6  # Fabricated PTB board, measured from the component plane toward the cover.
 PUMP_CENTER = (95.0, 76.0)
 PUMP_HOLE_SPACING = 48.5
 PUMP_PLATE_Z = 40.0
@@ -130,6 +131,8 @@ def verify_fit(board_step, shell, cover):
     reference = (78.0, 140.0, 36.0, 123.0, 139.45, JACK_Y)
     if any(abs(actual - nominal) > 0.05 for actual, nominal in zip(datums, reference)):
         raise ValueError("Board edges or jack position differ from the enclosure reference STEP")
+    # The enclosure clears the entire rectangular laminate envelope, including the notch area.
+    parts["Board"] = box(pcb.xlen, pcb.ylen, PCB_THICKNESS, *PCB_CENTER, -PCB_THICKNESS)
     for name, part in parts.items():
         if name == "M1":
             # Altium represents the no-case installation with 40 mm hex standoffs.
