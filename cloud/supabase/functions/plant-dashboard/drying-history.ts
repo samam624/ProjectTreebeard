@@ -1,6 +1,10 @@
 import { autoAirCd, BALANCE, balanceRowsFrom, med, runBalance, type BalanceRawSensor } from "../receiver-snapshot/water-balance.ts";
 import { DEFAULT_AIR_CD_PF, SLOPE, slopeHourly } from "../receiver-snapshot/slope.ts";
 
+// Soil capacitance rises with temperature. Use its own log coefficient (Alocasia scale fit, cycles 1–2,
+// MSV4_RC_TEMPCO_VS_SCALE_2026-12-16.md) and express the chart's capacitance at 20 °C.
+const soilCapTempK = 0.0143;
+
 // One point per completed UTC hour. Use the model's spliced, in-soil capacitance
 // before clipping to the viewport so even the 6 h History view has yesterday's data.
 export function dryingHistory(raw: BalanceRawSensor, sinceMs: number, untilMs: number) {
@@ -15,8 +19,23 @@ export function dryingHistory(raw: BalanceRawSensor, sinceMs: number, untilMs: n
   const rule = slopeHourly(run, SLOPE, true);
   const waterings = new Map(run.segments.flatMap(s => s.waterings.map(w => [w.i, w] as const)));
   const starts = new Set([...run.segments.map(s => s.start), ...waterings.keys()]);
-  const block = (end: number) => med(run.cs.slice(end - 5, end + 1)
-    .map((c, k) => run.ctx[end - 5 + k] === "soil" ? c : null), 4);
+  let soilOffset: number | null = null;
+  const correctedCs = run.hours.map((h, i) => {
+    if (run.ctx[i] === "soil") {
+      const spliced = run.cs[i];
+      const offset = h.cs !== null && spliced !== null ? h.cs - spliced : null;
+      soilOffset = run.state[i] === "paused (return)" ? null : offset;
+      if (h.cs === null || spliced === null || h.tip === null) return spliced;
+      return spliced + h.cs * Math.expm1(-soilCapTempK * (h.tip - 20));
+    }
+    if (run.ctx[i] === "hot" && soilOffset !== null && h.cs !== null && h.tip !== null) {
+      // Carry the additive splice across a contiguous heat excursion in the same soil.
+      return h.cs * Math.exp(-soilCapTempK * (h.tip - 20)) - soilOffset;
+    }
+    soilOffset = null;
+    return null;
+  });
+  const block = (end: number) => med(correctedCs.slice(end - 5, end + 1), 4);
   const points = [];
   let start = 0;
   let held = 0;
@@ -39,7 +58,7 @@ export function dryingHistory(raw: BalanceRawSensor, sinceMs: number, untilMs: n
     held = ratio !== null && ratio <= SLOPE.LEVEL && remaining !== null && remaining <= 0.25 ? held + 1 : 0;
     if (firstAlert < 0 && held >= SLOPE.HOLD_H) firstAlert = i;
     const t = (run.first + i + 1) * hourMs;
-    if (t < sinceMs || i - start < 30 || !valid) continue;
+    if (t < sinceMs || i - start < 30 || correctedCs[i] === null || run.state[i] === "paused (return)") continue;
     const yesterday = block(i - 24);
     const today = block(i);
     if (yesterday !== null && today !== null) {

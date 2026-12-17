@@ -10,7 +10,7 @@ test("signed 24-hour difference uses hourly medians, previous-day context and co
   // Cd-air=1, Cm=1/(Csoil-1) gives precisely the desired soil capacitance.
   const check = (direction: number) => {
     const rows = Array.from({ length: 65 }, (_, i) =>
-      [i, 6, 0, 12000, 11, 1 / (20 + direction * i / 24 - 1), 10000, 22]);
+      [i, 6, 0, 12000, 11, 1 / (20 + direction * i / 24 - 1), 10000, 20]);
     const raw = { sensorId: 14, airCdPf: 10, balanceRows: rows };
     const all = dryingHistory(raw, 0, 65 * H);
     assert.equal(all[0].t, 31 * H);
@@ -21,6 +21,19 @@ test("signed 24-hour difference uses hourly medians, previous-day context and co
   };
   check(-1);
   check(1);
+});
+
+test("drying rate corrects both daily windows through a heat excursion", () => {
+  const rows = Array.from({ length: 76 }, (_, i) => {
+    // A heat excursion today and a smaller warm spell in yesterday's comparison window.
+    const tip = i >= 50 && i <= 54 ? 29 : i >= 26 && i <= 30 ? 23 : 20;
+    const cs = (20 - i / 24) * Math.exp(0.0143 * (tip - 20));
+    return [i, 6, 0, 12000, 11, 1 / (cs - 1), 10000, tip];
+  });
+  const raw = { sensorId: 14, airCdPf: 10, balanceRows: rows };
+  const points = dryingHistory(raw, 50 * H, 61 * H);
+  assert.deepEqual(points.map(p => p.t), Array.from({ length: 12 }, (_, i) => (50 + i) * H));
+  assert.ok(points.every(p => Math.abs(p.v - 1) < 1e-8 && !p.fired));
 });
 
 test("a recorded Begonia drydown confirms three refills and resets the preview on watering", () => {
