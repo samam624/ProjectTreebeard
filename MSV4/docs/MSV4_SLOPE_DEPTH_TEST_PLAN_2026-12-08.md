@@ -276,3 +276,25 @@ the correction used by the moisture number in use.
   probes read 10-14 points of drying against the scale's 25. If the Begonia's day 3-5 gain knee (×3) happens here, the
   true span is larger than the linear figure. The next days decide which.
 - R/C moves 1.2-1.6 times as much as R alone, because soil C falls as the soil dries.
+
+### Which channel tracks the scale (2026-12-17)
+
+**Measured.** Plot: `MSV4/scripts/msv4_dugtrio_channels_vs_scale.py` writes `data/sensor_logs/latest/dugtrio_channels_vs_scale.png`.
+The temperature corrections are R 2 %/C, R/C 3.3 %/C, soil C −1.3 %/C and R·C +0.7 %/C. Sensitivity is the change in ln
+per 100 g lost: interval 1 is 21:00 12-13 to 16:39 12-14 (25 g), interval 2 runs to 09:53 12-17 (73 g). Noise is the SD
+of hourly values about a centred 7 h median. S/N is the total change divided by that noise.
+
+| Channel | Per 100 g, interval 1 → 2 (s10 / s11 / s12) | S/N (s10 / s11 / s12) |
+|---|---|---|
+| R | 0.39→0.36 / 0.50→0.32 / 0.44→0.24 | 212 / 97 / 77 |
+| soil C | −0.09→−0.29 / −0.07→−0.16 / −0.07→−0.18 | 40 / 17 / 27 |
+| R/C | 0.51→0.64 / 0.52→0.49 / 0.52→0.42 | 147 / 68 / 80 |
+| R·C | 0.30→0.08 / 0.46→0.15 / 0.38→0.06 | 19 / 21 / 18 |
+
+- **R/C has the steadiest grams-to-signal ratio.** The three probes agree in interval 1 (0.51-0.52), and the ratio
+  changes by −19 % to +25 % between intervals. R loses 8-45 % of its sensitivity, and the shallow probes lose the most.
+- **R is the quietest**, with the best S/N on every probe.
+- **Soil C alone** barely moved over the first 25 g, then became 2-3× more sensitive. **R·C** lost 67-84 % of its
+  sensitivity after the first day. Neither is proportional to the water lost.
+- Interval 1's endpoints sit at different tip temperatures, so its numbers depend on the coefficients above.
+- This is an unfertilized drydown. In the 10-14 cup test, salt moved R/C 1.5-2× as much as R alone.
