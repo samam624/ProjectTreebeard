@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """What the WATER NOW blink (262194) costs against the production image it replaces (262192/262193).
 
-MODELLED, NOT MEASURED: no supply current has ever been measured on an MSV4 board. The charge per
-event comes from msv4_power_budget.py plus the listen figures below. What comes from past data is how
-often each event would have happened. The stored history of each sensor is stepped through at the
+The baseline is MEASURED on board 4 (2026-12-16, msv4_power_budget.MEASURED_*): sleep and charge per
+wake, and the LED current the blinks are costed at. Listening for the receiver's answer is still
+MODELLED (LISTEN below). The pre-measurement model of the baseline is printed for comparison. What comes
+from past data is how often each event would have happened. The stored history of each sensor is stepped through at the
 production cadence of one reporting wake per 10 minutes, and WaterStatus.h's own rules are applied:
   gate     that wake's stored battery reading, strictly above 3800 mV
   answer   the receiver can only answer a wake it heard, so a wake missing from the history is silent
@@ -115,6 +116,13 @@ def cost(answered, silent, blinks, case="typical"):
             mah(blinks * (BLINK_MS - OLD_BLINK_MS) / 1000.0 * pb.LED_MA))
 
 
+def measured_day() -> dict[str, float]:
+    """MEASURED mAh/day of the production image, one fresh wake per 10 minutes."""
+    sleep = mah(pb.MEASURED_SLEEP_UA * 86.4)            # uA x 86400 s = mC/1000
+    wake = mah(pb.MEASURED_WAKE_MC * WAKES_PER_DAY)
+    return {"wake": wake, "sleep": sleep, "total": sleep + wake}
+
+
 def plot(results, base, path: Path):
     import matplotlib
     matplotlib.use("Agg")
@@ -130,17 +138,16 @@ def plot(results, base, path: Path):
                           left=0.165, right=0.965, top=0.86, bottom=0.06)
 
     ax = fig.add_subplot(gs[0])
-    parts = (("sweep + fit", base["sweep"] + base["fit"], "#8a8a8a"), ("sleep", base["sleep"], "#b4b4b4"),
-             ("radio", base["advertising"] + base["led"], "#d4d4d4"))
+    parts = ((f"wake {pb.MEASURED_WAKE_MC:.2f} mC x {WAKES_PER_DAY}", base["wake"], "#9a9a9a"),
+             (f"sleep {pb.MEASURED_SLEEP_UA:.1f} uA", base["sleep"], "#d0d0d0"))
     cases = (("Now (262192/3)", (0, 0)), ("With blink, not thirsty", cost(144, 0, 0)),
              ("With blink, WATER NOW", cost(144, 0, 144)))
     for y, (name, add) in enumerate(cases):
         x = 0.0
         for label, v, colour in parts:
-            v = mah(v * WAKES_PER_DAY)
             ax.barh(y, v, left=x, height=0.58, color=colour, edgecolor="white", linewidth=2)
             if y == 0:
-                ax.text(x + v / 2, y, f"{label} {v:.2f}", ha="center", va="center", fontsize=9)
+                ax.text(x + v / 2, y, f"{label}\n{v:.3f}", ha="center", va="center", fontsize=9)
             x += v
         for v, colour in zip(add, (c_listen, c_blink)):
             if v:
@@ -150,9 +157,10 @@ def plot(results, base, path: Path):
         ax.text(x + 0.006, y, f"{x:.3f}{extra}", va="center", fontweight="bold")
     ax.set_yticks(range(3), [c[0] for c in cases], color=ink)
     ax.invert_yaxis()
-    ax.set_xlim(0, 0.70)
+    ax.set_xlim(0, 1.45 * (base["total"] + sum(cases[-1][1])))
     ax.set_xlabel("mAh per day, every wake answered")
-    ax.set_title("One day's draw", loc="left", fontsize=11, fontweight="bold")
+    ax.set_title("One day's draw (grey measured on board 4, colours modelled)", loc="left", fontsize=11,
+                 fontweight="bold")
 
     top = 1.18 * max(sum(v["cost"]) for r in results.values() for v in r["days"].values())
     lo = min(min(r["days"]) for r in results.values())
@@ -190,8 +198,9 @@ def plot(results, base, path: Path):
         a.set_axisbelow(True)
         a.grid(axis="x" if a is ax else "y", color=grid, linewidth=0.8)
     fig.text(0.03, 0.965, "MSV4 power cost of the WATER NOW blink", fontsize=15, fontweight="bold")
-    fig.text(0.03, 0.955, "Modelled current x how often each event would have happened in the stored history. "
-             "No MSV4 supply current has been measured.\n"
+    fig.text(0.03, 0.955, "Baseline measured 2026-12-16 with a Keysight EDU34450A in series with board 4's cells: "
+             f"sleep {pb.MEASURED_SLEEP_UA:.1f} uA, {pb.MEASURED_WAKE_MC:.2f} mC per wake, LED {pb.LED_MA} mA.\n"
+             "Added cost = modelled listening current x how often each event would have happened in the stored history.\n"
              f"Typical case: the receiver answers within {LISTEN['typical'][1]:.2f} s. If answers take "
              f"{LISTEN['high'][1]:.1f} s with the CPU awake, the added cost is "
              f"+{sum(cost(144, 0, 0, 'high')):.2f} mAh/day.", color=mute, va="top")
@@ -199,11 +208,11 @@ def plot(results, base, path: Path):
 
 
 def main():
-    base = pb.budget(NOW, SLEEP_UA)
-    day = mah(base["total"] * WAKES_PER_DAY)
+    base = measured_day()
+    day = base["total"]
     lo, hi = (mah(pb.budget(NOW, s)["total"] * WAKES_PER_DAY) for s in pb.SLEEP_UA)
-    print(f"Now (one fresh wake per 10 min): {day:.3f} mAh/day ({lo:.3f}-{hi:.3f} for 10-15 uA of sleep)")
-    print("  " + ", ".join(f"{k} {mah(v * WAKES_PER_DAY):.3f}" for k, v in base.items() if k != "total"))
+    print(f"Now (one fresh wake per 10 min), MEASURED: {day:.3f} mAh/day (wake {base['wake']:.3f}, "
+          f"sleep {base['sleep']:.3f}); pre-measurement model {lo:.3f}-{hi:.3f}")
     scenarios = (("answered, not thirsty", 144, 0, 0), ("answered, WATER NOW all day", 144, 0, 144),
                  ("no receiver at all", 0, 26, 0))
     print(f"\n{'added mAh/day':30}{'typical':>9}{'':>6}{'high':>8}")
