@@ -6,18 +6,22 @@ import type { BalanceRow } from "../receiver-snapshot/water-balance.ts";
 
 const H = 3600000;
 
-test("signed 24-hour difference uses hourly medians, previous-day context and complete hours", () => {
+test("signed 24-hour drop paired hour by hour, previous-day context and complete hours", () => {
   // Cd-air=1, Cm=1/(Csoil-1) gives precisely the desired soil capacitance.
   const check = (direction: number) => {
     const rows = Array.from({ length: 65 }, (_, i) =>
       [i, 6, 0, 12000, 11, 1 / (20 + direction * i / 24 - 1), 10000, 20]);
     const raw = { sensorId: 14, airCdPf: 10, balanceRows: rows };
     const all = dryingHistory(raw, 0, 65 * H);
-    assert.equal(all[0].t, 31 * H);
+    assert.equal(all[0].t, 48 * H);
     assert.ok(all.every(p => Math.abs(p.v + direction) < 1e-8 && !p.fired));
     assert.deepEqual(dryingHistory(raw, 60 * H, 64.5 * H), all.filter(p => p.t >= 60 * H && p.t <= 64 * H));
-    const missing = rows.filter(r => r[0] < 36 || r[0] > 39);
+    // Fewer than 18 of 24 hours in yesterday's window: no point.
+    const missing = rows.filter(r => r[0] < 33 || r[0] > 40);
     assert.ok(!dryingHistory({ ...raw, balanceRows: missing }, 0, 65 * H).some(p => p.t === 65 * H));
+    // Three missing hours change neither window's centre: each hour is paired with the same hour a day earlier.
+    const holes = dryingHistory({ ...raw, balanceRows: rows.filter(r => r[0] < 33 || r[0] > 35) }, 0, 65 * H);
+    assert.ok(holes.length > 10 && holes.every(p => Math.abs(p.v + direction) < 1e-8));
   };
   check(-1);
   check(1);

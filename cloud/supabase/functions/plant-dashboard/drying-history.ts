@@ -25,6 +25,8 @@ export function dryingHistory(raw: BalanceRawSensor, sinceMs: number, untilMs: n
       const spliced = run.cs[i];
       const offset = h.cs !== null && spliced !== null ? h.cs - spliced : null;
       soilOffset = run.state[i] === "paused (return)" ? null : offset;
+      // The settling hours after an insertion or a pot return are not soil yet; keep them out of the averages.
+      if (run.state[i] === "paused (return)") return null;
       if (h.cs === null || spliced === null || h.tip === null) return spliced;
       return spliced + h.cs * Math.expm1(-soilCapTempK * (h.tip - 20));
     }
@@ -35,7 +37,20 @@ export function dryingHistory(raw: BalanceRawSensor, sinceMs: number, untilMs: n
     soilOffset = null;
     return null;
   });
-  const block = (end: number) => med(correctedCs.slice(end - 5, end + 1), 4);
+  // 2026-12-16 (maintainer approved): a whole day, not a 6 h median. A full day cancels whatever daily cycle
+  // the temperature correction leaves, and averages the ~0.24 pF hourly jitter that the overlapping 6 h medians
+  // rolled into a daily-looking wave (sensor 11: sd 0.17 -> 0.04 pF/day). Each of the last 24 hours is paired
+  // with the same hour a day earlier and the drops are averaged, so a missing hour (settling, a gap) drops from
+  // both days and cannot shift either window's centre. The alert (slopeHourly) has its own 24 h medians.
+  const dayDrop = (end: number) => {
+    const v: number[] = [];
+    for (let j = end - 23; j <= end; j++) {
+      const a = j >= 24 ? correctedCs[j - 24] : null;
+      const b = correctedCs[j];
+      if (a !== null && b !== null) v.push(a - b);
+    }
+    return v.length >= 18 ? v.reduce((x, y) => x + y, 0) / v.length : null;
+  };
   const points = [];
   let start = 0;
   let held = 0;
@@ -58,12 +73,9 @@ export function dryingHistory(raw: BalanceRawSensor, sinceMs: number, untilMs: n
     held = ratio !== null && ratio <= SLOPE.LEVEL && remaining !== null && remaining <= 0.25 ? held + 1 : 0;
     if (firstAlert < 0 && held >= SLOPE.HOLD_H) firstAlert = i;
     const t = (run.first + i + 1) * hourMs;
-    if (t < sinceMs || i - start < 30 || correctedCs[i] === null || run.state[i] === "paused (return)") continue;
-    const yesterday = block(i - 24);
-    const today = block(i);
-    if (yesterday !== null && today !== null) {
-      points.push({ t, v: yesterday - today, ratio, remaining, fired: firstAlert >= 0, alertStart: i === firstAlert });
-    }
+    if (t < sinceMs || i - start < 47 || correctedCs[i] === null || run.state[i] === "paused (return)") continue;
+    const v = dayDrop(i);
+    if (v !== null) points.push({ t, v, ratio, remaining, fired: firstAlert >= 0, alertStart: i === firstAlert });
   }
   return points;
 }
