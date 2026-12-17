@@ -1,5 +1,5 @@
 import { autoAirCd, BALANCE, balanceRowsFrom, med, runBalance, type BalanceRawSensor } from "../receiver-snapshot/water-balance.ts";
-import { DEFAULT_AIR_CD_PF, SLOPE, slopeHourly } from "../receiver-snapshot/slope.ts";
+import { DEFAULT_AIR_CD_PF, levelOf, SLOPE, slopeHourly } from "../receiver-snapshot/slope.ts";
 
 // Soil capacitance rises with temperature. Use its own log coefficient (Alocasia scale fit, cycles 1–2,
 // MSV4_RC_TEMPCO_VS_SCALE_2026-12-16.md) and express the chart's capacitance at 20 °C.
@@ -7,7 +7,11 @@ const soilCapTempK = 0.0143;
 
 // One point per completed UTC hour. Use the model's spliced, in-soil capacitance
 // before clipping to the viewport so even the 6 h History view has yesterday's data.
-export function dryingHistory(raw: BalanceRawSensor, sinceMs: number, untilMs: number) {
+// 2026-12-17 (maintainer: "which one of these signals is actually used for water now? ... where the water now threshold
+// is gonna get hit on the y axis"): every point also carries the production rule's own state and water left, run with
+// the card's water-now line. `ratio` was always the production rate / reference; `fired`/`alertStart` stay the
+// moisture-checked preview for pages that predate this.
+export function dryingHistory(raw: BalanceRawSensor, sinceMs: number, untilMs: number, waterLine: unknown = null) {
   const hourMs = 3600000;
   const rows = balanceRowsFrom(raw).filter(r => (r.hour + 1) * hourMs <= untilMs);
   if (!rows.length) return [];
@@ -16,7 +20,8 @@ export function dryingHistory(raw: BalanceRawSensor, sinceMs: number, untilMs: n
   const run = runBalance(rows, air);
   // Keep measuring the slowdown after a rate-only alert so the preview can release
   // a held alert later. The production rule and 14-day timer run independently.
-  const rule = slopeHourly(run, SLOPE, true);
+  const line = levelOf(waterLine);
+  const rule = slopeHourly(run, SLOPE, true, line);
   const waterings = new Map(run.segments.flatMap(s => s.waterings.map(w => [w.i, w] as const)));
   const starts = new Set([...run.segments.map(s => s.start), ...waterings.keys()]);
   let soilOffset: number | null = null;
@@ -75,7 +80,11 @@ export function dryingHistory(raw: BalanceRawSensor, sinceMs: number, untilMs: n
     const t = (run.first + i + 1) * hourMs;
     if (t < sinceMs || i - start < 47 || correctedCs[i] === null || run.state[i] === "paused (return)") continue;
     const v = dayDrop(i);
-    if (v !== null) points.push({ t, v, ratio, remaining, fired: firstAlert >= 0, alertStart: i === firstAlert });
+    const state = rule.state[i];
+    const alerting = state === "water now" || state === "overdue";
+    if (v !== null) points.push({ t, v, ratio, remaining, fired: firstAlert >= 0, alertStart: i === firstAlert,
+      state, left: rule.left[i], line, waterNowStart: alerting && !(rule.state[i - 1] === "water now" ||
+        rule.state[i - 1] === "overdue") });
   }
   return points;
 }

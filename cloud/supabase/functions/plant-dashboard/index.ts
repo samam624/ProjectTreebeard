@@ -380,7 +380,7 @@ async function shareHistoryApi(request: Request): Promise<Response> {
       if (hourly.error) throw hourly.error;
       const sensor = (hourly.data as BalanceRawSensor[]).find(s => s.sensorId === sensorId);
       const untilMs = until ? Math.min(Date.parse(until), Date.now()) : Date.now();
-      dryingRate = sensor ? dryingHistory(sensor, Date.parse(since), untilMs) : [];
+      dryingRate = sensor ? dryingHistory(sensor, Date.parse(since), untilMs, url.searchParams.get("waterLine")) : [];
       // 2026-12-15: the card's water left (R/C) rides along with the drying rate; same input, same request.
       waterLeft = sensor ? waterLeftHistory(sensor, Date.parse(since), untilMs) : [];
       // 2026-12-15: where each cycle starts (watering detected / back in soil), for vertical lines on those charts.

@@ -54,3 +54,27 @@ test("a recorded Begonia drydown confirms three refills and resets the preview o
     assert.ok(p.ratio !== null && p.ratio <= 0.2);
   }
 });
+
+test("each point carries the production rule's state, water left and the card's line", async () => {
+  const { runBalance, balanceRowsFrom, autoAirCd } = await import("../receiver-snapshot/water-balance.ts");
+  const { slopeHourly, SLOPE, levelOf } = await import("../receiver-snapshot/slope.ts");
+  const src = JSON.parse(readFileSync(new URL("../receiver-snapshot/fixtures/water-balance-sensor11.json", import.meta.url), "utf8"));
+  const raw = { sensorId: 11, airCdPf: src.cdAir, balanceRows: src.rows.map((r: BalanceRow) =>
+    [r.hour, r.n, r.open, r.y, r.cd, r.cm, r.rsoil, r.tip]) };
+  for (const line of [null, "30"]) {
+    const points = dryingHistory(raw, 0, Infinity, line);
+    const rows = balanceRowsFrom(raw);
+    const run = runBalance(rows, raw.airCdPf ?? autoAirCd(rows));
+    const prod = slopeHourly(run, SLOPE, false, levelOf(line));      // exactly what the card runs
+    assert.ok(points.length > 100);
+    for (const p of points) {
+      const i = p.t / 3600000 - 1 - run.first;
+      assert.equal(p.state, prod.state[i]);
+      assert.equal(p.left, prod.left[i]);
+      assert.equal(p.line, levelOf(line));
+    }
+    const starts = points.filter(p => p.waterNowStart);
+    assert.ok(starts.length >= 1);
+    for (const p of starts) assert.ok(p.state === "water now" || p.state === "overdue");
+  }
+});
