@@ -116,7 +116,8 @@ const stale = readdirSync(join(dashboardRoot, "assets"))
   .filter((name) => /^history\.[0-9a-f]+\.(js|css)$/.test(name) && !name.startsWith(`history.${rev}.`));
 
 if (checkOnly) {
-  const outdated = outputs.filter(([path, text]) => !existsSync(path) || readFileSync(path, "utf8") !== text).map(([path]) => path);
+  // Line endings are ignored: with core.autocrlf a checkout can hold the .html/.css as CRLF.
+  const outdated = outputs.filter(([path, text]) => !existsSync(path) || lf(readFileSync(path, "utf8")) !== text).map(([path]) => path);
   if (outdated.length || stale.length) {
     fail("History page is out of date with MobileAppPage.h. Re-run without --check.\n  " +
       [...outdated, ...stale.map((name) => join(dashboardRoot, "assets", name) + " (stale)")].join("\n  "));
