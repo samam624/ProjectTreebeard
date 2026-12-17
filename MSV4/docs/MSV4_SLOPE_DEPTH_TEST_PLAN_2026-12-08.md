@@ -254,3 +254,25 @@ already in the "dry" soil was never measured.
 - The two 0 % points differ. The scale's 0 % is the soil as it came. The probe's 0 % is the Begonia's pre-watering
   dryness (SPAN 4.25). Some of the gap may be definition, not error.
 - The probe started near 100 % at hour 0 because its floor is set by the wettest hours of the segment.
+
+### Temperature-corrected resistance against the scale (same weighings)
+
+**Measured.** The script is `MSV4/scripts/msv4_dugtrio_rate_vs_scale.py`, and it reads the weighings from fleet.json. The
+start is 12-13 21:00, once all three probes had settled. The scale at that time is interpolated: 391 g of water.
+The scale lost 30.5 g/day, then 26.9 g/day, and 25 % of the water is gone. The signal is ln Rsoil + 0.02 (tip − 20),
+the correction used by the moisture number in use.
+
+| Probe | ln R rise since 21:00 | Calendar-day median steps 14→15, 15→16 | ln span for 100 % if linear | R/C span if linear |
+|---|---|---|---|---|
+| sensor 10 (7 cm) | +0.374 (R +45 %) | +0.120, +0.096 (−20 %) | 1.49 | 2.42 |
+| sensor 11 (5 cm) | +0.374 (R +45 %) | +0.121, +0.089 (−26 %) | 1.49 | 2.03 |
+| sensor 12 (3 cm) | +0.300 (R +35 %) | +0.083, +0.072 (−13 %) | 1.20 | 1.79 |
+
+- **Shape:** the day-median steps slowed by 13-26 %, and the scale's rate slowed by 12 %. Day medians do not depend on
+  the temperature coefficient. Per-interval point values do: with 2 %/C, interval 1 moves more per gram than interval 2,
+  and with 0.75 %/C it moves less, because the endpoints sit at different tip temperatures. Two intervals cannot settle
+  the temperature coefficient.
+- **Gain:** the water-left rule's R/C SPAN is 4.25. If the signal stays linear, this pot implies 1.8-2.4, which is why the
+  probes read 10-14 points of drying against the scale's 25. If the Begonia's day 3-5 gain knee (×3) happens here, the
+  true span is larger than the linear figure. The next days decide which.
+- R/C moves 1.2-1.6 times as much as R alone, because soil C falls as the soil dries.
