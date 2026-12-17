@@ -699,15 +699,20 @@ static inline WaterLeft waterLeftHourly(const Run& run, const WaterLeftParams& W
   const Vec<Hour>& hours = run.hours;
   const int n = (int)hours.size();
   Vec<double> y(n, NA), lrc(n, NA);
+  bool inSoil = false;
   for (int i = 0; i < n; i++)
   {
     const Hour& h = hours[i];
-    if (run.ctx[i] == SOIL && has(h.rsoil) && h.rsoil > 0 && has(h.cs) && h.cs > 0 && has(h.tip))
+    if (run.ctx[i] != HOT) inSoil = run.ctx[i] == SOIL;
+    if (inSoil && has(h.rsoil) && h.rsoil > 0 && has(h.cs) && h.cs > 0 && has(h.tip))
     {
       y[i] = std::log(h.rsoil / h.cs) + W.tempK * (h.tip - 20);
-      lrc[i] = std::log(h.rsoil * h.cs);
+      if (run.ctx[i] == SOIL) lrc[i] = std::log(h.rsoil * h.cs);
     }
   }
+  auto supportsStep = [&](int a, int b, double dy) {
+    return dy * (hours[b].rsoil / hours[b].cs - hours[a].rsoil / hours[a].cs) > 0;
+  };
   Vec<uint8_t> isStart(n, 0);
   for (const Segment& s : run.segments) if (s.start >= 0 && s.start < n) isStart[s.start] = 1;
   WaterLeft out;
@@ -733,7 +738,7 @@ static inline WaterLeft waterLeftHourly(const Run& run, const WaterLeftParams& W
     if (pending >= 0 && pending == i - 1)
     {
       const int k = pending;
-      if (has(y[k - 1]) && has(y[i]) && has(lrc[k - 1]) && has(lrc[i]))
+      if (has(y[k - 1]) && has(y[i]) && has(lrc[k - 1]) && has(lrc[i]) && supportsStep(k - 1, i, y[i] - y[k - 1]))
       {
         const double dy = y[i] - y[k - 1];
         const double drc = lrc[i] - lrc[k - 1];
@@ -755,7 +760,7 @@ static inline WaterLeft waterLeftHourly(const Run& run, const WaterLeftParams& W
     const double yi = y[i];
     const double yp = i > 0 ? y[i - 1] : NA;
     if (!skip && i - 1 >= seg0 && i - last >= W.refractoryH && has(yi) && has(yp) && has(lrc[i - 1]) &&
-        std::fabs(yi - yp) >= W.onset)
+        has(lrc[i]) && std::fabs(yi - yp) >= W.onset && supportsStep(i - 1, i, yi - yp))
     {
       pending = i;
       skip = true;

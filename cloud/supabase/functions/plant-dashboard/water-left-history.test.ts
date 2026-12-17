@@ -47,6 +47,35 @@ test("history water left clips to the window and to completed hours", () => {
   assert.deepEqual(part.map(p => p.v), all.filter(p => p.t >= from && p.t <= until).map(p => p.v));
 });
 
+test("Board 5's heat excursion stays in Water Left history without starting a step or cycle", async () => {
+  const { cycleMarks } = await import("./water-left-history.ts");
+  const { balanceRowsFrom, runBalance } = await import("../receiver-snapshot/water-balance.ts");
+  const first = Date.parse("2026-12-15T19:00:00Z") / H;
+  // Stable in-soil history before the measured Board 5 hours, December 16 from 9 a.m. PST.
+  const samples = [
+    [12094, 28.155, 21.3, 30430.85, 15.375],
+    [11923.5, 28.18, 21.3, 30260.8, 17.625],
+    [11522.5, 28.305, 20.45, 29425.85, 23.125],
+    [11561, 28.555, 22.4, 28016.95, 24.875],
+    [11647.5, 28.62, 22.8, 27509.1, 24.875],
+    [11706.5, 28.595, 23.55, 27839.25, 23.625],
+    [11683.5, 28.59, 24.05, 28555.5, 22.5],
+    [11726.5, 28.435, 23.5, 28669.55, 21.875],
+  ];
+  const base = [12100, 28.17, 21.3, 30400, 18];
+  const balanceRows = [...Array.from({ length: 22 }, () => base), ...samples]
+    .map((sample, i) => [first + i, 6, 0, ...sample]);
+  const raw = { sensorId: 14, airCdPf: 23.7825, balanceRows };
+  const run = runBalance(balanceRowsFrom(raw), raw.airCdPf);
+  assert.deepEqual(run.ctx.slice(24, 28), ["soil", "hot", "hot", "soil"]);
+  const since = (first + 25) * H;
+  const points = waterLeftHistory(raw, since, Infinity);
+  assert.deepEqual(points.map(p => p.t), [25, 26, 27, 28, 29, 30].map(i => (first + i) * H));
+  assert.ok(points.every(p => p.steps === undefined));
+  assert.ok(points.at(-1)!.v < points[0].v);
+  assert.deepEqual(cycleMarks(raw, since, Infinity).map(m => m.kind), ["in soil"]);
+});
+
 // The hours are the watering model's (where the rule's clock restarts); two sit an hour after the R/C step onset.
 test("cycle marks: the Begonia's four waterings and its insertion; a pushed-in blade is not a watering", async () => {
   const { cycleMarks } = await import("./water-left-history.ts");

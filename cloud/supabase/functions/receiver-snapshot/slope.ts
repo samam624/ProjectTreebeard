@@ -99,13 +99,20 @@ export function waterLeftHourly(run: BalanceRun, W = WATER_LEFT): WaterLeftHourl
   const n = hours.length;
   const y: (number | null)[] = new Array(n).fill(null);
   const lrc: (number | null)[] = new Array(n).fill(null);
+  let inSoil = false;
   for (let i = 0; i < n; i++) {
     const h = hours[i];
-    if (ctx[i] === "soil" && h.rsoil !== null && h.rsoil > 0 && h.cs !== null && h.cs > 0 && h.tip !== null) {
+    if (ctx[i] !== "hot") inSoil = ctx[i] === "soil";
+    if (inSoil && h.rsoil !== null && h.rsoil > 0 && h.cs !== null && h.cs > 0 && h.tip !== null) {
       y[i] = Math.log(h.rsoil / h.cs) + W.TEMP_K * (h.tip - 20);
-      lrc[i] = Math.log(h.rsoil * h.cs);
+      // A hot hour still has a corrected water-left value. Only ordinary soil hours supply step evidence.
+      if (ctx[i] === "soil") lrc[i] = Math.log(h.rsoil * h.cs);
     }
   }
+  // Reject a step if temperature correction alone creates or reverses its direction.
+  const supportsStep = (a: number, b: number, dy: number) =>
+    dy * ((hours[b].rsoil as number) / (hours[b].cs as number) -
+          (hours[a].rsoil as number) / (hours[a].cs as number)) > 0;
   const starts = new Set(run.segments.map((s) => s.start));
   const left: (number | null)[] = new Array(n).fill(null);
   const shown: (number | null)[] = new Array(n).fill(null);
@@ -129,7 +136,7 @@ export function waterLeftHourly(run: BalanceRun, W = WATER_LEFT): WaterLeftHourl
     if (pending !== null && pending === i - 1) {
       const k = pending;
       const a = y[k - 1], b = y[i], ra = lrc[k - 1], rb = lrc[i];
-      if (a !== null && b !== null && ra !== null && rb !== null) {
+      if (a !== null && b !== null && ra !== null && rb !== null && supportsStep(k - 1, i, b - a)) {
         const dy = b - a;
         const drc = rb - ra;
         let kind: string | null = null;
@@ -147,8 +154,8 @@ export function waterLeftHourly(run: BalanceRun, W = WATER_LEFT): WaterLeftHourl
     }
     pending = null;
     const yi = y[i], yp = i > 0 ? y[i - 1] : null;
-    if (!skip && i - 1 >= seg0 && i - last >= W.REFRACTORY_H && yi !== null && yp !== null && lrc[i - 1] !== null &&
-        Math.abs(yi - yp) >= W.ONSET) {
+    if (!skip && i - 1 >= seg0 && i - last >= W.REFRACTORY_H && yi !== null && yp !== null &&
+        lrc[i - 1] !== null && lrc[i] !== null && Math.abs(yi - yp) >= W.ONSET && supportsStep(i - 1, i, yi - yp)) {
       pending = i;
       skip = true;
     }

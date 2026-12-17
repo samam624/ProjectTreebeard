@@ -103,11 +103,19 @@ def water_left_hourly(m: dict, W: dict = WATER_LEFT) -> dict:
     n = len(hours)
     y = [None] * n
     lrc = [None] * n
+    in_soil = False
     for i, h in enumerate(hours):
+        if ctx[i] != "hot":
+            in_soil = ctx[i] == "soil"
         r, c, t = h.get("rsoil"), h.get("cs"), h.get("tip")
-        if ctx[i] == "soil" and r is not None and r > 0 and c is not None and c > 0 and t is not None:
+        if in_soil and r is not None and r > 0 and c is not None and c > 0 and t is not None:
             y[i] = math.log(r / c) + W["TEMP_K"] * (t - 20)
-            lrc[i] = math.log(r * c)
+            if ctx[i] == "soil":
+                lrc[i] = math.log(r * c)
+
+    def supports_step(a, b, dy):
+        return dy * (hours[b]["rsoil"] / hours[b]["cs"] - hours[a]["rsoil"] / hours[a]["cs"]) > 0
+
     starts = {seg.start for seg in m["segments"]}
     left = [None] * n
     shown = [None] * n
@@ -126,7 +134,7 @@ def water_left_hourly(m: dict, W: dict = WATER_LEFT) -> dict:
         if pending is not None and pending == i - 1:
             k = pending
             pending = None
-            if None not in (y[k - 1], y[i], lrc[k - 1], lrc[i]):
+            if None not in (y[k - 1], y[i], lrc[k - 1], lrc[i]) and supports_step(k - 1, i, y[i] - y[k - 1]):
                 dy, drc = y[i] - y[k - 1], lrc[i] - lrc[k - 1]
                 kind = None
                 if dy <= -W["STEP"] and drc <= -W["RC_STEADY"]:
@@ -145,7 +153,8 @@ def water_left_hourly(m: dict, W: dict = WATER_LEFT) -> dict:
                         wet = k
         pending = None
         if (not skip and i - 1 >= seg0 and i - last >= W["REFRACTORY_H"] and y[i] is not None
-                and y[i - 1] is not None and lrc[i - 1] is not None and abs(y[i] - y[i - 1]) >= W["ONSET"]):
+                and y[i - 1] is not None and lrc[i - 1] is not None and lrc[i] is not None
+                and abs(y[i] - y[i - 1]) >= W["ONSET"] and supports_step(i - 1, i, y[i] - y[i - 1])):
             pending = i
             skip = True
         if y[i] is not None and not skip:
