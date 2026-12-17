@@ -18,7 +18,12 @@ const TREEBEARD_ASSETS = [
   "/assets/plant_gifs/color_hanging_vine.gif",
   "/assets/plant_gifs/color_round_pot.gif",
   "/assets/plant_gifs/color_vine_pot.gif",
-  "/assets/plant_gifs/color_zigzag_pot.gif"
+  "/assets/plant_gifs/color_zigzag_pot.gif",
+  // @@HISTORY_ASSETS_BEGIN (written by cloud/scripts/build_dashboard_history.mjs)
+  "/history.html",
+  "/assets/history.61e29638fa.css",
+  "/assets/history.61e29638fa.js",
+  // @@HISTORY_ASSETS_END
 ];
 
 self.addEventListener("install", (event) => {
@@ -30,6 +35,13 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches.keys().then((keys) =>
       Promise.all(keys.filter((key) => key !== TREEBEARD_CACHE).map((key) => caches.delete(key)))
+    ).then(() => caches.open(TREEBEARD_CACHE)).then((cache) =>
+      // The History assets are content-hashed (cloud/scripts/build_dashboard_history.mjs), so a new
+      // History build does not change the cache name; drop the superseded copies here instead.
+      cache.keys().then((requests) => Promise.all(requests
+        .filter((request) => /^\/assets\/history\.[0-9a-f]+\.(js|css)$/.test(new URL(request.url).pathname) &&
+          !TREEBEARD_ASSETS.includes(new URL(request.url).pathname))
+        .map((request) => cache.delete(request))))
     )
   );
   self.clients.claim();

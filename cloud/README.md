@@ -12,6 +12,12 @@ dashboard.
 | **Tools** | [`scripts/`](scripts/): history export, replays of the moisture calibration, and checks |
 | **Write-ups** | [`docs/`](docs/) |
 
+The dashboard's **History** page (`history.html`) is generated, not hand-written: it is the
+receiver page's own History tab, copied out of `MobileAppPage.h` by
+[`scripts/build_dashboard_history.mjs`](scripts/build_dashboard_history.mjs). After changing a chart
+on the receiver, re-run that script (`--check` says whether it is needed). Every Netlify deploy counts
+against a monthly limit, so test locally and deploy once: `netlify deploy --prod` from the repo root.
+
 Start with:
 [Supabase setup](docs/SUPABASE_SETUP.md) ·
 [how the moisture percent is made](docs/MOISTURE_PERCENT_RANGE_AND_FERTILIZER_2026-10-11.md)

@@ -98,6 +98,12 @@
     .warn { color: var(--warn); }
     .danger { color: var(--danger); }
     .empty { border: 1px dashed var(--line); border-radius: 8px; padding: 22px; background: var(--panel); }
+    /* Plants | History. history.html is generated (cloud/scripts/build_dashboard_history.mjs) and reads with the
+       household link saved here, so the tabs only show once a household is connected. */
+    .page-tabs { display: none; grid-template-columns: 1fr 1fr; gap: 8px; max-width: 420px; margin: 0 0 14px; }
+    body.connected:not(.demo) .page-tabs { display: grid; }
+    .page-tabs a { display: flex; align-items: center; justify-content: center; min-height: 38px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel-2); color: var(--ink); font-weight: 750; text-decoration: none; }
+    .page-tabs a.active { border-color: var(--accent); color: var(--accent); }
     code { background: #101923; border: 1px solid var(--line); border-radius: 4px; padding: 1px 4px; color: var(--accent-dark); }
     @media (max-width: 760px) {
       header { align-items: flex-start; flex-direction: column; padding-top: max(18px, env(safe-area-inset-top)); }
@@ -133,6 +139,10 @@
     </div>
   </header>
   <main>
+    <nav class="page-tabs" aria-label="Pages">
+      <a href="./" class="active" aria-current="page">Plants</a>
+      <a href="history.html">History</a>
+    </nav>
     <section class="notice demo-notice" id="demoNotice" hidden>
       <strong>Interactive portfolio demo</strong>
       <p>The readings below are representative synthetic data, not live measurements. The demo exercises the same dashboard rendering and alert states as a paired receiver without exposing a household key.</p>
