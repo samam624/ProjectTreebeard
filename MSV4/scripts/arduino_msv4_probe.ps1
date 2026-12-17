@@ -32,6 +32,8 @@ param(
   # arduino/MSV4_Moisture_BLE_Sleep only, with -FreshOnly. Listen for the receiver's WATER NOW after
   # each report and blink the LED three times every 15 s while it stands, above 3800 mV only. See WaterStatus.h.
   [switch]$WaterBlink,
+  # Board 5 trial 2026-12-16: check each frequency's opposite chopper phases and re-read a bad pair.
+  [switch]$PhaseCheck,
   # Report a floating-electrode Cp measurement on the first wake in DIS for bench verification.
   # The normal air and fit checks still decide whether to apply a calibration.
   [switch]$ReportBootOpenCp,
@@ -166,6 +168,7 @@ if ($BuildTag) { $defines += "-DMSV4_BUILD_TAG=$BuildTag" }
 if ($SensorId -gt 0) { $defines += "-DMSV4_SENSOR_ID=$SensorId" }
 if ($FreshOnly) { $defines += "-DMSV4_FRESH_ONLY=1" }
 if ($WaterBlink) { $defines += "-DMSV4_WATER_BLINK=1" }
+if ($PhaseCheck) { $defines += "-DMSV4_PHASE_CHECK=1" }
 if ($ReportBootOpenCp) { $defines += "-DMSV4_REPORT_BOOT_OPEN_CP=1" }
 if ($BurnFloorMv -gt 0) { $defines += "-DMSV4_BURN_FLOOR_MV=$BurnFloorMv" }
 if ($MoistureEveryNWakes -gt 0) {

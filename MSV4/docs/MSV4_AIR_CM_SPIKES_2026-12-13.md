@@ -93,3 +93,35 @@ Firmware findings from the same review, all present in the code, none fixed yet:
 | frontEndStop() runs without the ownership check frontEndStart() makes | only if another component ever claims those PPI or GPIOTE channels |
 | saadcCalibrateAndReadZero() ignores a calibration timeout | battery and temperature only |
 | The receiver's water beacon ignores a card's auto-calibration switch | a probe could blink while its card shows a raw number; the blink is not flashed yet |
+
+## Board 5 trial of candidate fix 1, December 16
+
+The maintainer asked to try the fix on board 5 (sensor 14, unsealed, in the Begonia). Image 262203,
+`MSV4-BUILD:prod10-v2-pc-b5-2026-12-16`: 262198's options (`-SensorId 14 -RsOhms 5600
+-MoistureEveryNWakes 10 -FreshOnly -ReportBootOpenCp -AllowUncalibratedCp -WaterBlink`) plus
+`-PhaseCheck` (`MSV4_PHASE_CHECK`). Without that flag a build makes the same reads in the same order
+with the same arithmetic as before.
+
+What the check does, in `specMeasure()`: the m phase readings of a frequency are kept; phase i and
+phase i + M/2 read complementary halves of the period, so each pair's sum is the period's average and
+must match the other pairs'. A pair more than 15 mV off the median sum, on SENSE or DRV, has both phases
+read again (up to twice); a re-read that agrees replaces them. The phase that changed more was the
+wrong one; if its wrong value sits within 5 mV of the other phase's value, it counts as "inverted"
+(its chopper ran upside down).
+
+Suspicion it tests (inferred from the code, not measured): the bad phases are the ones whose chopper
+toggle is due 1-4 timer ticks after `TASKS_START` (k = n/M for i = 1, and b = n/M for i = M/2 + 1). A
+missed first toggle would run that whole phase inverted, a fixed-size error, as seen.
+
+Readout: a service of its own (`4d535634-adc0-4e52-a001-000000000020`, characteristic ...0021), begun
+after every other service so no existing handle moves. Text
+`s<sweeps> <N>:<flagged>/<cleared>/<stuck>/<inverted>~<worst clean mV> ... L<N>p<phase><error mV>`,
+read by `msv4_adv_scan.py --read-build` (parser self-tested).
+
+Baseline, sensor 14 on 262198, last 120 h before the update (`msv4_phase_jump_check.py --sensors 14
+--since-hours 120`): jumps in 678 sweep pairs at 2 MHz 99 (14.6 %), 667 kHz 72 (10.6 %), 1.33 MHz 67
+(9.9 %), 2.67 MHz 40 (5.9 %); the 16-phase frequencies 15, 13, 7 and 1 (at most 2.2 %). Best phase at
+each affected frequency i = 1 or its opposite.
+
+Pass condition: the stored sweeps after the update show the jump rate at those four frequencies near
+the 16-phase level, and the readout shows the flagged pairs cleared by the re-read.

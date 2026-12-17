@@ -426,6 +426,17 @@ def self_test() -> int:
     # 262196 judges a zero against the board's own level, which is a string of its own.
     check("adc.262196", "taken off the battery reading), 2 calibration(s)" in describe_adc_calibration("z-10 n2 r1 b0", 6, 262196), True)
     check("adc.262195", "OUT of the build's window" in describe_adc_calibration("z+0 n3 r5 b3", 6, 262195), True)
+    pc = parse_phase_check("s12 64:0/0/0/0~2.1 24:3/3/0/3~4.5 6:1/0/1/0~9.9 L24p1+41.2")
+    check("phase.sweeps", pc["sweeps"], 12)
+    check("phase.freq", pc["freqs"][1], {"n": 24, "khz": 667, "flagged": 3, "cleared": 3, "stuck": 0,
+                                         "inverted": 3, "worst_clean_mv": 4.5})
+    check("phase.last", pc["last"], {"n": 24, "phase": 1, "error_mv": 41.2})
+    check("phase.nolast", parse_phase_check("s0 64:0/0/0/0~0.0")["last"], None)
+    check("phase.negative", parse_phase_check("s2 8:1/1/0/0~1.0 L8p5-37.0")["last"]["error_mv"], -37.0)
+    check("phase.unsweep", parse_phase_check("no sweep yet"), None)
+    check("phase.loose", parse_phase_check("s2 8:1/1/0~1.0"), None)
+    check("phase.passthrough", describe_phase_check("no sweep yet"), "no sweep yet")
+    check("phase.text", "1 still off" in describe_phase_check("s12 6:1/0/1/0~9.9"), True)
     check("level.parse", parse_adc_level("L-1.3 k7/12"), {"level_lsb": -1.3, "on_level": 7, "of": 12})
     check("level.zero", parse_adc_level("L+0.0 k12/12")["level_lsb"], 0.0)
     check("level.unlearned", parse_adc_level("not learned"), None)
@@ -745,6 +756,49 @@ def describe_adc_level(text: str) -> str:
 
 WATER_STATUS_UUID = "4d535634-adc0-4e52-a001-000000000011"
 
+# The phase pair check's text, -PhaseCheck builds only (application 262203 on board 5 first):
+# "s<sweeps> <N>:<flagged>/<cleared>/<stuck>/<inverted>~<worst clean mV> ... [L<N>p<phase><err mV>]".
+# An ABI with publishPhase() in MSV4_Moisture_BLE_Sleep.ino.
+PHASE_CHECK_UUID = "4d535634-adc0-4e52-a001-000000000021"
+_PHASE_FREQ = re.compile(r"(\d+):(\d+)/(\d+)/(\d+)/(\d+)~(-?\d+(?:\.\d+)?)")
+_PHASE_LAST = re.compile(r"L(\d+)p(\d+)([+-]\d+(?:\.\d+)?)")
+
+
+def parse_phase_check(text: str) -> dict | None:
+    parts = text.strip().split()
+    if not parts or not re.fullmatch(r"s\d+", parts[0]):
+        return None
+    out = {"sweeps": int(parts[0][1:]), "freqs": [], "last": None}
+    for part in parts[1:]:
+        m = _PHASE_FREQ.fullmatch(part)
+        if m:
+            n, fl, cl, st, inv = (int(m.group(i)) for i in range(1, 6))
+            out["freqs"].append({"n": n, "khz": round(16000 / n), "flagged": fl, "cleared": cl,
+                                 "stuck": st, "inverted": inv, "worst_clean_mv": float(m.group(6))})
+            continue
+        m = _PHASE_LAST.fullmatch(part)
+        if m and out["last"] is None:
+            out["last"] = {"n": int(m.group(1)), "phase": int(m.group(2)), "error_mv": float(m.group(3))}
+            continue
+        return None
+    return out
+
+
+def describe_phase_check(text: str) -> str:
+    parsed = parse_phase_check(text)
+    if parsed is None:
+        return text
+    lines = [f"{parsed['sweeps']} sweeps this boot (two orientations per measurement)"]
+    for f in parsed["freqs"]:
+        lines.append(f"  {f['khz']:>5} kHz (N={f['n']}): {f['flagged']} pairs off, {f['cleared']} cleared by a "
+                     f"re-read, {f['stuck']} still off, {f['inverted']} looked inverted; clean pairs within "
+                     f"{f['worst_clean_mv']:.1f} mV")
+    if parsed["last"]:
+        last = parsed["last"]
+        lines.append(f"  last bad reading: {round(16000 / last['n'])} kHz phase {last['phase']}, "
+                     f"{last['error_mv']:+.1f} mV on SENSE")
+    return "\n".join(lines)
+
 
 async def read_build(address: str, timeout: float, rs_ohms: float = 5600.0) -> int:
     """Connect during the probe's next advertising window and read what it says it is running.
@@ -841,6 +895,13 @@ async def read_build(address: str, timeout: float, rs_ohms: float = 5600.0) -> i
             print(f"water blink: {water}", flush=True)
         except Exception as error:  # noqa: BLE001
             print(f"water blink: not offered by this build ({type(error).__name__})", flush=True)
+        # Only in images built with -PhaseCheck.
+        try:
+            phase = bytes(await client.read_gatt_char(PHASE_CHECK_UUID)).split(b"\x00")[0].decode("utf-8", "replace")
+            print(f"phase pair check: {describe_phase_check(phase)}", flush=True)
+            print(f"phase pair check raw: {phase}", flush=True)
+        except Exception as error:  # noqa: BLE001
+            print(f"phase pair check: not offered by this build ({type(error).__name__})", flush=True)
     if identity_missing:
         print("IDENTITY NOT PROVEN: " + ", ".join(identity_missing)
               + ". Do not record this build as installed.", flush=True)

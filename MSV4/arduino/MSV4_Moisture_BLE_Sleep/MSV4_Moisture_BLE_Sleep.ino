@@ -283,6 +283,11 @@ static char g_adcCalText[23] = "not checked";
 static const uint8_t UUID128_CHR_ADC_LEVEL[16] = {0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0xa0,
                                                   0x52, 0x4e, 0xc0, 0xad, 0x34, 0x56, 0x53, 0x4d};
 static BLECharacteristic g_adcLevelChar(UUID128_CHR_ADC_LEVEL);
+// The phase pair check's text (-PhaseCheck builds only): service ...0020, characteristic ...0021.
+static const uint8_t UUID128_SVC_PHASE[16] = {0x20, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0xa0,
+                                              0x52, 0x4e, 0xc0, 0xad, 0x34, 0x56, 0x53, 0x4d};
+static const uint8_t UUID128_CHR_PHASE[16] = {0x21, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0xa0,
+                                              0x52, 0x4e, 0xc0, 0xad, 0x34, 0x56, 0x53, 0x4d};
 static bool g_adcLevelCharReady = false;
 static char g_adcLevelText[23] = "not learned";
 ResetSafeBLEDfu bledfu;
@@ -1190,21 +1195,156 @@ static cplx specModel(uint16_t n, uint16_t m, const double* p, double cp)
   return num / den;
 }
 
+// One chopper phase: the window starts i/m of a period after the drive's rising edge.
+static bool specPhaseRead(uint16_t n, uint16_t m, uint16_t i, float& vs, float& vd)
+{
+  const uint16_t k = (uint16_t)((uint32_t)i * n / m);
+  if (!frontEndStart(n, k)) return false;
+  delayFeeding(FE_SETTLE_MS);
+  return readFrontEnd(vs, vd);
+}
+
+// ----------------------------------------------------------------------- phase pair check ---
+// Built with -PhaseCheck only (MSV4_PHASE_CHECK); the board 5 trial of 2026-12-16. Record:
+// MSV4/docs/MSV4_AIR_CM_SPIKES_2026-12-13.md, "Candidate fixes" 1 and the board 5 section.
+// Phase i reads the filtered average of SENSE (and DRV) over the window [k, k + N/2) of the
+// period; the chopper grounds the filter for the other half. Phase i + M/2 is the complementary
+// window, so the two readings add up to the whole period's average: every pair at one frequency
+// has the same sum. Stored sweeps show one phase (i = 1 or i = M/2 + 1) off by 35-50 mV on SENSE
+// at a time, which breaks exactly one pair. A pair whose sum is off the median by more than
+// PHASE_PAIR_TOL_MV on either channel is read again (both of its phases) and the re-read replaces
+// it once it agrees. The phase that changed more was the wrong one. If its wrong value sits on the
+// OTHER phase's value, that phase ran with its chopper inverted: the "i" count, the test of the
+// suspicion that a toggle due 1-4 timer ticks after the start is sometimes missed.
+// DIS-side text, "s<sweeps> <N>:<flagged>/<cleared>/<stuck>/<inverted>~<worst clean mV> ...
+// L<N>p<phase><error mV>", is an ABI with MSV4/scripts/msv4_adv_scan.py (--read-build).
+#ifdef MSV4_PHASE_CHECK
+constexpr float PHASE_PAIR_TOL_MV = 15.0f;
+constexpr float PHASE_INVERTED_TOL_MV = 5.0f;
+constexpr uint8_t PHASE_REREADS = 2;
+struct PhaseStats
+{
+  uint16_t flagged, cleared, stuck, inverted;
+  float worstCleanMv;   // largest pair-sum distance from the median among pairs not flagged
+};
+static PhaseStats g_phaseStats[SPEC_NF];
+static uint32_t g_phaseSweeps = 0;
+static uint16_t g_phaseLastN = 0;
+static int16_t g_phaseLastPhase = -1;
+static float g_phaseLastErrMv = 0.0f;
+
+static float phaseMedian(const float* v, int count)
+{
+  float t[8];
+  for (int i = 0; i < count; i++) t[i] = v[i];
+  for (int i = 1; i < count; i++)
+    for (int j = i; j > 0 && t[j - 1] > t[j]; j--) { const float x = t[j]; t[j] = t[j - 1]; t[j - 1] = x; }
+  return (count & 1) ? t[count / 2] : 0.5f * (t[count / 2 - 1] + t[count / 2]);
+}
+
+// vs/vd hold the m phase readings; bad pairs are re-read in place. False on a front-end failure.
+static bool phasePairCheck(uint16_t n, uint16_t m, float* vs, float* vd)
+{
+  int f = -1;
+  for (int i = 0; i < SPEC_NF; i++) if (SPEC_N[i] == n) f = i;
+  const uint16_t half = m / 2;
+  if (f < 0 || half < 2 || half > 8) return true;   // not a sweep frequency: nothing to compare
+  PhaseStats& st = g_phaseStats[f];
+  float ss[8], sd[8];
+  for (uint16_t j = 0; j < half; j++) { ss[j] = vs[j] + vs[j + half]; sd[j] = vd[j] + vd[j + half]; }
+  const float ms = phaseMedian(ss, half), md = phaseMedian(sd, half);
+  for (uint16_t j = 0; j < half; j++)
+  {
+    const float dev = fmaxf(fabsf(ss[j] - ms), fabsf(sd[j] - md));
+    if (dev <= PHASE_PAIR_TOL_MV)
+    {
+      if (dev > st.worstCleanMv) st.worstCleanMv = dev;
+      continue;
+    }
+    st.flagged++;
+    const float s0 = vs[j], s1 = vs[j + half];
+    bool cleared = false;
+    for (uint8_t r = 0; r < PHASE_REREADS && !cleared; r++)
+    {
+      float a, b, c, d;
+      if (!specPhaseRead(n, m, j, a, c) || !specPhaseRead(n, m, j + half, b, d)) return false;
+      if (fabsf(a + b - ms) > PHASE_PAIR_TOL_MV || fabsf(c + d - md) > PHASE_PAIR_TOL_MV) continue;
+      const bool low = fabsf(s0 - a) >= fabsf(s1 - b);   // phase j changed more: it was the wrong one
+      const float wrong = low ? s0 : s1, right = low ? a : b, other = low ? b : a;
+      if (fabsf(wrong - other) <= PHASE_INVERTED_TOL_MV) st.inverted++;
+      g_phaseLastN = n;
+      g_phaseLastPhase = (int16_t)(low ? j : j + half);
+      g_phaseLastErrMv = wrong - right;
+      vs[j] = a; vs[j + half] = b; vd[j] = c; vd[j + half] = d;
+      cleared = true;
+    }
+    if (cleared) st.cleared++;
+    else st.stuck++;
+  }
+  return true;
+}
+
+static BLEService g_phaseService(UUID128_SVC_PHASE);
+static BLECharacteristic g_phaseChar(UUID128_CHR_PHASE);
+static bool g_phaseCharReady = false;
+static char g_phaseText[244] = "no sweep yet";   // a long read; room for counts in the thousands
+
+// This printf has no %f (see formatDeciMv): tenths of a millivolt are written as two integers.
+static void publishPhase()
+{
+  int n = snprintf(g_phaseText, sizeof(g_phaseText), "s%lu", (unsigned long)g_phaseSweeps);
+  for (int f = 0; f < SPEC_NF && n > 0 && n < (int)sizeof(g_phaseText); f++)
+  {
+    const PhaseStats& st = g_phaseStats[f];
+    const long w = lroundf(st.worstCleanMv * 10.0f);
+    n += snprintf(g_phaseText + n, sizeof(g_phaseText) - n, " %u:%u/%u/%u/%u~%ld.%ld", (unsigned)SPEC_N[f],
+                  (unsigned)st.flagged, (unsigned)st.cleared, (unsigned)st.stuck, (unsigned)st.inverted,
+                  w / 10, w % 10);
+  }
+  if (g_phaseLastPhase >= 0 && n > 0 && n < (int)sizeof(g_phaseText))
+  {
+    long e = lroundf(g_phaseLastErrMv * 10.0f);
+    const char sign = e < 0 ? '-' : '+';
+    if (e < 0) e = -e;
+    snprintf(g_phaseText + n, sizeof(g_phaseText) - n, " L%up%d%c%ld.%ld", (unsigned)g_phaseLastN,
+             (int)g_phaseLastPhase, sign, e / 10, e % 10);
+  }
+  if (g_phaseCharReady) g_phaseChar.write(g_phaseText, strlen(g_phaseText));
+}
+
+// Its own service, begun after every other one, so no existing handle (the DFU service's above all)
+// moves.
+static void phaseBegin()
+{
+  if (g_phaseService.begin() != ERROR_NONE) return;
+  g_phaseChar.setProperties(CHR_PROPS_READ);
+  g_phaseChar.setPermission(SECMODE_OPEN, SECMODE_NO_ACCESS);
+  g_phaseChar.setMaxLen(sizeof(g_phaseText) - 1);
+  g_phaseCharReady = g_phaseChar.begin() == ERROR_NONE;
+  if (g_phaseCharReady) g_phaseChar.write(g_phaseText, strlen(g_phaseText));
+}
+#else
+static void publishPhase() {}
+static void phaseBegin() {}
+#endif
+
 // Measures X1(SENSE)/X1(DRV_OUT) at one frequency. False on a front-end or SAADC failure.
 static bool specMeasure(uint16_t n, uint16_t m, cplx& h)
 {
+  float vsAll[16], vdAll[16];
+  if (m > 16) return false;
+  for (uint16_t i = 0; i < m; i++)
+    if (!specPhaseRead(n, m, i, vsAll[i], vdAll[i])) return false;
+#ifdef MSV4_PHASE_CHECK
+  if (!phasePairCheck(n, m, vsAll, vdAll)) return false;
+#endif
   cplx xs(0, 0), xd(0, 0);
   for (uint16_t i = 0; i < m; i++)
   {
-    const uint16_t k = (uint16_t)((uint32_t)i * n / m);
-    if (!frontEndStart(n, k)) return false;
-    delayFeeding(FE_SETTLE_MS);
-    float vs, vd;
-    if (!readFrontEnd(vs, vd)) return false;
     const double th = 2.0 * M_PI * i / m;
     const cplx e = cpolar(1.0, -th);
-    xs += (double)vs * e;
-    xd += (double)vd * e;
+    xs += (double)vsAll[i] * e;
+    xd += (double)vdAll[i] * e;
   }
   if (cabs2(xd) < 1e-6) return false;  // DRV_OUT has no fundamental
   h = xs / xd;
@@ -1443,11 +1583,15 @@ static bool runSpectrumFit(double* best, double& bestRms, bool& warm)
   {
     setSwap(o == 0 ? SwapState::A : SwapState::B);
     if (!specSweep(s)) return false;
+#ifdef MSV4_PHASE_CHECK
+    g_phaseSweeps++;
+#endif
     if (o == 0) acc = s;
     else for (int i = 0; i < s.count; i++) acc.h[i] += s.h[i];
   }
   // Analog path off before the fit: the arithmetic below takes seconds and needs none of it.
   allSafe();
+  publishPhase();
   for (int i = 0; i < acc.count; i++) acc.h[i] /= 2.0;
   g_lastSweep = acc;
   g_lastSweepValid = true;
@@ -2268,6 +2412,7 @@ void setup()
 
   g_otaServiceReady = bledfu.begin() == ERROR_NONE;
   waterBegin();
+  phaseBegin();   // last: see phaseBegin()
   Bluefruit.Periph.setConnectCallback(otaConnectCallback);
   Bluefruit.Periph.setDisconnectCallback(otaDisconnectCallback);
 
