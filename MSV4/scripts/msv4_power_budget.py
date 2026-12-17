@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Modelled charge budget of the MSV4 production image, and what each remaining lever is worth.
 
-NOTHING HERE IS A MEASURED CURRENT. No supply current has been measured on an MSV4 board. Inputs
-are of three kinds, and the output is only as good as the weakest:
+The budget below is a MODEL. The first MSV4 supply currents were measured on 2026-12-16 (board 4,
+MEASURED_* below); they replace the model where a script can use them whole, and the model is kept
+to show where it was wrong. The model's inputs are of three kinds, and its output is only as good as
+the weakest:
 
   SPEC      nRF52840 product specification typical figures at 3 V, the same ones used in
             MSV4/docs/MSV4_PRODUCTION_FIRMWARE_2026-10-06.md.
@@ -42,10 +44,26 @@ FIT_FULL_EVERY_N = 12                # 262157: one full fit in this many measure
 # ---------------------------------------------------------------------------------- ASSUMED ----
 EVENT_OVERHEAD_MS = 1.6              # CPU and radio ramp per advertising event
 RX_SLOT_MS = 0.33                    # listen after each channel of a connectable event
-SLEEP_UA = (10.0, 15.0)              # MSV3's measured range, used for MSV4 until it is measured
+SLEEP_UA = (10.0, 15.0)              # MSV3's measured range; MSV4's is MEASURED_SLEEP_UA below
 POINT_OVERHEAD_MS = 0.15             # front-end start and SAADC setup per phase point
 SETTLE_MS = 1.5                      # delay(2) ends on a tick boundary: 0.98-1.95 ms
-LED_MA = 1.0                         # D1 through R10 (470 ohm) at 3.3 V; never measured
+LED_MA = 1.2                         # D1 through R10 (470 ohm); MEASURED 2026-12-16, see below
+
+# ------------------------------------------------------------- MEASURED SUPPLY CURRENT (MSV4) ----
+# Board 4, 2026-12-16, Keysight EDU34450A in series with its two parallel 60 mAh cells (battery high
+# side, 1 ohm shunt on the 10 mA and 100 mA ranges). Record: MSV3/fleet.json, board 4,
+# physical_state.power_test_2026_12_16; method: MSV4/docs/MSV4_POWER_CHARACTERIZATION_PLAN_2026-12-16.md.
+#   Sleep: 10 mA range, the value held in the quiet part of each minute, read by eye (one gap's
+#     Statistics: min 1.5, max 6.9 uA). Includes the BQ25504, the LDO and the 1 s watchdog wakes.
+#     The open-lead zero was NOT taken, so a meter offset of up to about 1 uA is still in it.
+#   Wake: 262201 (one fresh sweep, fit and connectable window every minute, blade in clean air)
+#     averaged 122 uA over 10 minutes on the 100 mA range (Statistics, Slow). Charge per wake is
+#     (122 - 2.2) uA x 60 s, everything a wake costs above sleep, the two 30 ms LED blinks included.
+#     The model below puts it at 5.05 mC.
+#   LED: Lab console 262200, `led on` 1.38 mA minus `led off` 0.13-0.20 mA, connected and idle.
+MEASURED_SLEEP_UA = 2.2
+MEASURED_ONE_MINUTE_AVERAGE_UA = 122.0
+MEASURED_WAKE_MC = (MEASURED_ONE_MINUTE_AVERAGE_UA - MEASURED_SLEEP_UA) * 60.0 / 1000.0
 
 
 def phases(n: int, cap: int = 16) -> int:
