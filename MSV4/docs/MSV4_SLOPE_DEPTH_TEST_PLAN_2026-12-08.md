@@ -235,3 +235,22 @@ writes `data/sensor_logs/latest/dugtrio_progress.png`.
 - A rise of 0.24-0.28 is 93-94 % water left on the Begonia span of 4.25. The built water-left-v1 hold needs a rise of 3.19.
 - Weight: 2376 g → 2348 g over the first 22 h, about 31 g/day. There have been no weighings since; the maintainer is away
   about 12-15 to 12-25.
+
+## Dugtrio pot at 3.6 days: probe water left vs the scale (2026-12-17 09:53 PST)
+
+**Measured:** a weight of 2275 g, reported 12-17 09:53 PST. The probe values are the built water-left curve
+(`msv4_slope_rule.water_left_hourly`, TEMP_K 0.033, SPAN 4.25), taken from receiver history at the nearest hour.
+**Derived:** the scale's water left is (weight − 1925 g dry-soil pot − 57 g probes) / 394 g water added. The moisture
+already in the "dry" soil was never measured.
+
+| At | Scale | Sensor 10 (7 cm) | Sensor 11 (5 cm) | Sensor 12 (3 cm) |
+|---|---|---|---|---|
+| 12-14 16:39 (2348 g) | 93 % | 97.7 % | 98.3 % | 97.7 % |
+| 12-17 09:53 (2275 g) | 74 % | 86.3 % | 89.5 % | 90.2 % |
+| Drop between them | 19 points | 11.4 | 8.8 | 7.5 |
+
+- The probes read 12-16 points wetter than the scale. Between the two weighings they fell 0.4-0.6 times as fast.
+- The deepest probe is closest. The 3 cm probe is now the wettest-reading, which is the opposite of a drying front.
+- The two 0 % points differ. The scale's 0 % is the soil as it came. The probe's 0 % is the Begonia's pre-watering
+  dryness (SPAN 4.25). Some of the gap may be definition, not error.
+- The probe started near 100 % at hour 0 because its floor is set by the wettest hours of the segment.

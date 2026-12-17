@@ -3320,7 +3320,7 @@
         "probes": "PLAN, not yet done: all three sealed probes (boards 1, 2, 3 = sensors 10, 11, 12) in this ONE pot. Replaces the two-probe bare pot + pothos layout for these boards. Depth of each probe NOT STATED."
       },
       "pot_weights": {
-        "verified": "2026-12-13",
+        "verified": "2026-12-17",
         "source": "maintainer stated 2026-12-13 17:49 PST: 'Empty is 1090g, 1925g with dry soil, 2319 Moist soil. One probe going in, either 1 or 2 can't tell, this one is going the deepest, approx 7cm probe depth'",
         "empty_g": 1090,
         "with_dry_soil_g": 1925,
@@ -3332,7 +3332,8 @@
         "with_probes_note": "tape off; 57 g over the 2319 g moist-soil weight, about 19 g per probe if no soil or water was lost. Starting weight of the test before the first full watering.",
         "weighings": [
           {"at": "2026-12-13T18:39:00-08:00", "grams": 2376, "source": "maintainer stated 2026-12-13 18:39 PST: 'It has a drain hole, 3mm depth, 2376 weight, tape was on just to do depth check'"},
-          {"at": "2026-12-14T16:39:00-08:00", "grams": 2348, "source": "maintainer stated 2026-12-14 16:39 PST: '2348g right now'", "note": "time is when the message arrived; same setup (three probes in) assumed, scale and saucer NOT RESTATED. 28 g lost in 22.0 h, about 31 g/day; no watering in between (decision 2026-12-14)."}
+          {"at": "2026-12-14T16:39:00-08:00", "grams": 2348, "source": "maintainer stated 2026-12-14 16:39 PST: '2348g right now'", "note": "time is when the message arrived; same setup (three probes in) assumed, scale and saucer NOT RESTATED. 28 g lost in 22.0 h, about 31 g/day; no watering in between (decision 2026-12-14)."},
+          {"at": "2026-12-17T09:53:00-08:00", "grams": 2275, "source": "maintainer stated 2026-12-17 09:53 PST: 'dugtrio pot weight 2275g right now'", "note": "time is when the message arrived; same setup assumed, scale and saucer NOT RESTATED. 73 g lost in 65.2 h since 12-14 16:39, about 26.9 g/day; 101 g lost since the 12-13 18:39 start (87.2 h, about 27.8 g/day). Derived: 2275 - 1925 dry soil - 57 g probes = 293 g of the 394 g added water left (74 %), with the 57 g probe mass taken from 2376 - 2319 and the moisture in the 'dry' soil NOT MEASURED. No watering reported."}
         ]
       },
       "insertions": [
