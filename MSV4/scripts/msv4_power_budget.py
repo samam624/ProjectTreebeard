@@ -55,13 +55,16 @@ LED_MA = 1.2                         # D1 through R10 (470 ohm); MEASURED 2026-1
 # physical_state.power_test_2026_12_16; method: MSV4/docs/MSV4_POWER_CHARACTERIZATION_PLAN_2026-12-16.md.
 #   Sleep: 10 mA range, the value held in the quiet part of each minute, read by eye (one gap's
 #     Statistics: min 1.5, max 6.9 uA). Includes the BQ25504, the LDO and the 1 s watchdog wakes.
-#     The open-lead zero was NOT taken, so a meter offset of up to about 1 uA is still in it.
+#     Open-lead zero read afterwards, drifting 0.1-0.3 uA (taken as the 10 mA range), subtracted:
+#     2.2 - 0.2 = 2.0 uA (1.9-2.1). The 100 mA range's zero was not reported; at its 1 uA
+#     resolution it moves the 122 uA by about 1 % at most.
 #   Wake: 262201 (one fresh sweep, fit and connectable window every minute, blade in clean air)
 #     averaged 122 uA over 10 minutes on the 100 mA range (Statistics, Slow). Charge per wake is
 #     (122 - 2.2) uA x 60 s, everything a wake costs above sleep, the two 30 ms LED blinks included.
 #     The model below puts it at 5.05 mC.
 #   LED: Lab console 262200, `led on` 1.38 mA minus `led off` 0.13-0.20 mA, connected and idle.
-MEASURED_SLEEP_UA = 2.2
+MEASURED_SLEEP_READ_UA, MEASURED_SLEEP_ZERO_UA = 2.2, 0.2
+MEASURED_SLEEP_UA = MEASURED_SLEEP_READ_UA - MEASURED_SLEEP_ZERO_UA
 MEASURED_ONE_MINUTE_AVERAGE_UA = 122.0
 MEASURED_WAKE_MC = (MEASURED_ONE_MINUTE_AVERAGE_UA - MEASURED_SLEEP_UA) * 60.0 / 1000.0
 

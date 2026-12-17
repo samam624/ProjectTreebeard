@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """MSV4 daily draw against duty cycle, with and without the WATER NOW blink.
 
-MEASURED where it can be (board 4, 2026-12-16; msv4_power_budget.MEASURED_*): sleep 2.2 uA, 7.19 mC
+MEASURED where it can be (board 4, 2026-12-16; msv4_power_budget.MEASURED_*): sleep 2.0 uA, 7.20 mC
 for each wake (sweep, fit, connectable window and its two LED blinks), LED 1.2 mA. STILL MODELLED:
 listening for the receiver's answer (msv4_water_blink_power.LISTEN) and the blink timings (taken from
 the firmware). "With the blink" is the costliest normal state: WATER NOW standing, the receiver
@@ -120,7 +120,8 @@ def main():
     ax.set_ylabel("mAh per day")
     ax.set_title("Daily draw by time between wakes:  no blink  |  three blinks on each wake  |  blinks every 15 s (262198)",
                  loc="left", fontsize=11, fontweight="bold")
-    names = {"sleep": "sleep (measured 2.2 uA)", "wake": "wake: sweep, fit, send (measured 7.19 mC each)",
+    names = {"sleep": f"sleep (measured {pb.MEASURED_SLEEP_UA:.1f} uA)",
+             "wake": f"wake: sweep, fit, send (measured {pb.MEASURED_WAKE_MC:.2f} mC each)",
              "listen": "listening for WATER NOW (modelled)", "blink": "three blinks on each wake",
              "between": "blinks every 15 s, 8 am-10 pm"}
     keys = [plt.Rectangle((0, 0), 1, 1, color=c[k]) for k in names]
@@ -169,8 +170,9 @@ def main():
         q.grid(axis="y", color=grid, linewidth=0.8)
     fig.text(0.03, 0.955, "MSV4 power by duty cycle, with and without the WATER NOW blink: measured on board 4",
              fontsize=15, fontweight="bold")
-    fig.text(0.03, 0.94, "Measured 2026-12-16 with a Keysight EDU34450A in series with board 4's cells: sleep 2.2 uA "
-             f"(open-lead zero not yet subtracted), {pb.MEASURED_WAKE_MC:.2f} mC per wake\n(122 uA average at one wake a "
+    fig.text(0.03, 0.94, "Measured 2026-12-16 with a Keysight EDU34450A in series with board 4's cells: sleep "
+             f"{pb.MEASURED_SLEEP_UA:.1f} uA (after its {pb.MEASURED_SLEEP_ZERO_UA} uA open-lead zero), "
+             f"{pb.MEASURED_WAKE_MC:.2f} mC per wake\n(122 uA average at one wake a "
              f"minute), LED {pb.LED_MA} mA. Listening for the receiver is still modelled. \"With the blink\" means WATER NOW "
              "standing the whole time,\nthe receiver answering in 0.15 s, and the battery above 3800 mV (below that the "
              "feature is off).", color=mute, va="top")
