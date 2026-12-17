@@ -37,7 +37,7 @@
 // own date/suffix rather than reusing the 2026-08-31 one, so the two prefixes never describe
 // the same tag - every historical record at or before 2026-08-31 legitimately reads
 // "MSV2 runtime build ..." because that is what those binaries actually reported.
-#define TREEBEARD_BUILD_TAG "Treebeard runtime build 2026-12-16 tempk-033-v1"
+#define TREEBEARD_BUILD_TAG "Treebeard runtime build 2026-12-16 page-gzip-v1"
 
 #ifndef TREEBEARD_FORCE_WIFI_SETUP
 #define TREEBEARD_FORCE_WIFI_SETUP 0
@@ -175,6 +175,7 @@ enum class ClockSource : uint8_t { None, Restart, Phone, Cloud };
 // the failing socket call even though NetworkClientSecure collapses its return to -1.
 #include <errno.h>
 #include "MobileAppPage.h"
+#include "MobileAppPageGz.h"
 #include <DNSServer.h>
 #include <HTTPClient.h>
 #include <WebServer.h>
@@ -12695,25 +12696,66 @@ void cloudSyncTask(void* parameter)
 }
 #endif
 
+// The phone page is sent from loop(), which also draws the panel, and send_P() returns only once
+// the whole page is on the wire: 227 KB raw held the display 0.5 s on a good link and 5-10 s on a
+// slow one, on every refresh (2026-12-16). Now: gzip (74 KB) when the browser takes it, and an
+// ETag so a refresh revalidates with a 304 and no body. The compressed copy is generated
+// (scripts/gzip_mobile_page.py) and served only if it was made from this build's page source.
+static String mobileAppEtag;
+static bool mobileAppGzipFresh = false;
+
+static uint32_t fnv1a32(const char* data, size_t len)
+{
+  uint32_t h = 0x811C9DC5UL;
+  for (size_t i = 0; i < len; i++) h = (h ^ (uint8_t)data[i]) * 0x01000193UL;
+  return h;
+}
+
+static void prepareMobileAppPage()
+{
+  const size_t len = strlen(TREEBEARD_MOBILE_APP_HTML);
+  const uint32_t fnv = fnv1a32(TREEBEARD_MOBILE_APP_HTML, len);
+  char tag[32];
+  snprintf(tag, sizeof(tag), "\"tb-%08lx-%u\"", (unsigned long)fnv, (unsigned)len);
+  mobileAppEtag = tag;
+  mobileAppGzipFresh = fnv == TREEBEARD_MOBILE_APP_GZ_SOURCE_FNV && len == TREEBEARD_MOBILE_APP_GZ_SOURCE_LEN;
+  Serial.printf("[Treebeard web] phone page %u bytes, gzip %s (%u bytes), etag %s\n", (unsigned)len,
+                mobileAppGzipFresh ? "on" : "STALE - serving raw; run scripts/gzip_mobile_page.py",
+                (unsigned)TREEBEARD_MOBILE_APP_GZ_LEN, tag);
+}
+
+static void serveMobileApp(const char* path)
+{
+  Serial.printf("[Treebeard web] GET %s\n", path);
+  server.sendHeader("Cache-Control", "no-cache");  // keep it, but ask every time
+  server.sendHeader("ETag", mobileAppEtag);
+  if (server.header("If-None-Match") == mobileAppEtag)
+  {
+    server.send(304);
+    return;
+  }
+  if (mobileAppGzipFresh && server.header("Accept-Encoding").indexOf("gzip") >= 0)
+  {
+    server.sendHeader("Content-Encoding", "gzip");
+    server.send_P(200, "text/html", (PGM_P)TREEBEARD_MOBILE_APP_GZ, TREEBEARD_MOBILE_APP_GZ_LEN);
+    return;
+  }
+  server.send_P(200, "text/html", TREEBEARD_MOBILE_APP_HTML);
+}
+
 void setupServer()
 {
+  prepareMobileAppPage();
+  static const char* requestHeaders[] = {"If-None-Match", "Accept-Encoding"};
+  server.collectHeaders(requestHeaders, 2);
   auto redirectToSetupApp = []() {
     server.sendHeader("Location", "http://192.168.4.1/app", true);
     server.sendHeader("Cache-Control", "no-store");
     server.send(302, "text/plain", "Open Treebeard setup at http://192.168.4.1/app\n");
   };
 
-  server.on("/", HTTP_GET, []() {
-    Serial.println("[Treebeard web] GET /");
-    server.sendHeader("Cache-Control", "no-store");
-    server.send_P(200, "text/html", TREEBEARD_MOBILE_APP_HTML);
-  });
-
-  server.on("/app", HTTP_GET, []() {
-    Serial.println("[Treebeard web] GET /app");
-    server.sendHeader("Cache-Control", "no-store");
-    server.send_P(200, "text/html", TREEBEARD_MOBILE_APP_HTML);
-  });
+  server.on("/", HTTP_GET, []() { serveMobileApp("/"); });
+  server.on("/app", HTTP_GET, []() { serveMobileApp("/app"); });
 
   server.on("/manifest.webmanifest", HTTP_GET, []() {
     Serial.println("[Treebeard web] GET /manifest.webmanifest");

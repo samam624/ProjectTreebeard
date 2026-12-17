@@ -133,6 +133,12 @@ $BuildPath = Join-Path $RepoRoot ".arduino-build\$BuildName"
 if ($Action -in @("compile", "upload")) {
   $Sketch = Resolve-ProjectPath $Sketch
   Invoke-ReceiverRegressionChecks
+  # The phone page is served gzipped from a generated copy; regenerate it from MobileAppPage.h so
+  # every build carries the page it was compiled with (the firmware falls back to raw if not).
+  $Python = Get-Command python -ErrorAction SilentlyContinue
+  if ($null -eq $Python) { throw "python is required to regenerate MobileAppPageGz.h before compile/upload" }
+  & $Python.Source (Join-Path $ScriptDir "gzip_mobile_page.py")
+  if ($LASTEXITCODE -ne 0) { throw "gzip_mobile_page.py failed; refusing to compile or flash" }
   New-Item -ItemType Directory -Force -Path $BuildPath | Out-Null
 }
 

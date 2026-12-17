@@ -1,5 +1,29 @@
 # ESP32 Display Flashing Notes
 
+**FLASHED 2026-12-16 ~22:20 PST, main receiver only** (COM16, MAC `28:84:85:46:70:d8` read before the write;
+flash hash verified; `/device` reports it): `Treebeard runtime build 2026-12-16 page-gzip-v1`. It is tempk-033-v1
+with two changes:
+
+- **Phone page gzip + ETag.** Refreshing the page over IP froze the panel for 5-10 s, sometimes a fraction
+  of a second: `GET /` runs in `loop()`, which also draws the display, and `send_P()` returns only after
+  the whole 227 KB page is on the wire (measured here: 0.5 s curl, 1.1 s Chrome; longer on a weaker link).
+  Now `/` and `/app` send a generated gzip copy (`MobileAppPageGz.h`, 74 KB, from
+  `scripts/gzip_mobile_page.py`, which `arduino_display.ps1` runs before every compile) with
+  `Cache-Control: no-cache` and an ETag from the page's FNV-1a hash, so a refresh revalidates to a 304.
+  The firmware hashes its page at boot and serves the gzip copy only if it was made from that source;
+  otherwise raw, with a serial warning. Measured after the flash: first load 73,944 B in 0.17-0.23 s;
+  a refresh with the ETag 304 / 0 B in 0.12 s; Chrome reload 300 B over the wire, HTML done at 179 ms;
+  decompressed page byte-identical to the old one.
+- **9f0985e `SlopeRule.h`** (calibrated heat excursions kept in Water Left history), committed earlier
+  the same day but not flashed until this build. `verify_slope_rule_cpp.mjs` and `verify_slope_local.mjs`
+  passed before the write.
+
+Also measured, not changed: the web server serves one connection at a time and waits up to 5 s
+(`HTTP_MAX_DATA_WAIT`, an unguarded `#define` in core 3.3.11) on a connection that sends nothing; three
+such idle sockets delayed `/ping` 14.9 s. That delays web requests, not the panel (`handleClient()`
+returns while it waits). Internal free heap after boot swings 16-60 KB, largest block 5-31 KB, as on
+earlier builds; config pull is gated at 40 KB and succeeded at 337 s uptime.
+
 **FLASHED 2026-12-16, both receivers** (MAC read before each write: main `28:84:85:46:70:d8` on COM16,
 build two `28:84:85:27:9a:d8` on COM4; both verified the flash hash; boot serial on each printed the tag):
 `Treebeard runtime build 2026-12-16 tempk-033-v1`. It is settle-floor-v1 with two changes:
