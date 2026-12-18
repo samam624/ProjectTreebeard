@@ -14,7 +14,7 @@
   <link rel="icon" href="app-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="app-icon.svg">
   <title>History · Display Center</title>
-  <link rel="stylesheet" href="assets/history.7d303b4ed7.css">
+  <link rel="stylesheet" href="assets/history.8b83cd48c8.css">
   <style>
     header { padding-top: max(14px, env(safe-area-inset-top)); }
     .page-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 0 0 14px; }
@@ -122,21 +122,26 @@
            MSV4 card's water left, from the cloud with the drying rate (plant-dashboard water-left-history.ts). -->
       <section class="network-card chart-card hidden" id="historyWaterLeftSection">
         <div class="chart-head">
-          <div class="chart-title">Water left · from soil R/C (the card's number)</div>
+          <div class="chart-title">Water left</div>
           <div class="chart-latest" id="historyWaterLeftLatest"></div>
         </div>
         <div class="chart-wrap">
-          <svg class="chart" id="historyWaterLeftChart" aria-label="Water left from soil resistance over capacitance"></svg>
+          <svg class="chart" id="historyWaterLeftChart" aria-label="Estimated water left in the soil over time"></svg>
           <div class="chart-tooltip" id="historyWaterLeftTooltip"><div class="tt-value"></div><div class="tt-time"></div></div>
         </div>
-        <p class="hint">100 % is the wettest settled reading in this pot, and the line falls as the soil dries. The first 6 h after a watering can read a little over 100 % while free water drains; they do not set the 100 % mark. The whole line is on today's scale: if a watering ever comes in wetter than before, the earlier hours are redrawn lower. Temperature-corrected; sudden steps from a pushed-in or knocked blade are taken out. WATER NOW needs the drying slowdown and this at or below 25 %. The card clamps it to 1-100 %. Green lines: watering detected; dashed grey: probe went into soil.</p>
+        <p class="chart-guide">The lower the blue line, the drier the soil. Green lines mark detected waterings.</p>
+        <details class="chart-help">
+          <summary>What does 100% mean?</summary>
+          <p>100% is the wettest this pot has been after draining. For the first 6 hours after watering, the chart can go above 100%. The plant card stops at 100%.</p>
+          <p>If the soil stays wetter than before, the chart adjusts earlier estimates to match. A dashed gray line shows when the probe went into the soil.</p>
+        </details>
       </section>
 
       <!-- 2026-12-15 (maintainer: "make watering rate metric a different color and have it at the top with the water
            left level as the top 2 things and then take temp out and put that as 3rd"). -->
       <section class="network-card chart-card hidden" id="historyDryingSection">
         <div class="chart-head">
-          <div class="chart-title">Drying speed · % of this cycle's starting speed</div>
+          <div class="chart-title">Drying speed</div>
           <div class="chart-latest" id="historyDryingLatest"></div>
         </div>
         <div class="chart-wrap">
@@ -144,7 +149,13 @@
           <div class="chart-tooltip" id="historyDryingTooltip"><div class="tt-value"></div><div class="tt-time"></div></div>
         </div>
         <div id="historyDryingSignal"></div>
-        <p class="hint">This is the number WATER NOW uses: how fast soil capacitance is falling now (the last 24 h against the 24 h two days earlier), as a percent of the speed 84 h after the watering. WATER NOW when it stays at or below the orange line (this plant's water-now line) for 12 h in a row and water left is at or below 25 %, or 14 days after the watering. The shaded settling period is the first 84 h (3.5 days) after each watering: the rule is still measuring the cycle's starting speed, so there is no drying speed to draw yet.</p>
+        <p class="chart-guide">At 50%, the soil is drying half as fast as it did after watering.</p>
+        <details class="chart-help">
+          <summary>When will I see WATER NOW?</summary>
+          <p>With soil-based reminders, look for the purple line to stay at or below the orange line for 12 hours. The soil must also have 25% water left or less.</p>
+          <p>You’ll also get a reminder after 14 days. If you set a timer, your chosen number of days replaces these rules.</p>
+          <p>The shaded area shows when the probe is learning the starting speed. This takes about 3½ days after each watering.</p>
+        </details>
       </section>
 
       <!-- 2026-12-15 (maintainer): third from the top, out of the Device group. On MSV4 this is the blade-tip
@@ -388,6 +399,6 @@
       </details>
     </section>
   </main>
-  <script src="assets/history.7d303b4ed7.js" defer></script>
+  <script src="assets/history.8b83cd48c8.js" defer></script>
 </body>
 </html>

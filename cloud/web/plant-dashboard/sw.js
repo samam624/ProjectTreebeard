@@ -21,8 +21,8 @@ const TREEBEARD_ASSETS = [
   "/assets/plant_gifs/color_zigzag_pot.gif",
   // @@HISTORY_ASSETS_BEGIN (written by cloud/scripts/build_dashboard_history.mjs)
   "/history.html",
-  "/assets/history.7d303b4ed7.css",
-  "/assets/history.7d303b4ed7.js",
+  "/assets/history.8b83cd48c8.css",
+  "/assets/history.8b83cd48c8.js",
   // @@HISTORY_ASSETS_END
 ];
 

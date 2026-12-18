@@ -640,11 +640,11 @@ async function getOrMintShareToken(forceRefresh = false) {
     function waterNowState(p) {
       if (p.state === "water now") return "WATER NOW";
       if (p.state === "overdue") return "OVERDUE";
-      if (p.ratio == null) return "waiting for the starting speed (84 h after a watering)";
+      if (p.ratio == null) return "Learning how fast the soil dries";
       const slow = p.ratio <= (p.line ?? waterLineFor(lastHistorySensor) / 100);
       const dry = p.left == null || p.left <= 25;
-      if (slow && dry) return "below the line: WATER NOW after 12 h in a row";
-      if (slow) return "below the line, held: water left must reach 25 %";
+      if (slow && dry) return "Drying slowly with little water left";
+      if (slow) return "Drying slowly, with more than 25% water left";
       return "still drying";
     }
 
@@ -661,8 +661,8 @@ async function getOrMintShareToken(forceRefresh = false) {
       const detail = (p) => (p.steps || []).map(k => "step: " + (WATER_LEFT_STEP_TEXT[k] || k)).join(" · ");
       renderHistoryChart("historyWaterLeftChart", "historyWaterLeftTooltip", "historyWaterLeftLatest", points, "#257de0", "%", {
         from, until, maxGapMs: 3600000, detail, markers, unclamped: true, dayTicks: true,
-        refLines: [{ v: 25, label: "WATER NOW needs 25 % or less" }],
-        emptyText: series == null ? "Water-left history unavailable." : "No water-left value in this range yet. A probe needs 12 in-soil hours.",
+        refLines: [{ v: 25, label: "Low water · 25%" }],
+        emptyText: series == null ? "Water-left history unavailable." : "No estimate yet. A new probe needs at least 12 hours in soil.",
       });
     }
 
@@ -688,7 +688,7 @@ async function getOrMintShareToken(forceRefresh = false) {
       const bands = marks.map((m, k) => {
         const next = k + 1 < marks.length ? marks[k + 1].t : Infinity;
         const first = points.find(p => p.t > m.t && p.t < next);
-        return { from: m.t, to: Math.min(first ? first.t : m.t + settleMs, next, until), label: "settling period" };
+        return { from: m.t, to: Math.min(first ? first.t : m.t + settleMs, next, until), label: "learning" };
       }).filter(b => b.to > b.from);
       const lastMark = marks.length ? marks[marks.length - 1] : null;
       const settlingNow = lastMark && !points.some(p => p.t > lastMark.t) && until - lastMark.t < settleMs;
@@ -696,13 +696,13 @@ async function getOrMintShareToken(forceRefresh = false) {
         weekday: "short", hour: "numeric", minute: "2-digit" }) : "";
       renderHistoryChart("historyDryingChart", "historyDryingTooltip", "historyDryingLatest", points, "#a78bfa", "%", {
         from, until, maxGapMs: 3600000, detail, markers, unclamped: true, bands,
-        refLines: [{ v: 100 * line, label: "water-now line " + Math.round(100 * line) + " %" }],
+        refLines: [{ v: 100 * line, label: "Slow drying · " + Math.round(100 * line) + "%" }],
         emptyText: series == null ? "Drying-speed history unavailable."
-          : settlingNow ? "Settling period after the watering: the drying speed starts " + settleEnd + "."
-          : "No drying speed in this range yet. Each cycle sets its starting speed 84 h after the watering.",
+          : settlingNow ? "Learning how fast the soil dries."
+          : "No speed recorded here. Learning takes about 3½ days.",
       });
       $("historyDryingSignal").textContent = settlingNow
-        ? "Settling period: the drying speed starts " + settleEnd + "."
+        ? "Drying speed expected " + settleEnd + "."
         : points.length ? detail(points[points.length - 1]) +
           (points.some(p => p.alertStart) ? " · Orange dots: WATER NOW started." : "") : "";
     }

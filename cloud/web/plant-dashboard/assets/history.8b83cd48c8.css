@@ -189,6 +189,25 @@
       gap: 10px;
       margin-bottom: 10px;
     }
+    #editorList { display: grid; gap: 8px; }
+    .plant-edit > summary, .plant-edit details > summary, .chart-help summary {
+      cursor: pointer; padding: 10px 0; font-weight: 700; color: var(--accent);
+    }
+    .plant-edit > summary { color: var(--text); overflow-wrap: anywhere; }
+    .plant-edit summary::marker, .chart-help summary::marker { color: var(--accent); }
+    .plant-edit summary small { color: var(--muted); font-weight: 500; margin-left: 8px; }
+    .plant-edit[open] { border-color: var(--accent); }
+    .plant-edit .fields { grid-template-columns: repeat(2, minmax(0,1fr)); gap: 12px; }
+    .plant-edit .fields .hidden { display: none; }
+    .plant-edit .wide, .plant-edit details { grid-column: 1 / -1; }
+    .plant-edit label, .plant-edit select, .plant-edit input { min-width: 0; font-size: 14px; }
+    .plant-edit .auto-choice { display: flex; align-items: center; color: var(--text); gap: 10px; }
+    .plant-edit input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--accent); }
+    .plant-edit details { border-top: 1px solid var(--line); }
+    .plant-edit p, .chart-help, .chart-guide { font-size: 14px; line-height: 1.5; margin: 6px 0; }
+    .plant-edit p, .chart-help p { color: var(--muted); }
+    .plant-edit .reset-row { flex-wrap: wrap; }
+    .plant-edit button[data-action=delete] { color: var(--danger); justify-self: start; }
     .editor-title { font-weight: 800; }
     .fields {
       display: grid;

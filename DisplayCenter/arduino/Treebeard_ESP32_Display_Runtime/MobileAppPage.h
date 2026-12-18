@@ -207,6 +207,25 @@ const char TREEBEARD_MOBILE_APP_HTML[] PROGMEM = R"rawliteral(
       gap: 10px;
       margin-bottom: 10px;
     }
+    #editorList { display: grid; gap: 8px; }
+    .plant-edit > summary, .plant-edit details > summary, .chart-help summary {
+      cursor: pointer; padding: 10px 0; font-weight: 700; color: var(--accent);
+    }
+    .plant-edit > summary { color: var(--text); overflow-wrap: anywhere; }
+    .plant-edit summary::marker, .chart-help summary::marker { color: var(--accent); }
+    .plant-edit summary small { color: var(--muted); font-weight: 500; margin-left: 8px; }
+    .plant-edit[open] { border-color: var(--accent); }
+    .plant-edit .fields { grid-template-columns: repeat(2, minmax(0,1fr)); gap: 12px; }
+    .plant-edit .fields .hidden { display: none; }
+    .plant-edit .wide, .plant-edit details { grid-column: 1 / -1; }
+    .plant-edit label, .plant-edit select, .plant-edit input { min-width: 0; font-size: 14px; }
+    .plant-edit .auto-choice { display: flex; align-items: center; color: var(--text); gap: 10px; }
+    .plant-edit input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--accent); }
+    .plant-edit details { border-top: 1px solid var(--line); }
+    .plant-edit p, .chart-help, .chart-guide { font-size: 14px; line-height: 1.5; margin: 6px 0; }
+    .plant-edit p, .chart-help p { color: var(--muted); }
+    .plant-edit .reset-row { flex-wrap: wrap; }
+    .plant-edit button[data-action=delete] { color: var(--danger); justify-self: start; }
     .editor-title { font-weight: 800; }
     .fields {
       display: grid;
@@ -624,8 +643,9 @@ const char TREEBEARD_MOBILE_APP_HTML[] PROGMEM = R"rawliteral(
           <input id="titleInput" name="title" maxlength="32">
         </label>
         <div class="notice" id="configVersionText">Config version --</div>
+        <p class="notice">Choose a plant to edit its settings. Match the probe number to the sensor in its pot.</p>
         <div id="editorList"></div>
-        <div class="notice">Edits only save within about 15 minutes of the receiver's last reboot or edit (a security limit, not a bug). If "Save to Display" fails, power-cycle the receiver and save again - each successful save extends the window another 15 minutes.</div>
+        <div class="notice">Save within 15 minutes of restarting the receiver or saving your last change. If the time runs out, restart the receiver and try saving again.</div>
         <div class="actions">
           <button class="ghost" id="reloadButton" type="button">Reload</button>
           <button class="ghost" id="addPlantButton" type="button">Add Plant</button>
@@ -724,21 +744,26 @@ const char TREEBEARD_MOBILE_APP_HTML[] PROGMEM = R"rawliteral(
            MSV4 card's water left, from the cloud with the drying rate (plant-dashboard water-left-history.ts). -->
       <section class="network-card chart-card hidden" id="historyWaterLeftSection">
         <div class="chart-head">
-          <div class="chart-title">Water left · from soil R/C (the card's number)</div>
+          <div class="chart-title">Water left</div>
           <div class="chart-latest" id="historyWaterLeftLatest"></div>
         </div>
         <div class="chart-wrap">
-          <svg class="chart" id="historyWaterLeftChart" aria-label="Water left from soil resistance over capacitance"></svg>
+          <svg class="chart" id="historyWaterLeftChart" aria-label="Estimated water left in the soil over time"></svg>
           <div class="chart-tooltip" id="historyWaterLeftTooltip"><div class="tt-value"></div><div class="tt-time"></div></div>
         </div>
-        <p class="hint">100 % is the wettest settled reading in this pot, and the line falls as the soil dries. The first 6 h after a watering can read a little over 100 % while free water drains; they do not set the 100 % mark. The whole line is on today's scale: if a watering ever comes in wetter than before, the earlier hours are redrawn lower. Temperature-corrected; sudden steps from a pushed-in or knocked blade are taken out. WATER NOW needs the drying slowdown and this at or below 25 %. The card clamps it to 1-100 %. Green lines: watering detected; dashed grey: probe went into soil.</p>
+        <p class="chart-guide">The lower the blue line, the drier the soil. Green lines mark detected waterings.</p>
+        <details class="chart-help">
+          <summary>What does 100% mean?</summary>
+          <p>100% is the wettest this pot has been after draining. For the first 6 hours after watering, the chart can go above 100%. The plant card stops at 100%.</p>
+          <p>If the soil stays wetter than before, the chart adjusts earlier estimates to match. A dashed gray line shows when the probe went into the soil.</p>
+        </details>
       </section>
 
       <!-- 2026-12-15 (maintainer: "make watering rate metric a different color and have it at the top with the water
            left level as the top 2 things and then take temp out and put that as 3rd"). -->
       <section class="network-card chart-card hidden" id="historyDryingSection">
         <div class="chart-head">
-          <div class="chart-title">Drying speed · % of this cycle's starting speed</div>
+          <div class="chart-title">Drying speed</div>
           <div class="chart-latest" id="historyDryingLatest"></div>
         </div>
         <div class="chart-wrap">
@@ -746,7 +771,13 @@ const char TREEBEARD_MOBILE_APP_HTML[] PROGMEM = R"rawliteral(
           <div class="chart-tooltip" id="historyDryingTooltip"><div class="tt-value"></div><div class="tt-time"></div></div>
         </div>
         <div id="historyDryingSignal"></div>
-        <p class="hint">This is the number WATER NOW uses: how fast soil capacitance is falling now (the last 24 h against the 24 h two days earlier), as a percent of the speed 84 h after the watering. WATER NOW when it stays at or below the orange line (this plant's water-now line) for 12 h in a row and water left is at or below 25 %, or 14 days after the watering. The shaded settling period is the first 84 h (3.5 days) after each watering: the rule is still measuring the cycle's starting speed, so there is no drying speed to draw yet.</p>
+        <p class="chart-guide">At 50%, the soil is drying half as fast as it did after watering.</p>
+        <details class="chart-help">
+          <summary>When will I see WATER NOW?</summary>
+          <p>With soil-based reminders, look for the purple line to stay at or below the orange line for 12 hours. The soil must also have 25% water left or less.</p>
+          <p>You’ll also get a reminder after 14 days. If you set a timer, your chosen number of days replaces these rules.</p>
+          <p>The shaded area shows when the probe is learning the starting speed. This takes about 3½ days after each watering.</p>
+        </details>
       </section>
 
       <!-- 2026-12-15 (maintainer): third from the top, out of the Device group. On MSV4 this is the blade-tip
@@ -1075,8 +1106,8 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       dryHouseplant: { label: "Dry houseplant", dry: 115, wet: 170 }
     };
     const temperatureCompensationOptions = [
-      ["learning", "Learning (shadow only)"],
-      ["active", "Active after 2 daily fits"],
+      ["learning", "Learn only — keep readings unchanged"],
+      ["active", "Apply after two daily checks"],
       ["off", "Off"]
     ];
     let config = null;
@@ -2433,11 +2464,11 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     function waterNowState(p) {
       if (p.state === "water now") return "WATER NOW";
       if (p.state === "overdue") return "OVERDUE";
-      if (p.ratio == null) return "waiting for the starting speed (84 h after a watering)";
+      if (p.ratio == null) return "Learning how fast the soil dries";
       const slow = p.ratio <= (p.line ?? waterLineFor(lastHistorySensor) / 100);
       const dry = p.left == null || p.left <= 25;
-      if (slow && dry) return "below the line: WATER NOW after 12 h in a row";
-      if (slow) return "below the line, held: water left must reach 25 %";
+      if (slow && dry) return "Drying slowly with little water left";
+      if (slow) return "Drying slowly, with more than 25% water left";
       return "still drying";
     }
 
@@ -2454,8 +2485,8 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       const detail = (p) => (p.steps || []).map(k => "step: " + (WATER_LEFT_STEP_TEXT[k] || k)).join(" · ");
       renderHistoryChart("historyWaterLeftChart", "historyWaterLeftTooltip", "historyWaterLeftLatest", points, "#257de0", "%", {
         from, until, maxGapMs: 3600000, detail, markers, unclamped: true, dayTicks: true,
-        refLines: [{ v: 25, label: "WATER NOW needs 25 % or less" }],
-        emptyText: series == null ? "Water-left history unavailable." : "No water-left value in this range yet. A probe needs 12 in-soil hours.",
+        refLines: [{ v: 25, label: "Low water · 25%" }],
+        emptyText: series == null ? "Water-left history unavailable." : "No estimate yet. A new probe needs at least 12 hours in soil.",
       });
     }
 
@@ -2481,7 +2512,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       const bands = marks.map((m, k) => {
         const next = k + 1 < marks.length ? marks[k + 1].t : Infinity;
         const first = points.find(p => p.t > m.t && p.t < next);
-        return { from: m.t, to: Math.min(first ? first.t : m.t + settleMs, next, until), label: "settling period" };
+        return { from: m.t, to: Math.min(first ? first.t : m.t + settleMs, next, until), label: "learning" };
       }).filter(b => b.to > b.from);
       const lastMark = marks.length ? marks[marks.length - 1] : null;
       const settlingNow = lastMark && !points.some(p => p.t > lastMark.t) && until - lastMark.t < settleMs;
@@ -2489,13 +2520,13 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         weekday: "short", hour: "numeric", minute: "2-digit" }) : "";
       renderHistoryChart("historyDryingChart", "historyDryingTooltip", "historyDryingLatest", points, "#a78bfa", "%", {
         from, until, maxGapMs: 3600000, detail, markers, unclamped: true, bands,
-        refLines: [{ v: 100 * line, label: "water-now line " + Math.round(100 * line) + " %" }],
+        refLines: [{ v: 100 * line, label: "Slow drying · " + Math.round(100 * line) + "%" }],
         emptyText: series == null ? "Drying-speed history unavailable."
-          : settlingNow ? "Settling period after the watering: the drying speed starts " + settleEnd + "."
-          : "No drying speed in this range yet. Each cycle sets its starting speed 84 h after the watering.",
+          : settlingNow ? "Learning how fast the soil dries."
+          : "No speed recorded here. Learning takes about 3½ days.",
       });
       $("historyDryingSignal").textContent = settlingNow
-        ? "Settling period: the drying speed starts " + settleEnd + "."
+        ? "Drying speed expected " + settleEnd + "."
         : points.length ? detail(points[points.length - 1]) +
           (points.some(p => p.alertStart) ? " · Orange dots: WATER NOW started." : "") : "";
     }
@@ -3553,7 +3584,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       }
     }
 
-    function renderEditors() {
+    function renderEditors(openIndex = -1) {
       const editorList = $("editorList");
       editorList.innerHTML = "";
       config.cards.forEach((card, index) => {
@@ -3571,33 +3602,64 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
           card.moisture?.temperatureCompensation)
           ? card.moisture.temperatureCompensation
           : "learning";
-        const item = document.createElement("section");
-        item.className = "editor-card";
+        const item = document.createElement("details");
+        item.className = "editor-card plant-edit";
+        item.open = index === openIndex || config.cards.length === 1;
         item.innerHTML = `
-          <div class="editor-head">
-            <div class="editor-title">Plant ${index + 1}</div>
-            <button type="button" class="ghost" data-action="delete" data-index="${index}">Delete</button>
-          </div>
+          <summary><span data-name>${escapeHtml(card.plant || "Plant " + (index + 1))}</span><small>Probe <span data-number>${card.sensor || index + 1}</span></small></summary>
           <div class="fields">
-            <label class="wide">Name<input data-field="plant" data-index="${index}" value="${escapeAttr(card.plant || "")}" maxlength="24"></label>
-            <label>Probe ID<input type="number" min="1" max="16" data-field="sensor" data-index="${index}" value="${card.sensor || index + 1}"></label>
-            <label>Art${artPreview(card.art || "sprout_pot", "editor-art-preview")}<select data-field="art" data-index="${index}">${options(artOptions, card.art || "sprout_pot")}</select></label>
-            <label class="wide">Auto-calibrate (learn moisture range from history)<input type="checkbox" data-field="auto" data-index="${index}" ${autoEnabled ? "checked" : ""}></label>
-            <label class="wide">MSV3 temperature elimination mode<select data-field="temperatureCompensation" data-index="${index}">${options(temperatureCompensationOptions, temperatureCompensation)}</select></label>
-            <label>Preset<select data-field="preset" data-index="${index}" ${autoEnabled ? "disabled" : ""}>${presetOptions(presetName)}</select></label>
-            <label>Dry<input type="number" min="0" max="4095" data-field="dry" data-index="${index}" value="${dry}" ${autoEnabled ? "disabled" : ""}></label>
-            <label>Wet<input type="number" min="0" max="4095" data-field="wet" data-index="${index}" value="${wet}" ${autoEnabled ? "disabled" : ""}></label>
-            ${autoEnabled ? `
-            <label class="wide">Watering timer, days (MSV4; blank = off). WATER NOW this many days after the probe detects a watering, instead of the moisture rule<input type="number" min="1" max="60" step="1" placeholder="off" data-field="waterDays" data-index="${index}" value="${waterDaysValue}"></label>
-            <label class="wide">Water-now line, % of starting drying speed (MSV4; blank = 20; not used while the timer is on)<input type="number" min="5" max="60" step="1" placeholder="20" data-field="waterLine" data-index="${index}" value="${waterLineValue}"></label>
-            <div class="reset-row">
-              <button type="button" class="ghost" data-action="reset-cal" data-index="${index}" data-sensor="${card.sensor || index + 1}">Reset calibration</button>
-              <span class="editor-reset-status" data-reset-status="${index}">Forgets the learned range and starts relearning from now. History charts are unaffected.</span>
-            </div>` : ""}
+            <label class="wide">Plant name<input data-field="plant" data-index="${index}" value="${escapeAttr(card.plant || "")}" maxlength="24"></label>
+            <label>Probe number<input type="number" min="1" max="16" data-field="sensor" data-index="${index}" value="${card.sensor || index + 1}"></label>
+            <label>Plant picture<select data-field="art" data-index="${index}">${options(artOptions, card.art || "sprout_pot")}</select>${artPreview(card.art || "sprout_pot", "editor-art-preview")}</label>
+            <label class="wide auto-choice"><input type="checkbox" data-field="auto" data-index="${index}" ${autoEnabled ? "checked" : ""}>Learn wet and dry levels automatically</label>
+            <div class="wide fields manual-settings ${autoEnabled ? "hidden" : ""}">
+              <p class="wide">Choose a plant type to fill in both readings. For MSV4 watering reminders, turn on automatic learning above.</p>
+              <label class="wide">Plant type<select data-field="preset" data-index="${index}">${presetOptions(presetName)}</select></label>
+              <label>Dry reading<input type="number" min="0" max="4095" data-field="dry" data-index="${index}" value="${dry}"></label>
+              <label>Wet reading<input type="number" min="0" max="4095" data-field="wet" data-index="${index}" value="${wet}"></label>
+            </div>
+            <details class="auto-settings ${autoEnabled ? "" : "hidden"}">
+              <summary>Watering reminders · MSV4</summary>
+              <label>Days after watering<input type="number" min="1" max="60" step="1" placeholder="Use soil readings" data-field="waterDays" data-index="${index}" value="${waterDaysValue}"></label>
+              <p data-timer-help></p>
+              <label class="line-setting">Drying speed for a reminder (%)<input type="number" min="5" max="60" step="1" placeholder="20" data-field="waterLine" data-index="${index}" value="${waterLineValue}">
+                <span>Start with 20%. A higher number can remind you sooner.</span></label>
+            </details>
+            <details>
+              <summary>Advanced settings</summary>
+              <label>Temperature correction · MSV3<select data-field="temperatureCompensation" data-index="${index}">${options(temperatureCompensationOptions, temperatureCompensation)}</select></label>
+              <div class="reset-row auto-settings ${autoEnabled ? "" : "hidden"}">
+                <button type="button" class="ghost" data-action="reset-cal" data-index="${index}" data-sensor="${card.sensor || index + 1}">Reset calibration</button>
+                <span class="editor-reset-status" data-reset-status="${index}">Learn wet and dry levels again from today. Your history stays saved.</span>
+              </div>
+            </details>
+            <button type="button" class="ghost" data-action="delete" data-index="${index}">Remove plant</button>
           </div>
         `;
+        updateEditor(item);
         editorList.appendChild(item);
       });
+    }
+
+    function updateEditor(item) {
+      const field = name => item.querySelector('[data-field="' + name + '"]');
+      const auto = field("auto").checked;
+      const timer = Number(field("waterDays").value) > 0;
+      item.querySelectorAll(".manual-settings input, .manual-settings select").forEach(el => el.disabled = auto);
+      field("waterDays").disabled = !auto;
+      field("waterLine").disabled = !auto || timer;
+      const reset = item.querySelector('[data-action="reset-cal"]');
+      const changed = Number(reset.dataset.sensor) !== Number(field("sensor").value);
+      reset.closest(".reset-row").classList.toggle("hidden", !auto || changed);
+      item.querySelector(".manual-settings").classList.toggle("hidden", auto);
+      item.querySelectorAll(".auto-settings").forEach(el => el.classList.toggle("hidden", !auto));
+      item.querySelector(".line-setting").classList.toggle("hidden", timer);
+      item.querySelector("[data-timer-help]").textContent = timer
+        ? "The timer replaces soil-based reminders. It starts when the probe detects watering. Clear the number to switch back."
+        : "Leave this empty for soil-based reminders. Enter 1–60 days to use a timer after each watering instead.";
+      const n = Number(field("sensor").dataset.index) + 1;
+      item.querySelector("[data-name]").textContent = field("plant").value.trim() || "Plant " + n;
+      item.querySelector("[data-number]").textContent = field("sensor").value || n;
     }
 
     function options(pairs, selected) {
@@ -3702,7 +3764,8 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         moisture: { dry: 120, wet: 175, temperatureCompensation: "learning" }
       });
       syncLayoutWithCards(config);
-      renderEditors();
+      renderEditors(config.cards.length - 1);
+      $("editorList").lastElementChild.querySelector("[data-field=plant]").focus();
       renderStatus();
       renderDiagnostics();
       $("setupNotice").textContent = "Plant added. Save to update the display.";
@@ -3832,6 +3895,9 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     });
     $("addPlantButton").addEventListener("click", addPlantCard);
     $("configForm").addEventListener("submit", saveConfig);
+    $("editorList").addEventListener("input", event => {
+      if (event.target.dataset.field) updateEditor(event.target.closest(".plant-edit"));
+    });
     $("editorList").addEventListener("change", (event) => {
       const input = event.target;
       if (input.dataset.field === "art") {
@@ -3840,8 +3906,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         return;
       }
       if (input.dataset.field === "auto") {
-        config = collectConfig();
-        renderEditors();
+        updateEditor(input.closest(".plant-edit"));
         return;
       }
       if (input.dataset.field !== "preset") return;
@@ -3860,6 +3925,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       const button = event.target.closest("button[data-action='delete']");
       if (!button) return;
       const index = Number(button.dataset.index);
+      if (!confirm("Remove this plant from the display? Save to confirm your changes.")) return;
       config = collectConfig();
       config.cards.splice(index, 1);
       syncLayoutWithCards(config);
