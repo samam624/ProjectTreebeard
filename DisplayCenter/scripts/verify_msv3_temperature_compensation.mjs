@@ -110,7 +110,8 @@ assert.match(
   /state\.gainPerC \* slowExcess \* \(state\.effectiveTempC - state\.referenceTempC\)/,
   "Correction must use the persisted calibration reference, not a hard-coded temperature.",
 );
-assert.match(app, /\["learning", "Learning \(shadow only\)"\]/);
+assert.match(app, /\["learning", "Learn only — keep readings unchanged"\]/);
+assert.match(app, /\["active", "Apply after two daily checks"\]/);
 assert.match(app, /historyTemperatureCompensatedSection/);
 assert.match(app, /TEMPERATURE_COMPENSATION_TREND_TIME_CONSTANT_MS = 12 \* 60 \* 60 \* 1000/);
 assert.match(app, /raw: msv3ReferenceExcessPercent\(r\)/);

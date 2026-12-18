@@ -44,17 +44,19 @@
   ],
   "display_center_receivers": {
     "MSV2088A3104A7AC": {
+      "connection_2026_12_17": {"verified": "2026-12-17", "source": "Maintainer confirms both main and local-only receivers connected for the UI update."},
       "flash_2026_12_15": {
         "verified": "2026-12-15",
         "source": "Maintainer reports today's main receiver flashes included quiet hours (20:00 to 10:00) and the water beacon. Exact build string not supplied."
       },
-      "verified": "2026-12-16",
-      "source": "Chip MAC 28:84:85:46:70:d8 read with esptool on COM16 before the write; standard upload wrapper, flash hash verified; boot serial printed 'Treebeard runtime build 2026-12-16 tempk-033-v1' and joined Wi-Fi. Before: settle-floor-v1 read from /device at 10.0.0.35 on 2026-12-15.",
-      "installed_build": "tempk-033-v1",
+      "verified": "2026-12-17",
+      "source": "Chip MAC 28:84:85:46:70:d8 confirmed on COM16 before upload via arduino_display.ps1. Flash hash verified. At 10.0.0.35 /device returned MSV2088A3104A7AC, Treebeard runtime build 2026-12-17 plant-setup-v1 and localOnly=false. Verified new setup and chart help on /app and page ETag tb-b86c7cdc-238899.",
+      "installed_build": "plant-setup-v1",
       "backlight_test_host": "10.0.0.35",
       "backlight_gate_pullup": "R8, 100 kOhm per the maintainer's Altium schematic."
     },
     "MSV2D89A27858428": {
+      "connection_2026_12_17": {"verified": "2026-12-17", "source": "Maintainer confirms both main and local-only receivers connected for the UI update."},
       "firmware": {
         "verified": "2026-12-16",
         "source": "Chip MAC 28:84:85:27:9a:d8 read with esptool on COM4 before the write; standard upload wrapper (no embedded credentials), flash hash verified; boot serial printed 'Treebeard runtime build 2026-12-16 tempk-033-v1', local-only mode, AP Display-Center. /device not read this time. Before: settle-floor-v1 on 2026-12-15.",
