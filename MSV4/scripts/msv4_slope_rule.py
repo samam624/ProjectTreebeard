@@ -219,14 +219,14 @@ def keep_clock_through_depth(m: dict, events: list) -> tuple[list, set]:
 
 
 def slope_hourly(m: dict, S: dict = SLOPE, level: float | None = None, use_left: bool = True,
-                 depth_clock: bool = True) -> dict:
+                 depth_clock: bool = True, *, water_params: dict = WATER_LEFT) -> dict:
     """Per hour: state ("learning" | "ok" | "water now" | "overdue"), display percent (ok only),
     ratio, water left (shown), and the index of the cycle's watering (None while learning).
     level: the plant's LEVEL (level_of(waterLine)); None = S["LEVEL"]. use_left=False is the rule before
     2026-12-15 (no water-left gate, slope percent on the card); depth_clock=False is water-left-v1 (a depth
     step restarts the clock)."""
     L = S["LEVEL"] if level is None else level
-    wlh = water_left_hourly(m) if use_left else None
+    wlh = water_left_hourly(m, water_params) if use_left else None
     wl = wlh["shown"] if use_left else [None] * len(m["cs"])
     cs, ctx = m["cs"], m["ctx"]
     n = len(cs)
@@ -236,13 +236,16 @@ def slope_hourly(m: dict, S: dict = SLOPE, level: float | None = None, use_left:
     seg_starts = {seg.start for seg in m["segments"]}
     bounds = sorted(waterings | seg_starts)
 
+    # Offline window experiments. Production defaults match SlopeRule.h.
+    width, lag = S.get("WINDOW_H", 24), S.get("LAG_H", 48)
+
     def win(end):
-        v = [cs[j] for j in range(max(0, end - 24), end) if ctx[j] == "soil" and cs[j] is not None]
+        v = [cs[j] for j in range(max(0, end - width), end) if ctx[j] == "soil" and cs[j] is not None]
         return median(v) if len(v) >= S["MIN_PER_WINDOW"] else None
 
     def rate(i):
-        a, b = win(i), win(i - 48)
-        return None if a is None or b is None else (b - a) / 2
+        a, b = win(i), win(i - lag)
+        return None if a is None or b is None else (b - a) / (lag / 24)
 
     state = ["learning"] * n
     percent = [None] * n
