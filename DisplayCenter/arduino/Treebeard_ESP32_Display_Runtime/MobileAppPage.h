@@ -746,7 +746,7 @@ const char TREEBEARD_MOBILE_APP_HTML[] PROGMEM = R"rawliteral(
           <div class="chart-tooltip" id="historyDryingTooltip"><div class="tt-value"></div><div class="tt-time"></div></div>
         </div>
         <div id="historyDryingSignal"></div>
-        <p class="hint">This is the number WATER NOW uses: how fast soil capacitance is falling now (the last 24 h against the 24 h two days earlier), as a percent of the speed 84 h after the watering. WATER NOW when it stays at or below the orange line (this plant's water-now line) for 12 h in a row and water left is at or below 25 %, or 14 days after the watering. The line starts 84 h into each cycle.</p>
+        <p class="hint">This is the number WATER NOW uses: how fast soil capacitance is falling now (the last 24 h against the 24 h two days earlier), as a percent of the speed 84 h after the watering. WATER NOW when it stays at or below the orange line (this plant's water-now line) for 12 h in a row and water left is at or below 25 %, or 14 days after the watering. The shaded settling period is the first 84 h (3.5 days) after each watering: the rule is still measuring the cycle's starting speed, so there is no drying speed to draw yet.</p>
       </section>
 
       <!-- 2026-12-15 (maintainer): third from the top, out of the Device group. On MSV4 this is the blade-tip
@@ -1677,6 +1677,23 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       return "watered " + dayDiff + "d ago";
     }
 
+    // 2026-12-17: the card's watering timer in whole days (1-60), or null: the moisture rule decides.
+    function waterDaysFor(card) {
+      const days = Number(card?.moisture?.waterDays);
+      return Number.isFinite(days) && days > 0 ? Math.max(1, Math.min(60, Math.round(days))) : null;
+    }
+
+    // "water in 4d" / "water in 5h" from the last detected watering; null when it is not known.
+    function waterTimerLeftText(days, autoCal) {
+      let sinceH = null;
+      if (autoCal.lastWateredAtMs != null && autoCal.lastWateredAtMs > 0) sinceH = (Date.now() - autoCal.lastWateredAtMs) / 3600000;
+      else if (autoCal.daysSinceLastWatering != null && autoCal.daysSinceLastWatering >= 0) sinceH = autoCal.daysSinceLastWatering * 24;
+      if (sinceH == null) return null;
+      const left = days * 24 - sinceH;
+      if (!(left > 0)) return null;
+      return left < 24 ? "Water in " + Math.max(1, Math.ceil(left)) + "h" : "Water in " + Math.round(left / 24) + "d";
+    }
+
     function renderStatus() {
       if (!config) return;
       $("statusGrid").innerHTML = config.cards.map((card) => {
@@ -1715,9 +1732,15 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         // A region-calibrated sensor (autoCal.region, the cloud's water-now region) says so below
         // its watering line, as the physical display does (formatMoistureText() in the sketch).
         const waterNow = autoReady && autoCal.region === true && moistPct != null && moistPct < MOISTURE_WATER_LINE_PCT;
+        // 2026-12-17: a card on the watering timer (moisture.waterDays) shows the time left to its next
+        // watering, from the last detected watering, as the physical display does (formatWaterTimer()).
+        const timerDays = waterDaysFor(card);
+        const timerLeft = timerDays && autoReady && autoCal.region === true && !waterNow ? waterTimerLeftText(timerDays, autoCal) : null;
         const moistValueText = reading.moisture == null ? "--" : moistureStale ? "No recent reading" :
-          outOfSoil ? "Not in soil" : uncertain ? "Timing uncertain" : learning ? "Learning · water once to start" : waterNow ? "Water now" : (autoReady && moistPct != null ? moistPct + "%" : String(reading.moisture));
-        const moistureMetric = metric(learning && !outOfSoil ? "Moisture (learning)" : "Moisture", moistValueText, moistPct, false, true, autoReady && autoCal.region === true);
+          outOfSoil ? "Not in soil" : uncertain ? "Timing uncertain" : learning ? "Learning · water once to start" : waterNow ? "Water now" :
+          timerLeft ? timerLeft : (autoReady && moistPct != null ? moistPct + "%" : String(reading.moisture));
+        const metricName = timerDays ? `Watering timer (every ${timerDays} d)` : learning && !outOfSoil ? "Moisture (learning)" : "Moisture";
+        const moistureMetric = metric(metricName, moistValueText, moistPct, false, true, autoReady && autoCal.region === true);
         const wateredNote = autoReady ? (waterNow && autoCal.soonerThanUsual === true
           ? "sooner than usual: " : "") + (wateredAgoText(autoCal.lastWateredAtMs) || "") || null : null;
         const trendNote = autoReady && autoCal.dryBoundTrendingLower;
@@ -2450,13 +2473,31 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         p.left == null ? null : "water left " + Math.round(p.left) + " %",
         waterNowState(p),
       ].filter(Boolean).join(" · ");
+      // 2026-12-17 (maintainer): the break after each watering is the settling period. The rule has no drying speed
+      // until it sets the cycle's starting speed, 84 h after the watering (slope.ts REF_AT_H). Shade each cycle mark
+      // up to its first plotted point, or 84 h, whichever comes first.
+      const settleMs = 84 * 3600000;
+      const marks = (markers || []).slice().sort((a, b) => a.t - b.t);
+      const bands = marks.map((m, k) => {
+        const next = k + 1 < marks.length ? marks[k + 1].t : Infinity;
+        const first = points.find(p => p.t > m.t && p.t < next);
+        return { from: m.t, to: Math.min(first ? first.t : m.t + settleMs, next, until), label: "settling period" };
+      }).filter(b => b.to > b.from);
+      const lastMark = marks.length ? marks[marks.length - 1] : null;
+      const settlingNow = lastMark && !points.some(p => p.t > lastMark.t) && until - lastMark.t < settleMs;
+      const settleEnd = settlingNow ? new Date(lastMark.t + settleMs).toLocaleString([], {
+        weekday: "short", hour: "numeric", minute: "2-digit" }) : "";
       renderHistoryChart("historyDryingChart", "historyDryingTooltip", "historyDryingLatest", points, "#a78bfa", "%", {
-        from, until, maxGapMs: 3600000, detail, markers, unclamped: true,
+        from, until, maxGapMs: 3600000, detail, markers, unclamped: true, bands,
         refLines: [{ v: 100 * line, label: "water-now line " + Math.round(100 * line) + " %" }],
-        emptyText: series == null ? "Drying-speed history unavailable." : "No drying speed in this range yet. Each cycle sets its starting speed 84 h after the watering.",
+        emptyText: series == null ? "Drying-speed history unavailable."
+          : settlingNow ? "Settling period after the watering: the drying speed starts " + settleEnd + "."
+          : "No drying speed in this range yet. Each cycle sets its starting speed 84 h after the watering.",
       });
-      $("historyDryingSignal").textContent = points.length ? detail(points[points.length - 1]) +
-        (points.some(p => p.alertStart) ? " · Orange dots: WATER NOW started." : "") : "";
+      $("historyDryingSignal").textContent = settlingNow
+        ? "Settling period: the drying speed starts " + settleEnd + "."
+        : points.length ? detail(points[points.length - 1]) +
+          (points.some(p => p.alertStart) ? " · Orange dots: WATER NOW started." : "") : "";
     }
 
     // FDC2214 DATA is proportional to 1/sqrt(L*C)/fref. Connected and bare readings in one
@@ -2901,6 +2942,31 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         label.setAttribute("class", "chart-axis");
         label.textContent = formatHistoryTick(t, tSpan);
         svg.appendChild(label);
+      }
+
+      // 2026-12-17 (maintainer: "needs some type of info in the history saying (settling period) ... to explain the
+      // break in the plot"): shaded spans with a label under the cycle-mark labels, drawn under the data.
+      for (const b of chartOptions.bands || []) {
+        const b0 = Math.max(b.from, tMin), b1 = Math.min(b.to, tMax);
+        if (b1 <= b0) continue;
+        const band = document.createElementNS(ns, "rect");
+        band.setAttribute("x", x(b0));
+        band.setAttribute("y", padT);
+        band.setAttribute("width", Math.max(1, x(b1) - x(b0)));
+        band.setAttribute("height", plotH);
+        band.setAttribute("fill", "#9aa4b2");
+        band.setAttribute("fill-opacity", "0.12");
+        svg.appendChild(band);
+        if (x(b1) - x(b0) >= 70) {
+          const bandLabel = document.createElementNS(ns, "text");
+          bandLabel.setAttribute("x", (x(b0) + x(b1)) / 2);
+          bandLabel.setAttribute("y", padT + 26);
+          bandLabel.setAttribute("text-anchor", "middle");
+          bandLabel.setAttribute("class", "chart-axis");
+          bandLabel.style.fill = "#9aa4b2";
+          bandLabel.textContent = b.label;
+          svg.appendChild(bandLabel);
+        }
       }
 
       // 2026-12-15: vertical cycle marks from the cloud (plant-dashboard cycleMarks): solid green where the slope
@@ -3499,6 +3565,8 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         // fallen to this percent of its reference. Blank = the default 20 %.
         const waterLine = Number(card.moisture?.waterLine);
         const waterLineValue = Number.isFinite(waterLine) && waterLine > 0 ? String(waterLine) : "";
+        // 2026-12-17: the watering timer. Days between waterings for this pot; blank = off.
+        const waterDaysValue = waterDaysFor(card) ? String(waterDaysFor(card)) : "";
         const temperatureCompensation = ["off", "learning", "active"].includes(
           card.moisture?.temperatureCompensation)
           ? card.moisture.temperatureCompensation
@@ -3520,7 +3588,8 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
             <label>Dry<input type="number" min="0" max="4095" data-field="dry" data-index="${index}" value="${dry}" ${autoEnabled ? "disabled" : ""}></label>
             <label>Wet<input type="number" min="0" max="4095" data-field="wet" data-index="${index}" value="${wet}" ${autoEnabled ? "disabled" : ""}></label>
             ${autoEnabled ? `
-            <label class="wide">Water-now line, % of starting drying speed (MSV4; blank = 20)<input type="number" min="5" max="60" step="1" placeholder="20" data-field="waterLine" data-index="${index}" value="${waterLineValue}"></label>
+            <label class="wide">Watering timer, days (MSV4; blank = off). WATER NOW this many days after the probe detects a watering, instead of the moisture rule<input type="number" min="1" max="60" step="1" placeholder="off" data-field="waterDays" data-index="${index}" value="${waterDaysValue}"></label>
+            <label class="wide">Water-now line, % of starting drying speed (MSV4; blank = 20; not used while the timer is on)<input type="number" min="5" max="60" step="1" placeholder="20" data-field="waterLine" data-index="${index}" value="${waterLineValue}"></label>
             <div class="reset-row">
               <button type="button" class="ghost" data-action="reset-cal" data-index="${index}" data-sensor="${card.sensor || index + 1}">Reset calibration</button>
               <span class="editor-reset-status" data-reset-status="${index}">Forgets the learned range and starts relearning from now. History charts are unaffected.</span>
@@ -3563,6 +3632,14 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         if (field === "temperatureCompensation") card.moisture.temperatureCompensation = input.value;
         if (field === "dry") card.moisture.dry = Number(input.value || 0);
         if (field === "wet") card.moisture.wet = Number(input.value || 0);
+        if (field === "waterDays") {
+          const days = Number(input.value);
+          if (input.value.trim() !== "" && Number.isFinite(days) && days > 0) {
+            card.moisture.waterDays = Math.round(Math.max(1, Math.min(60, days)));
+          } else {
+            delete card.moisture.waterDays;
+          }
+        }
         if (field === "waterLine") {
           const line = Number(input.value);
           if (input.value.trim() !== "" && Number.isFinite(line) && line > 0) {

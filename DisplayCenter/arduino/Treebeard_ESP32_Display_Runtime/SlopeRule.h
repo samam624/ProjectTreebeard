@@ -1004,6 +1004,7 @@ struct Status
   bool cdAirDefault = false;  // cdAir is DEFAULT_AIR_CD_PF, not this probe's
   // Receiver only: the hour the current measurement period (the run's last segment) starts, NA none.
   double segmentStartHour = NA;
+  int waterDays = 0;          // 2026-12-17: the watering timer's days (applyWaterDays), 0 = slope rule
 };
 
 static inline Status slopeStatus(const Vec<Row>& rows, double storedCdAir, double nowHour,
@@ -1055,6 +1056,51 @@ static inline Status slopeStatus(const Vec<Row>& rows, double storedCdAir, doubl
 
 // JavaScript's Math.round (halves toward +infinity).
 static inline double jsRound(double x) { return std::floor(x + 0.5); }
+
+// 2026-12-17 (maintainer): the WATERING TIMER, slope.ts applyWaterDays. A card with moisture.waterDays
+// keeps the rule's watering detection (lastWateredHour) and drops its dryness verdict: WATER NOW once
+// waterDays days have passed since the last detected watering, OVERDUE overdueAfterH after that. Out of
+// soil stays NOT IN SOIL; no watering seen in this pot reads LEARNING until one.
+static const int WATER_DAYS_MIN = 1;
+static const int WATER_DAYS_MAX = 60;
+
+// slope.ts waterDaysOf: whole days 1..60, or 0 (the timer is off).
+static inline int waterDaysOf(double v)
+{
+  if (!has(v) || !(v > 0)) return 0;
+  const double d = jsRound(v);
+  return (int)std::max((double)WATER_DAYS_MIN, std::min((double)WATER_DAYS_MAX, d));
+}
+
+static inline Status applyWaterDays(Status st, int waterDays, double nowHour, const SlopeParams& S = SlopeParams())
+{
+  if (waterDays <= 0) return st;
+  st.waterDays = waterDays;
+  if (st.outOfSoil || st.reason == REASON_NO_HOURS) return st;
+  if (!has(st.lastWateredHour))
+  {
+    st.ready = false;
+    st.reason = REASON_WAITING;
+    st.learning = true;
+    st.uncertain = false;
+    st.verdict = LEARNING;
+    st.percent = NA;
+    st.ratio = NA;
+    return st;
+  }
+  const double since = nowHour - st.lastWateredHour;
+  const double dueH = (double)waterDays * 24.0;
+  const State verdict = since >= dueH + S.overdueAfterH ? OVERDUE : since >= dueH ? WATER_NOW : OK;
+  st.ready = true;
+  st.reason = REASON_OK;
+  st.learning = false;
+  st.uncertain = false;
+  st.verdict = verdict;
+  st.percent = verdict == OK ? std::max(1.0, std::min(100.0, 100.0 * (1.0 - since / dueH)))
+             : verdict == WATER_NOW ? WATER_NOW_PERCENT : OVERDUE_PERCENT;
+  st.hoursSinceWatering = since;
+  return st;
+}
 
 // slope.ts slopeBounds: dry/wet around the latest reading so the receiver's own
 // percent = (reading - dry) * 100 / (wet - dry) shows the rule's percent and verdict.

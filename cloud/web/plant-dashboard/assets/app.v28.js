@@ -524,13 +524,14 @@ function renderPlant(plant) {
   const reading = plant.reading || {};
   const name = card.plant || "Probe " + (plant.sensor ?? "--");
   const stale = moistureStale(plant.row, reading);
-  const { pct, healthCls: moistureClass, waterNow, learning, uncertain, outOfSoil, region, soonerNote } = resolveMoisture(card, reading, stale);
+  const { pct, healthCls: moistureClass, waterNow, learning, uncertain, outOfSoil, region, soonerNote, timerDays, timerLeft } = resolveMoisture(card, reading, stale);
   const battery = reading.batteryPercent;
   const batteryClass = typeof battery === "number" && battery < 20 ? "danger" : typeof battery === "number" && battery < 50 ? "warn" : "ok";
   const art = card.art || "sprout_pot";
   return '<article class="plant"><div class="plant-head"><div class="plant-title"><h3 class="plant-name">' + escapeHtml(name) + '</h3><div class="meta">Probe ' + escapeHtml(plant.sensor ?? "--") + '</div></div><img class="plant-art" src="' + escapeHtml(artSrc(art)) + '" alt=""></div>' +
-    metric("Moisture", stale ? "No recent reading" : outOfSoil ? "Not in soil" : uncertain ? "Timing uncertain" : learning ? "Learning · water once to start" :
-      String(reading.moisture ?? "--") + " display / " + (waterNow ? "Water now" + soonerNote : String(pct ?? "--") + "%"), moistureClass) +
+    metric(timerDays ? "Watering timer (every " + timerDays + " d)" : "Moisture",
+      stale ? "No recent reading" : outOfSoil ? "Not in soil" : uncertain ? "Timing uncertain" : learning ? "Learning · water once to start" :
+      timerLeft ? timerLeft : String(reading.moisture ?? "--") + " display / " + (waterNow ? "Water now" + soonerNote : String(pct ?? "--") + "%"), moistureClass) +
     bar(pct, moistureClass, region) +
     metric("Battery", battery == null ? "--" : String(battery) + "%", batteryClass) +
     metric("RSSI", String(reading.rssi ?? "--") + " dBm") +
@@ -668,7 +669,29 @@ function resolveMoisture(card, reading, stale = false) {
   const soonerNote = waterNow && autoCal?.soonerThanUsual === true && Number.isFinite(days)
     ? " · only " + (days < 1.5 ? "1 day" : Math.round(days) + " days") + " since watering"
     : "";
-  return { pct, healthCls: healthClass(pct), waterNow, learning, uncertain, outOfSoil, region: autoReady && autoCal.region === true, soonerNote };
+  // 2026-12-17: a card on the watering timer (moisture.waterDays) shows the time left to its next watering,
+  // as the physical display does (formatWaterTimer()).
+  const timerDays = waterDaysFor(card);
+  const timerLeft = timerDays && autoReady && autoCal.region === true && !waterNow && !stale ? waterTimerLeftText(timerDays, autoCal) : null;
+  return { pct, healthCls: healthClass(pct), waterNow, learning, uncertain, outOfSoil, region: autoReady && autoCal.region === true, soonerNote,
+           timerDays, timerLeft };
+}
+
+// The card's watering timer in whole days (1-60), or null: the moisture rule decides.
+function waterDaysFor(card) {
+  const days = Number(card?.moisture?.waterDays);
+  return Number.isFinite(days) && days > 0 ? Math.max(1, Math.min(60, Math.round(days))) : null;
+}
+
+// "Water in 4d" / "Water in 5h" from the last detected watering; null when it is not known or due.
+function waterTimerLeftText(days, autoCal) {
+  let sinceH = null;
+  if (autoCal.lastWateredAtMs != null && autoCal.lastWateredAtMs > 0) sinceH = (Date.now() - autoCal.lastWateredAtMs) / 3600000;
+  else if (autoCal.daysSinceLastWatering != null && autoCal.daysSinceLastWatering >= 0) sinceH = autoCal.daysSinceLastWatering * 24;
+  if (sinceH == null) return null;
+  const left = days * 24 - sinceH;
+  if (!(left > 0)) return null;
+  return left < 24 ? "Water in " + Math.max(1, Math.ceil(left)) + "h" : "Water in " + Math.round(left / 24) + "d";
 }
 
 // pct is signed/unclamped-below-zero - route it through barPercent() for the bar's width,

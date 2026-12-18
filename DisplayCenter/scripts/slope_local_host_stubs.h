@@ -160,6 +160,7 @@ inline portMUX_TYPE historyQueueMux = 0;
 // 2026-12-15: each plant's water-now line from its card (the sketch's cacheTemperatureCompensationModes)
 inline portMUX_TYPE temperatureCompensationMux = 0;
 inline uint8_t cardWaterLinePercent[MAX_SENSOR_ID + 1] = {};
+inline uint8_t cardWaterDays[MAX_SENSOR_ID + 1] = {};   // 2026-12-17 watering timer
 inline uint64_t cloudTimeAnchorEpochMs = 0;
 inline uint32_t cloudTimeAnchorMillis = 0;
 inline volatile bool sensorDataDirty = false;

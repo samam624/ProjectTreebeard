@@ -680,13 +680,31 @@ async function getOrMintShareToken(forceRefresh = false) {
         p.left == null ? null : "water left " + Math.round(p.left) + " %",
         waterNowState(p),
       ].filter(Boolean).join(" · ");
+      // 2026-12-17 (maintainer): the break after each watering is the settling period. The rule has no drying speed
+      // until it sets the cycle's starting speed, 84 h after the watering (slope.ts REF_AT_H). Shade each cycle mark
+      // up to its first plotted point, or 84 h, whichever comes first.
+      const settleMs = 84 * 3600000;
+      const marks = (markers || []).slice().sort((a, b) => a.t - b.t);
+      const bands = marks.map((m, k) => {
+        const next = k + 1 < marks.length ? marks[k + 1].t : Infinity;
+        const first = points.find(p => p.t > m.t && p.t < next);
+        return { from: m.t, to: Math.min(first ? first.t : m.t + settleMs, next, until), label: "settling period" };
+      }).filter(b => b.to > b.from);
+      const lastMark = marks.length ? marks[marks.length - 1] : null;
+      const settlingNow = lastMark && !points.some(p => p.t > lastMark.t) && until - lastMark.t < settleMs;
+      const settleEnd = settlingNow ? new Date(lastMark.t + settleMs).toLocaleString([], {
+        weekday: "short", hour: "numeric", minute: "2-digit" }) : "";
       renderHistoryChart("historyDryingChart", "historyDryingTooltip", "historyDryingLatest", points, "#a78bfa", "%", {
-        from, until, maxGapMs: 3600000, detail, markers, unclamped: true,
+        from, until, maxGapMs: 3600000, detail, markers, unclamped: true, bands,
         refLines: [{ v: 100 * line, label: "water-now line " + Math.round(100 * line) + " %" }],
-        emptyText: series == null ? "Drying-speed history unavailable." : "No drying speed in this range yet. Each cycle sets its starting speed 84 h after the watering.",
+        emptyText: series == null ? "Drying-speed history unavailable."
+          : settlingNow ? "Settling period after the watering: the drying speed starts " + settleEnd + "."
+          : "No drying speed in this range yet. Each cycle sets its starting speed 84 h after the watering.",
       });
-      $("historyDryingSignal").textContent = points.length ? detail(points[points.length - 1]) +
-        (points.some(p => p.alertStart) ? " · Orange dots: WATER NOW started." : "") : "";
+      $("historyDryingSignal").textContent = settlingNow
+        ? "Settling period: the drying speed starts " + settleEnd + "."
+        : points.length ? detail(points[points.length - 1]) +
+          (points.some(p => p.alertStart) ? " · Orange dots: WATER NOW started." : "") : "";
     }
 
     // FDC2214 DATA is proportional to 1/sqrt(L*C)/fref. Connected and bare readings in one
@@ -1131,6 +1149,31 @@ async function getOrMintShareToken(forceRefresh = false) {
         label.setAttribute("class", "chart-axis");
         label.textContent = formatHistoryTick(t, tSpan);
         svg.appendChild(label);
+      }
+
+      // 2026-12-17 (maintainer: "needs some type of info in the history saying (settling period) ... to explain the
+      // break in the plot"): shaded spans with a label under the cycle-mark labels, drawn under the data.
+      for (const b of chartOptions.bands || []) {
+        const b0 = Math.max(b.from, tMin), b1 = Math.min(b.to, tMax);
+        if (b1 <= b0) continue;
+        const band = document.createElementNS(ns, "rect");
+        band.setAttribute("x", x(b0));
+        band.setAttribute("y", padT);
+        band.setAttribute("width", Math.max(1, x(b1) - x(b0)));
+        band.setAttribute("height", plotH);
+        band.setAttribute("fill", "#9aa4b2");
+        band.setAttribute("fill-opacity", "0.12");
+        svg.appendChild(band);
+        if (x(b1) - x(b0) >= 70) {
+          const bandLabel = document.createElementNS(ns, "text");
+          bandLabel.setAttribute("x", (x(b0) + x(b1)) / 2);
+          bandLabel.setAttribute("y", padT + 26);
+          bandLabel.setAttribute("text-anchor", "middle");
+          bandLabel.setAttribute("class", "chart-axis");
+          bandLabel.style.fill = "#9aa4b2";
+          bandLabel.textContent = b.label;
+          svg.appendChild(bandLabel);
+        }
       }
 
       // 2026-12-15: vertical cycle marks from the cloud (plant-dashboard cycleMarks): solid green where the slope

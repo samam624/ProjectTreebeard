@@ -72,9 +72,45 @@ export function levelOf(waterLinePercent: unknown): number {
   return Math.max(5, Math.min(60, v)) / 100;
 }
 
-// The receiver's "lines" query value, "sensor:percent" pairs separated by commas, as a map. Malformed pairs
-// are skipped (that plant keeps the default).
-export function parseWaterLines(value: string | null): Map<number, number> {
+// 2026-12-17 (maintainer): WATERING-TIMER mode. "the sensor can detect waterings with 100% certainty from
+// the data ive seen so far. The issue comes in telling when the soil is 'dry' for that pot at that time
+// under random conditions." A card with moisture.waterDays set keeps the rule's watering detection (the
+// cycle start below: depth steps, pot moves and air hours handled exactly as for the slope rule) and drops
+// its dryness verdict: WATER NOW once waterDays days have passed since the last detected watering, OVERDUE
+// OVERDUE_AFTER_H after that. Set once per pot; nothing to log per watering.
+export const WATER_DAYS = { MIN: 1, MAX: 60 };
+
+// The card's moisture.waterDays as whole days (1..60), or null: the timer is off and the slope rule runs.
+export function waterDaysOf(value: unknown): number | null {
+  const v = typeof value === "number" ? value
+    : typeof value === "string" && value.trim() !== "" ? Number(value)
+    : NaN;
+  if (!Number.isFinite(v) || v <= 0) return null;
+  return Math.max(WATER_DAYS.MIN, Math.min(WATER_DAYS.MAX, Math.round(v)));
+}
+
+// The slope rule's status turned into the timer's. Out of soil stays NOT IN SOIL (the probe cannot see
+// a watering there); no watering seen since the probe went into this pot reads LEARNING until one.
+export function applyWaterDays(st: SlopeStatus, waterDays: number | null, nowHour: number, S = SLOPE): SlopeStatus {
+  if (waterDays === null) return st;
+  const timer = { ...st, waterDays };
+  if (st.outOfSoil || st.reason === "no hours") return timer;
+  if (st.lastWateredHour === null) {
+    return { ...timer, ready: false, reason: "waiting for a watering", learning: true, uncertain: false,
+             verdict: null, percent: null, ratio: null };
+  }
+  const since = nowHour - st.lastWateredHour;
+  const dueH = waterDays * 24;
+  const verdict = since >= dueH + S.OVERDUE_AFTER_H ? "overdue" : since >= dueH ? "water now" : "ok";
+  // While "ok" the bar is the time left: 100 % just after the watering, 1 % in the hour before it is due.
+  const percent = verdict === "ok" ? Math.max(1, Math.min(100, 100 * (1 - since / dueH)))
+    : verdict === "water now" ? WATER_NOW_PERCENT : OVERDUE_PERCENT;
+  return { ...timer, ready: true, reason: "ok", learning: false, uncertain: false, verdict, percent,
+           hoursSinceWatering: since };
+}
+
+// "sensor:value" pairs separated by commas, as a map. Malformed pairs are skipped.
+function parseSensorPairs(value: string | null): Map<number, number> {
   const out = new Map<number, number>();
   if (!value) return out;
   for (const pair of value.split(",").slice(0, 32)) {
@@ -85,6 +121,16 @@ export function parseWaterLines(value: string | null): Map<number, number> {
     if (sensor >= 1 && sensor <= 255 && percent > 0 && !out.has(sensor)) out.set(sensor, percent);
   }
   return out;
+}
+
+// The receiver's "lines" query value ("sensor:percent"); a plant left out keeps the default.
+export function parseWaterLines(value: string | null): Map<number, number> {
+  return parseSensorPairs(value);
+}
+
+// The receiver's "days" query value ("sensor:days", 2026-12-17); a plant left out runs the slope rule.
+export function parseWaterDays(value: string | null): Map<number, number> {
+  return parseSensorPairs(value);
 }
 
 export type WaterLeftHourly = {
@@ -339,6 +385,7 @@ export type SlopeStatus = {
   hoursSinceWatering: number | null;
   cdAir: number | null;
   cdAirSource: "stored" | "auto" | "default" | "none";
+  waterDays?: number | null;       // 2026-12-17: the watering timer's days when the card has one (applyWaterDays)
 };
 
 // 2026-12-09 (maintainer): the air Cd every MSV4 probe falls back to when it has none of its own (no
@@ -420,7 +467,9 @@ export function slopeBounds(status: SlopeStatus, latestReading: number | null): 
 // The row the receivers and the dashboard read: the same names region.ts and water-balance.ts rows
 // use, so every receiver build already shows it (ready + bounds; LEARNING / UNCERTAIN when not ready).
 // waterLinePercent: the card's moisture.waterLine from the receiver's config (undefined: default 20 %).
-export function slopeAutoCalRow(raw: BalanceRawSensor, nowMs: number, verbose = false, waterLinePercent?: unknown) {
+// waterDays: the card's moisture.waterDays (undefined: no timer, the slope rule decides).
+export function slopeAutoCalRow(raw: BalanceRawSensor, nowMs: number, verbose = false, waterLinePercent?: unknown,
+                                waterDays?: unknown) {
   const rows = balanceRowsFrom(raw);
   const nowHour = Math.floor(nowMs / 3600000);
   // 2026-12-08 review: the air hours before the first insertion, served separately so a calibration
@@ -428,8 +477,9 @@ export function slopeAutoCalRow(raw: BalanceRawSensor, nowMs: number, verbose = 
   const earlierAirCd = Array.isArray(raw.airRows) && raw.airRows.length
     ? autoAirCd(balanceRowsFrom({ ...raw, balanceRows: raw.airRows }))
     : null;
-  const status = slopeStatus(rows, raw.airCdPf === null || raw.airCdPf === undefined ? null : Number(raw.airCdPf), nowHour,
+  const slopeOnly = slopeStatus(rows, raw.airCdPf === null || raw.airCdPf === undefined ? null : Number(raw.airCdPf), nowHour,
                              earlierAirCd, levelOf(waterLinePercent));
+  const status = applyWaterDays(slopeOnly, waterDaysOf(waterDays), nowHour);
   const latest = latestShownMoisture(raw);
   const bounds = slopeBounds(status, latest);
   const ready = status.ready && bounds !== null;
@@ -466,5 +516,6 @@ export function slopeAutoCalRow(raw: BalanceRawSensor, nowMs: number, verbose = 
     slopeCdAir: status.cdAir,
     slopeCdAirSource: status.cdAirSource,
     slopeLatestMoisture: latest,
+    slopeWaterDays: status.waterDays ?? null,
   };
 }

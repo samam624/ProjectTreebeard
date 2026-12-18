@@ -132,6 +132,7 @@ static void scenarioAirMedian();
 static void scenarioInterruptedSave(bool powerCut);
 static void scenarioClockWithoutProbe();
 static void scenarioDefaultAir();
+static void scenarioWaterTimer();
 static void scenarioKeptTime();
 
 int main(int argc, char** argv)
@@ -228,6 +229,7 @@ int main(int argc, char** argv)
   scenarioClockWithoutProbe();
   scenarioDefaultAir();
   scenarioKeptTime();
+  scenarioWaterTimer();
 
   printf(failures ? "%d check(s) failed\n" : "SlopeLocal.h host test: all checks passed\n", failures);
   return failures ? 1 : 0;
@@ -253,16 +255,22 @@ static bool sameAsRule()
   return sl.reason == st.reason && (!st.ready || sl.verdict == st.verdict);
 }
 
-// 6 h in air, then soil watered on days 3, 10 and 17, until `days`.
+// 6 h in air, then soil watered on days 3, 10 and 17, until `days`. Called again with a later `days`,
+// it carries on from where it stopped (insertion only the first time).
+static int plantNextWater = -1;
 static void plantAndRun(double days)
 {
-  for (int k = 0; k < 36; k++) step(true);
-  w = 0.95;
+  if (realHours == 0) plantNextWater = -1;
+  if (plantNextWater < 0)
+  {
+    for (int k = 0; k < 36; k++) step(true);
+    w = 0.95;
+    plantNextWater = 0;
+  }
   const int waterDays[] = {3, 10, 17};
-  int nextWater = 0;
   while (realHours < days * 24)
   {
-    if (nextWater < 3 && realHours >= waterDays[nextWater] * 24.0) { w = 1.0; nextWater++; }
+    if (plantNextWater < 3 && realHours >= waterDays[plantNextWater] * 24.0) { w = 1.0; plantNextWater++; }
     step(false);
   }
 }
@@ -461,4 +469,46 @@ static void scenarioKeptTime()
   restart(1.0);
   step(false);
   CHECK(keptTime(err) && std::llabs(err) < 180000, "kept time: survives a power cut during the save (%lld s)", (long long)(err / 1000));
+}
+
+// 2026-12-17 (maintainer): the watering timer. A 5-day timer on the same simulated pot (waterings on
+// days 3, 10 and 17): LEARNING until the first watering is detected, then WATER NOW 5 days after each
+// watering whatever the drying rate says, OVERDUE 48 h after that, and still OVERDUE on day 50, after
+// the day-17 watering has left the 30-day record.
+static void scenarioWaterTimer()
+{
+  fresh();
+  cardWaterDays[SENSOR] = 5;
+  plantAndRun(2.5);
+  CHECK(!slot()->answer.ready && slot()->reason == slope_rule::REASON_WAITING,
+        "timer: LEARNING before the first watering, not %s", verdictName());
+  plantAndRun(4);
+  const SlopeSlot* sl = slot();
+  CHECK(sl->answer.ready && sl->verdict == slope_rule::OK, "timer: OK the day after the watering, not %s", verdictName());
+  CHECK(std::fabs(sl->answer.daysSinceLastWatering - 1.0f) < 0.1f, "timer: watered %.2f days ago, not ~1", sl->answer.daysSinceLastWatering);
+  CHECK(std::fabs(sl->percent - 80.0f) < 2.5f, "timer: 4 of 5 days left reads ~80 %%, not %.1f", sl->percent);
+  plantAndRun(7.9);
+  CHECK(slot()->answer.ready && slot()->verdict == slope_rule::OK, "timer: still OK at 4.9 days, not %s", verdictName());
+  plantAndRun(8.1);
+  CHECK(slot()->answer.ready && slot()->verdict == slope_rule::WATER_NOW, "timer: WATER NOW at 5.1 days, not %s", verdictName());
+  plantAndRun(11);
+  CHECK(slot()->answer.ready && slot()->verdict == slope_rule::OK, "timer: the day-10 watering restarts it, not %s", verdictName());
+  plantAndRun(23.9);
+  CHECK(slot()->answer.ready && slot()->verdict == slope_rule::WATER_NOW, "timer: WATER NOW 6.9 days after day 17, not %s", verdictName());
+  plantAndRun(24.1);
+  CHECK(slot()->answer.ready && slot()->verdict == slope_rule::OVERDUE, "timer: OVERDUE 7.1 days after day 17, not %s", verdictName());
+  int notOverdue = 0;
+  while (realHours < 50 * 24)
+  {
+    step(false);
+    if (!(slot()->answer.ready && slot()->verdict == slope_rule::OVERDUE)) notOverdue++;
+  }
+  CHECK(slot()->truncated, "timer: the record rolled past 30 days");
+  CHECK(notOverdue == 0, "timer: OVERDUE through day 50 (%d ten-minute answers were not)", notOverdue);
+  CHECK(std::fabs(slot()->answer.daysSinceLastWatering - 33.0f) < 0.2f, "timer: watered %.2f days ago on day 50, not ~33",
+        slot()->answer.daysSinceLastWatering);
+  // Off again: the slope rule's own answer.
+  cardWaterDays[SENSOR] = 0;
+  for (int k = 0; k < 12; k++) step(false);
+  CHECK(sameAsRule(), "timer off: the rule's own answer again (%s)", verdictName());
 }

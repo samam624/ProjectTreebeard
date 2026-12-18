@@ -37,7 +37,7 @@
 // own date/suffix rather than reusing the 2026-08-31 one, so the two prefixes never describe
 // the same tag - every historical record at or before 2026-08-31 legitimately reads
 // "MSV2 runtime build ..." because that is what those binaries actually reported.
-#define TREEBEARD_BUILD_TAG "Treebeard runtime build 2026-12-16 page-gzip-v1"
+#define TREEBEARD_BUILD_TAG "Treebeard runtime build 2026-12-17 water-timer-v1"
 
 #ifndef TREEBEARD_FORCE_WIFI_SETUP
 #define TREEBEARD_FORCE_WIFI_SETUP 0
@@ -1374,6 +1374,13 @@ BeaconCardMode beaconCardModes[MAX_SENSOR_ID + 1] = {};
 uint8_t cardWaterLinePercent[MAX_SENSOR_ID + 1] = {};
 const uint8_t WATER_LINE_MIN_PERCENT = 5;
 const uint8_t WATER_LINE_MAX_PERCENT = 60;
+// 2026-12-17 (maintainer): the WATERING TIMER. A card with moisture.waterDays (1-60) skips the slope
+// rule's dryness verdict: WATER NOW once that many days have passed since the last watering the probe
+// detected (slope.ts / SlopeRule.h applyWaterDays). 0 = off. Sent to the cloud as &days= on the autocal
+// pull and read by SlopeLocal.h, so both paths time it the same. Guarded by temperatureCompensationMux.
+uint8_t cardWaterDays[MAX_SENSOR_ID + 1] = {};
+const uint8_t WATER_DAYS_MIN = 1;
+const uint8_t WATER_DAYS_MAX = 60;
 // runCloudAutoCalPull() writes on the cloud task while rendering, /data serialization,
 // and BLE packet handling read on other tasks/cores. Treat each state as one
 // record for the same reason as sensors[].
@@ -1716,6 +1723,7 @@ void cacheTemperatureCompensationModes(JsonVariantConst config)
   uint8_t nextModes[MAX_SENSOR_ID + 1];
   BeaconCardMode nextCards[MAX_SENSOR_ID + 1] = {};
   uint8_t nextLines[MAX_SENSOR_ID + 1] = {};
+  uint8_t nextDays[MAX_SENSOR_ID + 1] = {};
   for (uint8_t sensorId = 0; sensorId <= MAX_SENSOR_ID; sensorId++)
   {
     // Shadow learning is safe for existing configurations because it never changes the
@@ -1740,12 +1748,19 @@ void cacheTemperatureCompensationModes(JsonVariantConst config)
     {
       nextLines[sensorId] = (uint8_t)lroundf(constrain(line, (float)WATER_LINE_MIN_PERCENT, (float)WATER_LINE_MAX_PERCENT));
     }
+    // The watering timer, the same way: the first card that sets one wins. Rounded like slope.ts waterDaysOf.
+    const float days = moisture["waterDays"] | 0.0f;
+    if (nextDays[sensorId] == 0 && isfinite(days) && days > 0)
+    {
+      nextDays[sensorId] = (uint8_t)constrain((long)floorf(days + 0.5f), (long)WATER_DAYS_MIN, (long)WATER_DAYS_MAX);
+    }
   }
 
   portENTER_CRITICAL(&temperatureCompensationMux);
   memcpy(temperatureCompensationMode, nextModes, sizeof(nextModes));
   memcpy(beaconCardModes, nextCards, sizeof(nextCards));
   memcpy(cardWaterLinePercent, nextLines, sizeof(nextLines));
+  memcpy(cardWaterDays, nextDays, sizeof(nextDays));
   portEXIT_CRITICAL(&temperatureCompensationMux);
 }
 
@@ -3010,6 +3025,8 @@ struct PlantArtSlot
   bool lastMoisturePending = false;
   bool lastMoistureUncertain = false;
   bool lastMoistureOutOfSoil = false;
+  // 2026-12-17: the watering timer's "Water in 4d" changes with the clock, not with the reading.
+  char lastMoistureText[16] = "";
   uint16_t lastMoistureColor = 0;
   uint8_t lastBatteryPct = 0;
   // MSV3-only, nullable - a probe without board-temp diagnostics (every MSV2 sensor, or an
@@ -3053,7 +3070,8 @@ struct PlantArtSlot
 // up here (not next to computeDetailStats()/drawPlantCardDetail() where it's actually used)
 // for the same reason as the DashboardGrid/PlantArtSlot prototypes below - see that comment.
 // Room for a card's moisture text: "NOT IN SOIL" (formatMoistureText()) is the longest, 11 characters.
-const size_t MOISTURE_TEXT_SIZE = 12;
+const size_t MOISTURE_TEXT_SIZE = 16;   // 2026-12-17: "Water in 60d" (12) needs more than "NOT IN SOIL"
+static_assert(MOISTURE_TEXT_SIZE <= sizeof(PlantArtSlot::lastMoistureText), "the slot caches the whole moisture text");
 
 // The brightness hold window's geometry, shared by its paint and its touch hit-tests (see
 // brightnessOverlayLayout()). Defined up here so the Arduino-generated prototype of a function
@@ -7055,6 +7073,7 @@ const uint8_t MOISTURE_BAR_NEGATIVE_WIDTH_PERCENT = 30;
 //   NOT IN SOIL    auto on, an MSV4 probe's latest readings are in air (LEARNING once it is back)
 //   UNCERTAIN      auto on, the probe was disturbed after learning; until the next watering
 //   WATER NOW      below the learned watering line (the warning colour arrives with it)
+//   Water in 4d    a card on the watering timer (moisture.waterDays, 2026-12-17) while not yet due
 //   a percent      once learned; the raw number when auto is off
 const char MOISTURE_WATER_NOW_TEXT[] = "WATER NOW";
 const char MOISTURE_LEARNING_TEXT[] = "LEARNING";
@@ -7072,8 +7091,32 @@ bool moistureStale(const SensorReading* reading)
   return reading == nullptr || !reading->moistureSeen || (millis() - reading->lastMoistureMs > staleSeconds * 1000UL);
 }
 
+const char MOISTURE_TIMER_PREFIX[] = "Water in ";
+
+// 2026-12-17: a card on the watering timer shows the time left to its next watering, from the last
+// detected watering (cloud or SlopeLocal.h answer) plus the time since that answer arrived. Hours
+// under a day, whole days (nearest) after. False when the card has no timer, nothing is known yet, or
+// the time is up (the answer's bounds already say WATER NOW, or will at the next run in <= 10 min).
+bool formatWaterTimer(uint16_t sensorId, char* out, size_t outSize)
+{
+  if (sensorId == 0 || sensorId > MAX_SENSOR_ID) return false;
+  portENTER_CRITICAL(&temperatureCompensationMux);
+  const uint8_t days = cardWaterDays[sensorId];
+  portEXIT_CRITICAL(&temperatureCompensationMux);
+  if (days == 0) return false;
+  AutoCalState learned;
+  if (!copyAutoCalState((uint8_t)sensorId, learned)) return false;
+  if (!learned.ready || learned.daysSinceLastWatering < 0.0f || learned.pulledAtMillis == 0) return false;
+  const double since = (double)learned.daysSinceLastWatering * 24.0 + (double)(uint32_t)(millis() - learned.pulledAtMillis) / 3600000.0;
+  const double left = (double)days * 24.0 - since;
+  if (!(left > 0.0)) return false;
+  if (left < 24.0) snprintf(out, outSize, "%s%ldh", MOISTURE_TIMER_PREFIX, max(1L, (long)ceil(left)));
+  else snprintf(out, outSize, "%s%ldd", MOISTURE_TIMER_PREFIX, (long)floor(left / 24.0 + 0.5));
+  return true;
+}
+
 void formatMoistureText(char* out, size_t outSize, bool stale, bool calibrated, bool region, bool pending, bool uncertain,
-                        bool outOfSoil, int16_t percent, uint16_t rawMoisture)
+                        bool outOfSoil, int16_t percent, uint16_t rawMoisture, uint16_t sensorId)
 {
   if (stale)
   {
@@ -7095,6 +7138,10 @@ void formatMoistureText(char* out, size_t outSize, bool stale, bool calibrated, 
   {
     strlcpy(out, MOISTURE_WATER_NOW_TEXT, outSize);
   }
+  else if (calibrated && region && formatWaterTimer(sensorId, out, outSize))
+  {
+    // the watering timer's time left, written by formatWaterTimer()
+  }
   else if (calibrated)
   {
     // percent is already signed (moisturePercent() is unclamped below zero).
@@ -7112,7 +7159,8 @@ bool moistureRowShowsLabel(const char* moistureText)
 {
   return moistureText == nullptr || (strcmp(moistureText, MOISTURE_WATER_NOW_TEXT) != 0 &&
     strcmp(moistureText, MOISTURE_LEARNING_TEXT) != 0 && strcmp(moistureText, MOISTURE_UNCERTAIN_TEXT) != 0 &&
-    strcmp(moistureText, MOISTURE_OUT_OF_SOIL_TEXT) != 0);
+    strcmp(moistureText, MOISTURE_OUT_OF_SOIL_TEXT) != 0 &&
+    strncmp(moistureText, MOISTURE_TIMER_PREFIX, sizeof(MOISTURE_TIMER_PREFIX) - 1) != 0);
 }
 
 // Moisture semantics: 0-100 (the full learned dry-to-wet range) is normal, exactly as it has
@@ -7809,7 +7857,7 @@ void drawPlantCard(
   // Auto-cal-derived bounds in use: show percent instead of the raw sensor value, as a
   // visual "calibration done" signal (see docs/STATUS_HANDOFF.md's redesign item 5).
   char moistureText[MOISTURE_TEXT_SIZE];
-  formatMoistureText(moistureText, sizeof(moistureText), stale, calibrated, region, pending, uncertain, outOfSoil, moisturePct, stale ? 0 : reading->moisture);
+  formatMoistureText(moistureText, sizeof(moistureText), stale, calibrated, region, pending, uncertain, outOfSoil, moisturePct, stale ? 0 : reading->moisture, sensorId);
 
   if (h < 76)
   {
@@ -7864,14 +7912,15 @@ void drawPlantCardDataOnly(PlantArtSlot& slot)
   tft.drawRoundRect(x, y, w, h, 5, stale ? slot.mutedColor : moistureColor);
 
   char moistureText[MOISTURE_TEXT_SIZE];
-  formatMoistureText(moistureText, sizeof(moistureText), stale, slot.calibrated, slot.region, slot.pending, slot.uncertain, slot.outOfSoil, moisturePct, stale ? 0 : reading->moisture);
+  formatMoistureText(moistureText, sizeof(moistureText), stale, slot.calibrated, slot.region, slot.pending, slot.uncertain, slot.outOfSoil, moisturePct, stale ? 0 : reading->moisture, slot.sensorId);
 
   const bool moistureValueChanged = !slot.metricsInitialized || stale != slot.lastMoistureStale ||
     slot.calibrated != slot.lastMoistureCalibrated ||
     slot.region != slot.lastMoistureRegion ||
     slot.pending != slot.lastMoisturePending || slot.uncertain != slot.lastMoistureUncertain ||
     slot.outOfSoil != slot.lastMoistureOutOfSoil ||
-    (!stale && (reading->moisture != slot.lastMoistureRaw || moisturePct != slot.lastMoisturePct));
+    (!stale && (reading->moisture != slot.lastMoistureRaw || moisturePct != slot.lastMoisturePct)) ||
+    strcmp(moistureText, slot.lastMoistureText) != 0;
   const bool moistureColorChanged = moistureColor != slot.lastMoistureColor;
   const bool batteryValueChanged = !slot.metricsInitialized || batteryPct != slot.lastBatteryPct;
 
@@ -7891,6 +7940,7 @@ void drawPlantCardDataOnly(PlantArtSlot& slot)
     slot.lastMoisturePending = slot.pending;
     slot.lastMoistureUncertain = slot.uncertain;
     slot.lastMoistureOutOfSoil = slot.outOfSoil;
+    strlcpy(slot.lastMoistureText, moistureText, sizeof(slot.lastMoistureText));
     slot.lastMoistureColor = moistureColor;
     slot.lastBatteryPct = batteryPct;
     return;
@@ -7967,6 +8017,7 @@ void drawPlantCardDataOnly(PlantArtSlot& slot)
   slot.lastMoisturePending = slot.pending;
   slot.lastMoistureUncertain = slot.uncertain;
   slot.lastMoistureOutOfSoil = slot.outOfSoil;
+  strlcpy(slot.lastMoistureText, moistureText, sizeof(slot.lastMoistureText));
   slot.lastMoistureColor = moistureColor;
   slot.lastBatteryPct = batteryPct;
 }
@@ -8124,7 +8175,7 @@ void computeDetailStats(PlantArtSlot& slot, PlantDetailStats& s)
     s.moistureColor = applyLowMoistureBlink(s.moistureColor, slot.dangerColor, slot.mutedColor);
   }
   s.batteryColor = batteryHealthColor(s.batteryPct, slot.activeColor, slot.warningColor, slot.dangerColor, slot.mutedColor);
-  formatMoistureText(s.moistureText, sizeof(s.moistureText), s.stale, slot.calibrated, slot.region, slot.pending, slot.uncertain, slot.outOfSoil, s.moisturePct, s.rawMoisture);
+  formatMoistureText(s.moistureText, sizeof(s.moistureText), s.stale, slot.calibrated, slot.region, slot.pending, slot.uncertain, slot.outOfSoil, s.moisturePct, s.rawMoisture, slot.sensorId);
   s.hasSignal = reading != nullptr && reading->seen;
   const int rssi = s.hasSignal ? reading->rssi : 0;
   s.signalColor = !s.hasSignal ? slot.mutedColor : (rssi >= -75 ? slot.activeColor : (rssi >= -90 ? slot.warningColor : slot.dangerColor));
@@ -8225,6 +8276,7 @@ void seedDetailCache(PlantArtSlot& slot, const PlantDetailStats& s)
   slot.lastMoisturePending = slot.pending;
   slot.lastMoistureUncertain = slot.uncertain;
   slot.lastMoistureOutOfSoil = slot.outOfSoil;
+  strlcpy(slot.lastMoistureText, s.moistureText, sizeof(slot.lastMoistureText));
   slot.lastMoistureColor = s.moistureColor;
   slot.lastBatteryPct = s.batteryPct;
   seedDetailDiagnosticCache(slot, s);
@@ -8454,7 +8506,8 @@ void drawPlantCardDetailDataOnly(PlantArtSlot& slot)
     slot.region != slot.lastMoistureRegion ||
     slot.pending != slot.lastMoisturePending || slot.uncertain != slot.lastMoistureUncertain ||
     slot.outOfSoil != slot.lastMoistureOutOfSoil ||
-    (!s.stale && (s.rawMoisture != slot.lastMoistureRaw || s.moisturePct != slot.lastMoisturePct));
+    (!s.stale && (s.rawMoisture != slot.lastMoistureRaw || s.moisturePct != slot.lastMoisturePct)) ||
+    strcmp(s.moistureText, slot.lastMoistureText) != 0;
   const bool moistureColorChanged = s.moistureColor != slot.lastMoistureColor;
   const bool batteryValueChanged = !slot.metricsInitialized || s.batteryPct != slot.lastBatteryPct;
 
@@ -9693,6 +9746,7 @@ String snapshotJsonWithHistory(const PendingHistoryReading* historyBatch, size_t
           int wet = card["wet"] | 175;
           bool autoCalEnabled = false;
           float waterLine = 0;
+          float waterDays = 0;
           const char* temperatureCompensationSetting = "learning";
           if (!sourceMoisture.isNull())
           {
@@ -9700,6 +9754,7 @@ String snapshotJsonWithHistory(const PendingHistoryReading* historyBatch, size_t
             wet = sourceMoisture["wet"] | wet;
             autoCalEnabled = sourceMoisture["auto"] | false;
             waterLine = sourceMoisture["waterLine"] | 0.0f;
+            waterDays = sourceMoisture["waterDays"] | 0.0f;
             temperatureCompensationSetting =
                 sourceMoisture["temperatureCompensation"] | "learning";
           }
@@ -9709,6 +9764,7 @@ String snapshotJsonWithHistory(const PendingHistoryReading* historyBatch, size_t
           moisture["auto"] = autoCalEnabled;
           moisture["temperatureCompensation"] = temperatureCompensationSetting;
           if (isfinite(waterLine) && waterLine > 0) moisture["waterLine"] = waterLine;
+          if (isfinite(waterDays) && waterDays > 0) moisture["waterDays"] = waterDays;
         }
       }
     }
@@ -10740,6 +10796,21 @@ void runCloudAutoCalPull(uint32_t now)
       autoCalUrl += firstLine ? "&lines=" : "%2C";
       autoCalUrl += String((unsigned)sensorId) + "%3A" + String((unsigned)lines[sensorId]);
       firstLine = false;
+    }
+  }
+  // 2026-12-17: the plants on the watering timer, "&days=11:7" (slope.ts parseWaterDays).
+  {
+    uint8_t days[MAX_SENSOR_ID + 1];
+    portENTER_CRITICAL(&temperatureCompensationMux);
+    memcpy(days, cardWaterDays, sizeof(days));
+    portEXIT_CRITICAL(&temperatureCompensationMux);
+    bool firstDays = true;
+    for (uint8_t sensorId = 1; sensorId <= MAX_SENSOR_ID; sensorId++)
+    {
+      if (!days[sensorId]) continue;
+      autoCalUrl += firstDays ? "&days=" : "%2C";
+      autoCalUrl += String((unsigned)sensorId) + "%3A" + String((unsigned)days[sensorId]);
+      firstDays = false;
     }
   }
 

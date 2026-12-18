@@ -593,6 +593,7 @@ static void slopeRunSlot(int s, int32_t nowHour, const SlopeSample* current, int
   // 2026-12-15: the plant's water-now line, from its card (moisture.waterLine percent; 0 = default 20 %).
   portENTER_CRITICAL(&temperatureCompensationMux);
   const uint8_t waterLine = cardWaterLinePercent[slot.sensorId];
+  const uint8_t waterDays = cardWaterDays[slot.sensorId];   // 2026-12-17: the watering timer, 0 = off
   portEXIT_CRITICAL(&temperatureCompensationMux);
   slope_rule::SlopeParams P;
   P.level = slope_rule::levelOf(waterLine ? (double)waterLine : slope_rule::NA);
@@ -647,6 +648,19 @@ static void slopeRunSlot(int s, int32_t nowHour, const SlopeSample* current, int
   {
     slot.lastWateringHour = (int32_t)st.lastWateredHour;
     slot.dirty = true;
+  }
+  // 2026-12-17: the watering timer (slope.ts / SlopeRule.h applyWaterDays). Run after the bookkeeping
+  // above, so a watering that has left the 30-day record still times the pot: the rule sees no watering in
+  // what is left (it may even run its backstop from the record's edge), where the cloud, keeping every
+  // hour, still sees that watering. A real new period inside the record already cleared lastWateringHour.
+  if (waterDays)
+  {
+    if (!slope_rule::has(st.lastWateredHour) && !st.outOfSoil && slot.truncated && slot.lastWateringHour >= 0)
+    {
+      st.lastWateredHour = slot.lastWateringHour;
+      st.hoursSinceWatering = nowHour - slot.lastWateringHour;
+    }
+    st = slope_rule::applyWaterDays(st, waterDays, (double)nowHour, P);
   }
   int32_t dry = 0, wet = 0;
   const bool bounds = slot.latestDisplayValid &&

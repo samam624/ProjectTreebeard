@@ -9,7 +9,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { autoAirCd, runBalance, type BalanceRow } from "./water-balance.ts";
 import {
-  DEFAULT_AIR_CD_PF, levelOf, parseWaterLines, SLOPE, slopeAutoCalRow, slopeBounds, slopeHourly, slopeStatus, WATER_LEFT,
+  applyWaterDays, DEFAULT_AIR_CD_PF, levelOf, parseWaterDays, parseWaterLines, waterDaysOf, SLOPE, slopeAutoCalRow, slopeBounds, slopeHourly, slopeStatus, WATER_LEFT,
   waterLeftHourly, type SlopeStatus,
 } from "./slope.ts";
 
@@ -402,4 +402,87 @@ test("a calibration reset in soil keeps the probe's air reference", () => {
   const reAir = [0, 1, 2, 3].map((k) => ({ hour: resetHour - 10 + k, n: 6, open: 1, y: null, cd: 30, cm: 0, rsoil: null, tip: 20 }));
   const withFresh = slopeAutoCalRow({ sensorId: 14, scale: 4, latestMoisture: 10599, airCdPf: null, balanceRows: asRaw([...reAir, ...fresh]), airRows }, nowMs, true) as Record<string, unknown>;
   assert.equal(withFresh.airCdPf, 30);
+});
+
+// 2026-12-17 (maintainer): the watering timer. The rule's watering detection, the card's days.
+const timerBase = (extra: Partial<SlopeStatus> = {}): SlopeStatus => ({
+  ready: true, reason: "ok", learning: false, uncertain: false, outOfSoil: false, verdict: "ok", percent: 60,
+  ratio: 0.7, waterLeft: 60, level: 0.2, lastWateredHour: 1000, hoursSinceWatering: 0, cdAir: 23, cdAirSource: "stored",
+  ...extra,
+});
+
+test("watering timer: no days, the slope rule's status unchanged", () => {
+  const st = timerBase({ verdict: "water now", percent: -10 });
+  assert.deepEqual(applyWaterDays(st, null, 1100), st);
+});
+
+test("watering timer: ok, then WATER NOW at exactly N days, OVERDUE 48 h later, whatever the slope rule says", () => {
+  const st = timerBase({ verdict: "water now", percent: -10 });   // the slope rule already alerting
+  const at = (h: number) => applyWaterDays(st, 7, 1000 + h);
+  assert.equal(at(0).verdict, "ok");
+  assert.equal(at(0).percent, 100);
+  assert.equal(at(84).verdict, "ok");
+  assert.ok(Math.abs((at(84).percent as number) - 50) < 1e-9);
+  assert.equal(at(167).verdict, "ok");
+  assert.equal(at(167).percent, 1);                                   // never 0: 0 decodes as WATER NOW's edge
+  assert.equal(at(168).verdict, "water now");
+  assert.equal(at(168 + 47).verdict, "water now");
+  assert.equal(at(168 + 48).verdict, "overdue");
+  assert.equal(at(168).hoursSinceWatering, 168);
+  assert.equal(at(168).waterDays, 7);
+  // and a slope rule still learning does not hold the timer back once a watering is known
+  const learning = timerBase({ ready: false, reason: "waiting for a watering", learning: true, verdict: null, percent: null });
+  assert.equal(applyWaterDays(learning, 2, 1000 + 49).verdict, "water now");
+});
+
+test("watering timer: no watering seen reads LEARNING; out of soil stays NOT IN SOIL", () => {
+  const none = applyWaterDays(timerBase({ lastWateredHour: null, hoursSinceWatering: null }), 5, 1200);
+  assert.equal(none.ready, false);
+  assert.equal(none.learning, true);
+  assert.equal(none.verdict, null);
+  const air = timerBase({ ready: false, reason: "out of the soil", outOfSoil: true, uncertain: true, verdict: null, percent: null });
+  const out = applyWaterDays(air, 5, 1000 + 500);
+  assert.equal(out.ready, false);
+  assert.equal(out.outOfSoil, true);
+});
+
+test("watering timer: days parse and clamp", () => {
+  assert.deepEqual([...parseWaterDays("11:7,14:3.6,x:2,12:0").entries()], [[11, 7], [14, 3.6]]);
+  assert.equal(waterDaysOf(3.6), 4);
+  assert.equal(waterDaysOf("90"), 60);
+  assert.equal(waterDaysOf(0.4), 1);
+  assert.equal(waterDaysOf(0), null);
+  assert.equal(waterDaysOf(""), null);
+  assert.equal(waterDaysOf(undefined), null);
+  // lines still parse as before
+  assert.deepEqual([...parseWaterLines("11:30").entries()], [[11, 30]]);
+});
+
+test("watering timer on a real record: counts from the rule's own last watering, bar decodes to the days left", () => {
+  let checked = 0;
+  for (const file of fixtures) {
+    const { src } = load(file);
+    const last = Math.max(...src.rows.map((r) => r.hour));
+    const raw = {
+      sensorId: 14, scale: 4, latestMoisture: 10599, airCdPf: src.cdAir,
+      balanceRows: src.rows.map((r) => [r.hour, r.n, r.open, r.y, r.cd ?? null, r.cm, r.rsoil, r.tip]),
+    };
+    const nowMs = (last + 1) * 3600000;
+    const plain = slopeAutoCalRow(raw, nowMs, true) as Record<string, unknown>;
+    if (plain.lastWateredAtMs === null) continue;
+    const sinceH = (nowMs - (plain.lastWateredAtMs as number)) / 3600000;
+    const dueDays = Math.ceil(sinceH / 24) + 1;               // not yet due
+    const ok = slopeAutoCalRow(raw, nowMs, true, undefined, dueDays) as Record<string, unknown>;
+    if (ok.slopeReason === "out of the soil") continue;
+    assert.equal(ok.lastWateredAtMs, plain.lastWateredAtMs, file);
+    assert.equal(ok.ready, true, file);
+    assert.equal(ok.slopeVerdict, "ok", file);
+    assert.equal(ok.slopeWaterDays, dueDays, file);
+    const pct = decode(ok.dryBound as number, ok.wetBound as number, ok.slopeLatestMoisture as number);
+    assert.ok(Math.abs(pct - Math.max(1, 100 * (1 - Math.floor(sinceH) / (dueDays * 24)))) < 1, `${file} ${pct}`);
+    const due = slopeAutoCalRow(raw, nowMs, true, undefined, Math.max(1, Math.floor(sinceH / 24))) as Record<string, unknown>;
+    if (sinceH >= 24) assert.ok(due.slopeVerdict === "water now" || due.slopeVerdict === "overdue", file);
+    checked++;
+  }
+  assert.ok(checked >= 2, `only ${checked} records end with a known watering`);
 });

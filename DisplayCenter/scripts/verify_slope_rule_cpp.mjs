@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { autoAirCd, runBalance } from "../../cloud/supabase/functions/receiver-snapshot/water-balance.ts";
-import { DEFAULT_AIR_CD_PF, levelOf, SLOPE, slopeBounds, slopeHourly, slopeStatus } from "../../cloud/supabase/functions/receiver-snapshot/slope.ts";
+import { applyWaterDays, DEFAULT_AIR_CD_PF, levelOf, SLOPE, slopeBounds, slopeHourly, slopeStatus } from "../../cloud/supabase/functions/receiver-snapshot/slope.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const fixtureDir = resolve(here, "../../cloud/supabase/functions/receiver-snapshot/fixtures");
@@ -102,6 +102,7 @@ const cases = [
 
 let input = "";
 const expected = [];
+let timers = 0;
 for (const { name: file, cdAir, rows, cutStep } of cases) {
   const src = { cdAir };
   input += `CASE ${file} ${tok(src.cdAir)} ${rows.length}\n`;
@@ -128,6 +129,14 @@ for (const { name: file, cdAir, rows, cutStep } of cases) {
       input += `STATUS ${cut} ${nowHour} ${tok(R)}\n`;
       const st = slopeStatus(part, src.cdAir, nowHour);
       expected.push({ kind: "S", file, cut, R, st, bounds: slopeBounds(st, R) });
+    }
+    // 2026-12-17: the watering timer at 1, 3 and 7 days, at the record's own last reading
+    const R = lastY === null ? null : Math.round(lastY);
+    for (const days of [1, 3, 7]) {
+      input += `TIMER ${cut} ${nowHour} ${tok(R)} ${days}\n`;
+      const st = applyWaterDays(slopeStatus(part, src.cdAir, nowHour), days, nowHour);
+      expected.push({ kind: "S", file, cut, R, st, bounds: slopeBounds(st, R), timer: days });
+      timers++;
     }
   }
 }
@@ -185,4 +194,4 @@ for (let k = 0; k < out.length; k++) {
   }
 }
 assert.equal(bad.length, 0, `${bad.length} mismatches:\n${bad.slice(0, 8).join("\n")}`);
-console.log(`SlopeRule.h matches slope.ts: ${files.length} records + ${variants.length} disturbed copies, ${hourly} hours, ${statuses} statuses with bounds`);
+console.log(`SlopeRule.h matches slope.ts: ${files.length} records + ${variants.length} disturbed copies, ${hourly} hours, ${statuses} statuses with bounds (${timers} through the watering timer)`);

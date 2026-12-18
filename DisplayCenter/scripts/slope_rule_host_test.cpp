@@ -2,6 +2,7 @@
 //   CASE <name> <storedCdAir|NA> <nrows>   then nrows lines: hour n open y cd cm rsoil tip csGiven cs
 //   HOURLY                                 -> "H <i> <state> <percent> <ratio>" per hour of the record
 //   STATUS <cut> <nowHour> <reading>       -> status of the first <cut> rows and its display bounds
+//   TIMER <cut> <nowHour> <reading> <days> -> the same through applyWaterDays (watering timer, 2026-12-17)
 //   END
 #include <cstdio>
 #include <cstdlib>
@@ -79,10 +80,13 @@ int main()
         printf("\n");
       }
     }
-    else if (strcmp(tok[0], "STATUS") == 0)
+    else if (strcmp(tok[0], "STATUS") == 0 || strcmp(tok[0], "TIMER") == 0)
     {
+      const bool timer = strcmp(tok[0], "TIMER") == 0;
       int cut = 0;
+      int days = 0;
       scanf("%d %255s %255s", &cut, tok[1], tok[2]);
+      if (timer) scanf("%d", &days);
       // the same cut and hour asked again (another reading): reuse its status
       static int lastCut = -1;
       static std::string lastNow, lastCase;
@@ -95,16 +99,17 @@ int main()
         lastNow = tok[1];
         lastCase = caseName;
       }
-      printf("S %d %d %s %d %d %d %s", cut, st.ready ? 1 : 0, reasonText(st.reason), st.learning ? 1 : 0,
-             st.uncertain ? 1 : 0, st.outOfSoil ? 1 : 0, st.ready ? stateText(st.verdict) : "NA");
-      put(st.percent);
-      put(st.ratio);
-      put(st.lastWateredHour);
-      put(st.hoursSinceWatering);
-      put(st.cdAir);
-      put(st.waterLeft);
+      const Status shown = timer ? applyWaterDays(st, days, num(tok[1])) : st;
+      printf("S %d %d %s %d %d %d %s", cut, shown.ready ? 1 : 0, reasonText(shown.reason), shown.learning ? 1 : 0,
+             shown.uncertain ? 1 : 0, shown.outOfSoil ? 1 : 0, shown.ready ? stateText(shown.verdict) : "NA");
+      put(shown.percent);
+      put(shown.ratio);
+      put(shown.lastWateredHour);
+      put(shown.hoursSinceWatering);
+      put(shown.cdAir);
+      put(shown.waterLeft);
       int32_t dry = 0, wet = 0;
-      if (slopeBounds(st, num(tok[2]), dry, wet)) printf(" %d %d\n", (int)dry, (int)wet);
+      if (slopeBounds(shown, num(tok[2]), dry, wet)) printf(" %d %d\n", (int)dry, (int)wet);
       else printf(" NA NA\n");
     }
   }
