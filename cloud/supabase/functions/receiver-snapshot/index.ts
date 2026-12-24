@@ -262,7 +262,7 @@ Deno.serve(async (request) => {
         const nowMs = Date.now();
         const verbose = url.searchParams.get("regionDebug") === "1";
         // 2026-12-15: each MSV4 plant's water-now line from the receiver's cards ("11:30,14:25", percent;
-        // absent: the default 20 %). The receiver's own copy of the rule (SlopeLocal.h) uses the same lines.
+        // absent: the default). The receiver's own copy of the rule (SlopeLocal.h) uses the same lines.
         const waterLines = parseWaterLines(url.searchParams.get("lines"));
         // 2026-12-17: the plants on the watering timer ("11:7", days; slope.ts applyWaterDays).
         const waterDays = parseWaterDays(url.searchParams.get("days"));

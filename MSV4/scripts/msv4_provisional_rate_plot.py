@@ -29,7 +29,7 @@ import matplotlib.pyplot as plt
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import msv4_drying_rate_plot as drp  # noqa: E402
 import msv4_slope_estimator_test as est  # noqa: E402
-import msv4_slope_rule as rule  # noqa: E402
+import msv4_slope_rule_84h as rule  # noqa: E402
 import msv4_watering_model as wm  # noqa: E402
 
 INK, INK2, GRID = "#191919", "#666666", "#e7e7e7"

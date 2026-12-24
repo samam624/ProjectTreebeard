@@ -32,7 +32,7 @@ import matplotlib.dates as mdates
 import matplotlib.pyplot as plt
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import msv4_slope_rule as sr  # noqa: E402
+import msv4_slope_rule_84h as sr  # noqa: E402
 import msv4_watering_model as wm  # noqa: E402
 
 INK, INK2, GRID = "#1f1f1f", "#6b6b6b", "#e7e7e7"

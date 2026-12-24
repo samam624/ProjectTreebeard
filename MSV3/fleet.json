@@ -49,24 +49,32 @@
         "verified": "2026-12-15",
         "source": "Maintainer reports today's main receiver flashes included quiet hours (20:00 to 10:00) and the water beacon. Exact build string not supplied."
       },
-      "verified": "2026-12-17",
-      "source": "Chip MAC 28:84:85:46:70:d8 confirmed on COM16 before upload via arduino_display.ps1. Flash hash verified. At 10.0.0.35 /device returned MSV2088A3104A7AC, Treebeard runtime build 2026-12-17 plant-setup-v1 and localOnly=false. Verified new setup and chart help on /app and page ETag tb-b86c7cdc-238899.",
-      "installed_build": "plant-setup-v1",
+      "verified": "2026-12-24",
+      "source": "2026-12-24 ~09:59 PST, at the maintainer's word (work on the new reminder rule): chip MAC 28:84:85:46:70:d8 read with esptool on COM16 before the write, flash hash verified, /device at 10.0.0.35 returned Treebeard runtime build 2026-12-24 water-left-local-v2, uploads and display HTTP 200, sensor 11's 284 stored hours and the UI settings kept. Reminder rule: 10 % water left, wet reference = median of the last three waterings; also ends BLE scans early when heap runs low. Before it: 2026-12-24 ~00:25 PST, at the maintainer's word ('yeah make the fix'): chip MAC 28:84:85:46:70:d8 read with esptool on COM16 before the write, flash hash verified, /device at 10.0.0.35 returned Treebeard runtime build 2026-12-24 water-shows-at-once-v1, uploads HTTP 200; working tree on 177fbdb, uncommitted. Before it: 2026-12-23 ~22:41 PST: chip MAC 28:84:85:46:70:d8 read with esptool on COM16 before the write, flash hash verified, /device at 10.0.0.35 returned Treebeard runtime build 2026-12-23 slow-phase-v2-wifi, uploads HTTP 200. Built from the working tree on 177fbdb (slow-phase-v2 plus the WiFi setup fix), uncommitted. Before: slow-phase-v2.",
+      "installed_build": "water-left-local-v2",
       "backlight_test_host": "10.0.0.35",
       "backlight_gate_pullup": "R8, 100 kOhm per the maintainer's Altium schematic."
     },
     "MSV2D89A27858428": {
       "connection_2026_12_17": {"verified": "2026-12-17", "source": "Maintainer confirms both main and local-only receivers connected for the UI update."},
       "firmware": {
-        "verified": "2026-12-16",
-        "source": "Chip MAC 28:84:85:27:9a:d8 read with esptool on COM4 before the write; standard upload wrapper (no embedded credentials), flash hash verified; boot serial printed 'Treebeard runtime build 2026-12-16 tempk-033-v1', local-only mode, AP Display-Center. /device not read this time. Before: settle-floor-v1 on 2026-12-15.",
-        "installed_build": "tempk-033-v1"
+        "verified": "2026-12-24",
+        "source": "2026-12-24 ~00:12 PST: timer-wifi-v3-menu flashed at the maintainer's word ('give it a flash'); chip MAC 28:84:85:27:9a:d8 read on COM4 before the write, flash hash verified, /device at 10.0.0.14 returned 'Treebeard runtime build 2026-12-24 timer-wifi-v3-menu', localOnly=false, sound still off. It is timer-wifi-v2 plus the two-plant tapped-card layout; source: .arduino-build/parents-timer-wifi-v3-menu/ (two patches on 177fbdb, local, not in git); no slow-phase rule. Before it, timer-wifi-v2 on 2026-12-23: Chip MAC 28:84:85:27:9a:d8 read with esptool on COM4 before and after the write; standard upload wrapper (no embedded credentials; home SSID absent from the image), flash hash verified; /device at 10.0.0.14 returned 'Treebeard runtime build 2026-12-23 timer-wifi-v2', localOnly=false, about 22:19 PST. Earlier the same evening: simple-timer-v1, timer-wifi-v1 and a temporary WiFi bench image. Before: tempk-033-v1 on 2026-12-16. Source: commit 177fbdb plus .arduino-build/parents-timer-wifi-v2/source-on-177fbdb.patch (local, not in git); it does NOT contain the slow-phase rule.",
+        "installed_build": "timer-wifi-v3-menu"
       },
       "verified": "2026-12-15",
       "source": "Maintainer confirmed plugged in. USB serial and chip MAC matched COM4; /device read back on its own AP after the flash.",
       "power": "Plugged in on COM4.",
       "network_observed": "Display-Center, BSSID 2A:84:85:27:9A:D8. /device at 192.168.4.1 confirmed receiver ID and localOnly=true on 2026-12-15.",
       "sound_enabled": false,
+      "plan_2026_12_23": {
+        "verified": "2026-12-23",
+        "source": "maintainer stated 2026-12-23 ~19:56 PST: 'yeah ill put theirs on wifi, 1 and 3 are done, chime should be off by default but i can enable when im over there. My idea for the simple timer unitl i work out the issues with the current water now logic is to just have any watering reset a timer that continuosly counts down'",
+        "network": "ON the maintainer's home WiFi since 2026-12-23 ~21:52 PST (joined by the maintainer; 10.0.0.14, uploads HTTP 200). Home WiFi must be removed before it leaves.",
+        "sound": "OFF, read back 2026-12-23 22:19 PST; the maintainer turns it on at the parents'.",
+        "cards": "RENAMED 2026-12-24 at the maintainer's request and read back: Plant 1 = sensor 13, Plant 2 = sensor 11 (set 2026-12-23 as Outdoor 1 and Outdoor 2), both automatic with moisture.waterDays 10 (days chosen by Claude at the maintainer's request). Replaced the 8 factory placeholder cards.",
+        "air_values": "msv4_sensor_air_reference rows added for this receiver 2026-12-23: sensor 11 = 15.13 pF, sensor 13 = 15.11 pF. Not pulled yet."
+      },
       "sound_source": "Muted at maintainer request on 2026-12-12 and confirmed by GET /sound.",
       "dimming_test_2026_12_12": "On the Wi-Fi setup page, the maintainer saw a clean image at 100% and a visibly dimmer, clean image at 10%. GET /display still reported 10% after a one-minute hold. Original brightness restored and verified at 75%; the maintainer then confirmed the display looked fine. No reboot or firmware change."
     }
@@ -2211,6 +2219,7 @@
       "verified": "2026-12-12",
       "source": "maintainer stated 2026-12-12 evening: 'prep another firmware, same cadence but ... get a time to water warning and then blink 3 times on every wake while that is happening ... >3800 mV battery is required for this feature'",
       "battery_check_2026_12_16": "Part of trial step 5 (battery only), measured from cloud raw history. Board 5 (sensor 14): before 262198 (12-12 to 12-15 17:13 PST), 10 of 548 wake-to-wake battery jumps were 10 mV or more (2 %, max 22 mV). After it (to 12-16 00:55 PST), 0 of 46 (max 7 mV). Board 5 barely showed the fault, so this shows no regression, NOT that the fix works. Board 3 (sensor 12, not flashed) jumped on 36-49 % of wakes over the same span (max 51 mV): proof of the learned ADC zero needs board 1 or 3. Moisture comparison and steps 4 and 6 still owed.",
+      "rollout_2026_12_24": "Maintainer 2026-12-24: 'Since the 3x blink is confirmed and lookign good i need you to now flash that to all of the sealed probes, 10 min 3 blink firmware. I want all probes on the same firmware now'. Then ~00:59 PST: 'ok pause this here lets pick this up tomorrow'. PAUSED OVERNIGHT, RESUMED 2026-12-24 ~09:40 PST ('continue, start the flashes'): the final set is 262206 (prod10-v5-b<N>-2026-12-24, 262204's source and options); 262204 was never flashed. Board 5 first ran the test image 262205, which made the re-read code run on hardware (20 pairs flagged, 12 cleared, readings normal). What each board runs now: its installed_* fields. State at the pause: NO board was updated; boards 1-3 stay on 262192, 4 on 262202, 5 on 262203. Images 262204 (prod10-v4-b<N>-2026-12-24, 262203's source and options incl. -PhaseCheck, own sensor ID and Cp) are built, signed and preflighted for boards 1-5 in MSV4/.arduino-build/msv4-out. Board 5 read at 00:57 PST: 262203, wake 1022, no restart in the week, water blink heard 971 / silent 34, phase check 2044 sweeps with 0 pairs flagged, so its re-read code has never run on hardware. All five heard 00:39-00:47 PST: 4071-4114 mV, -58 to -68 dBm. Still owed before a sealed board: an update OUT of 262203 on board 5. Logs and scripts: data/sensor_logs/msv4_prod10_v4_rollout_2026-12-24/.",
       "status_2026_12_15": "Both receivers run settle-floor-v1 (tempk-033-v1 since 2026-12-16, same beacon and quiet hours), which carries the water beacon and quiet hours (see display_center_receivers). Board 5 runs 262198 since 2026-12-15 ~17:15 PST, DIS-verified (msv4_boards board 5 installed_verification); the maintainer designated it for testing the new firmware. Boards 1-4 are NOT flashed. Remaining trial steps on board 5: LED watch under POST /water-beacon, battery/moisture comparison, update back out to 262199.",
       "fact": "As of 2026-12-12: PREPARED, NOT FLASHED on any board or receiver. Images 262198 for boards 1-5 (prod10-v2-b<N>-2026-12-12) and 262199 for board 5 (prod10-v2-b5r): three 50 ms blinks every 15 s while WATER NOW stands, stopping at least 30 s before each wake, dark 22:00-08:00; plus the learned ADC zero. Receiver build quiet-hours-v2 (2026-12-13; also NOT flashed): beacon layout 2, NO receiver sound 20:00-10:00 US Pacific, and the time of day kept across restarts so both quiet hours work on a local-only receiver too. 262194 to 262197 are superseded (beacon layout 1, which this receiver does not send) and must not be flashed. Board 5 goes first, including the update back out, before any sealed board.",
       "decision": "APPROVED by the maintainer 2026-12-12, after the duty-cycle power comparison: keep the 10-minute cadence and the receiver check-in as built, in the next firmware patch ('10 min looks like a good sweet spot ... Lets add this method to the next firmware patch I like this a lot'). That patch is now 262198. ON HOLD, maintainer 2026-12-12: 'leave for now since theres more features i want to add later but this is good'. Do not flash it or the receiver build until he says so.",
@@ -2247,7 +2256,14 @@
     "allocation_2026_12_08": {
       "verified": "2026-12-08",
       "source": "maintainer stated 2026-12-08: 'ill only have 3 probes since 2 will need to go to parents in time window so need to revise, probably just a 2 pot test'",
-      "plan": "2 of the 5 MSV4 boards go to the maintainer's parents during the slope depth test window; 3 stay for the test (MSV4/docs/MSV4_SLOPE_DEPTH_TEST_PLAN_2026-12-08.md). Which boards go and which stay: NOT STATED."
+      "plan": "2 of the 5 MSV4 boards go to the maintainer's parents during the slope depth test window; 3 stay for the test (MSV4/docs/MSV4_SLOPE_DEPTH_TEST_PLAN_2026-12-08.md). Which boards go and which stay: NOT STATED.",
+      "update_2026_12_23": {
+        "verified": "2026-12-23",
+        "source": "maintainer stated 2026-12-23 ~19:35 PST: 'Just got back from vacation, the MSV4 unsealed is blinking 3x every 15 seconds as anticipated. The dugtrio pot weight is 2163. The hoya pot is completely dry even with a dug in finger. Dugtrio is still moist to the touch, on the surface. and the MSV4 unsealed is completely dry as well. I need to have the parents reciever prepped and ready to go by the EOD tomorrow as well as 2 probes.' Also: 'i think parents reciever should just be on the\"time since last watering\" signal and then they can use them as outdoor ones to account for rain waterings.'",
+        "deadline": "parents' receiver (MSV2D89A27858428) and 2 probes ready by end of day 2026-12-24",
+        "use": "probes OUTDOORS at the parents'; cards on the watering timer (moisture.waterDays), not the slope rule",
+        "which_boards": "NOT DECIDED by the maintainer. PROPOSED by Claude 2026-12-23: boards 4 and 2 (DisplayCenter/docs/PARENTS_UNIT_HANDOVER_PLAN_2026-12-23.md)."
+      }
     },
     "insertion_depth_markings_2026_12_08": {
       "verified": "2026-12-08",
@@ -3103,6 +3119,17 @@
               "source": "maintainer 2026-12-17 (late evening): 'the super dry soil in the hoya pot read 79ohms temp corrected resistance. I think maybe ive been overwatering all the plants because that one is fine and it goes to that dryness constantly.'",
               "fact": "Before the 12-17 ~21:00 watering the Hoya's soil read 79 (temperature-corrected resistance, as the maintainer read it). His unit was 'ohms'; read as 79 KILOHMS, because the raw telemetry just before the watering was 78.1 kohm at tip 16.25 C and the usual MSV4 dry end is ~15 kohm. STATED: the Hoya is healthy ('that one is fine') and its pot dries to that point regularly ('goes to that dryness constantly').",
               "hypothesis": "Maintainer's own reading, NOT established: he may have been overwatering all the plants, because a healthy plant tolerates soil far drier (~79 kohm) than the ~15 kohm where the other pots were watered. He expects the WATER NOW decision to be easier when soil is allowed to dry that far, since the drying rate eventually reaches zero."
+            },
+            "return_check_2026_12_23": {
+              "verified": "2026-12-23",
+              "source": "maintainer stated 2026-12-23 ~19:35 PST: 'Just got back from vacation, the MSV4 unsealed is blinking 3x every 15 seconds as anticipated. The dugtrio pot weight is 2163. The hoya pot is completely dry even with a dug in finger. Dugtrio is still moist to the touch, on the surface. and the MSV4 unsealed is completely dry as well. I need to have the parents reciever prepped and ready to go by the EOD tomorrow as well as 2 probes.'",
+              "fact": "The Hoya pot is COMPLETELY DRY, finger dug in. Probe still in it.",
+              "telemetry": "Receiver history 2026-12-23 19 h PST: Rsoil 24.5 kohm (78 kohm before the 12-17 watering), Cd 19.26 pF, Cm 41.5 pF, tip 15.5 C; VBAT 3785 mV on 12-17 to 4109 mV on 12-23 on window sun. The live rule never counted the 12-17 ~21:00 watering (it came within 24 h of the insertion) and still reads 'waiting for a watering'.",
+              "watered_2026_12_23": {
+                "verified": "2026-12-23",
+                "source": "maintainer stated 2026-12-23 ~19:56 PST that plan step 1 (water the Hoya with board 4 still in it) is done",
+                "telemetry": "Wake 1016 (19:49:51 PST) dry, wake 1017 (19:59:52 PST) wet: Rsoil 24.2 to 1.31 kohm, Cd 72.55 pF. Amount NOT STATED."
+              }
             }
           },
           "back_at_desk_2026_12_17": {
@@ -3238,7 +3265,7 @@
         "bootloader_key_sha256": "0fc6341903a1391ec264d98e9ae7d3fcead2cebee9f6adeb944c7038d3976daa",
         "device_type": "0x3356",
         "pending_install_2026_11_20": "CLOSED, superseded by the 2026-12-12 update (see installed_verification). Record: TRANSFERRED, NOT YET OBSERVED RUNNING. MSV4_Moisture_BLE_Sleep v262180, MSV4-BUILD:fresh10-rs5600-2026-11-20, built -SensorId 14 -RsOhms 5600 -MoistureEveryNWakes 10 -FreshOnly -ReportBootOpenCp (262176 with only the cadence changed, 1 -> 10 minutes) at the maintainer's request 2026-11-20 ~15:05 PST: 'I am gonna leave the epoxy to dry on it over the weekend, lower its cadence back to the 10 min intervals so it doesnt drain battery to 0'. Last reading on 262176 before the update: wake #283 at 15:10:19 PST, battery 4006 mV, Rsoil 134.0 kohm, Cd 23.64 pF. Preflight passed; msv4_ble_ota.py --no-high-mtu read the running build MSV4-BUILD:fresh1-rs5600-2026-11-20 at -62 dBm, jumped, and completed the transfer on the first attempt (15:20:30-15:25:19 PST, 3m53s, bootloader at -61 dBm). The verifying progress scan (--seconds 1500 --sensor 14 --require-progress) was STOPPED before it logged anything, at the maintainer's request ('stop the scans and finish your analysis im sure its fine need to go'). installed_application_version is deliberately LEFT at 262176 until progress and the DIS build string are observed (msv4_adv_scan.py --seconds 1500 --sensor 14 --require-progress, then --read-build C8:48:67:8B:9F:A3); the next image must be ABOVE 262180. A failed boot would show as no sensor 14 packets at all: if none are heard, scan for the bootloader at C8:48:67:8B:9F:A3/A4.",
-        "highest_transferred_application_version": 262203,
+        "highest_transferred_application_version": 262206,
         "installed_application_version": 262203,
         "installed_build": "MSV4-BUILD:prod10-v2-pc-b5-2026-12-16",
         "installed_verification": "OBSERVED 2026-12-16: MSV4_Moisture_BLE_Sleep v262203, MSV4-BUILD:prod10-v2-pc-b5-2026-12-16, the board 5 trial of the phase pair check (MSV4/docs/MSV4_AIR_CM_SPIKES_2026-12-13.md, 'Board 5 trial'): 262198's options (-SensorId 14 -RsOhms 5600 -MoistureEveryNWakes 10 -FreshOnly -ReportBootOpenCp -AllowUncalibratedCp -WaterBlink) plus -PhaseCheck. msv4_ble_ota.py --board 5 --no-high-mtu (preflight passed): found at -63 dBm, transfer 1m 45s, BOOTED. This is also water blink trial step 6: an update OUT of the water-blink image (262198) worked, which the sealed-probe rule required before any further OTA to board 4. Cloud sweeps: new boot wake 1 at 22:47:07 PST. msv4_adv_scan.py --sensor 14 --require-progress: #3 at 23:07:03 and #4 at 23:17:03 PST, fresh, 4113/4110 mV, Rsoil 31.3 kohm, Cm 21.1 pF, Cd 27.94 pF, -61/-63 dBm. --read-build: firmware MSV4-BUILD:prod10-v2-pc-b5-2026-12-16, software 262203, hardware 'Cp 0.00 pF default; boot open 8.97 pF'; mask A +0.0 / B -1.8 mV; water blink hold 0, heard 0, silent 0; phase pair check 's4 64:0/0/0/0~4.8 48:0/0/0/0~7.9 32:0/0/0/0~5.7 24:0/0/0/0~6.2 16:0/0/0/0~8.3 12:0/0/0/0~8.8 8:0/0/0/0~7.0 6:0/0/0/0~5.3' (4 sweeps, none flagged yet; clean pairs within 4.8-8.8 mV). Before: OBSERVED 2026-12-15: MSV4_Moisture_BLE_Sleep v262198, MSV4-BUILD:prod10-v2-b5-2026-12-12 (water blink + learned ADC zero), step 2 of the MSV4_WATER_BLINK_2026-12-12.md trial. msv4_ble_ota.py --board 5 started 17:04 PST and recorded the transfer; its own output was not captured. msv4_adv_scan.py --sensor 14 --require-progress heard fresh, valid wakes #3 at 17:35:08 (4117 mV, Cd 29.41 pF, Rsoil 24.9 kohm) and #4 at 17:45:08 PST (4115 mV, Cd 29.29 pF), -60 to -64 dBm. --read-build: firmware MSV4-BUILD:prod10-v2-b5-2026-12-12, software 262198, hardware \"Cp 0.00 pF default; boot open 8.95 pF\"; mask check A -1.8 / B -2.6 mV; ADC zero learned -9.4 LSB (11 of 12), this wake zero -2 LSB, 4 of 5 wakes this boot ended off the learned level; water blink: hold 0, heard 3, silent 0. Trial steps 4 (POST /water-beacon, watch the LED), 5 (moisture and battery against the hours before) and 6 (update back out to 262199) NOT yet done. Before: OBSERVED 2026-12-12: MSV4_Moisture_BLE_Sleep v262193, MSV4-BUILD:prod10-b5r-2026-12-12, built -SensorId 14 -RsOhms 5600 -MoistureEveryNWakes 10 -FreshOnly -ReportBootOpenCp -AllowUncalibratedCp (Cp stays 0, so the planted record is continuous). Went FIRST as the unsealed trial: 262192 (prod10-b5) booted 20:50:50 PST and was heard fresh on two wakes 10 min apart, then 262193 replaced it over the air, which proves this image accepts an update. DIS: 262193, \"Cp 0.00 pF default; boot open 8.99 pF\" (8.98 on 262192). Boot 21:23:19 PST; the cloud had wakes 1-7 by 22:31, 4096-4113 mV, Cd 35.01-35.50 pF in the pot, no step from before the update. One wake = one fresh reading every 10 min. Logs: data/sensor_logs/msv4_prod10_rollout_2026-12-12/. Before: OBSERVED 2026-11-20: msv4_ble_ota.py --board 5 preflight passed (262176 over 262174), the live updater read the running build MSV4-BUILD:fresh30-rs5600-2026-11-19 at -62 dBm and sent the signed package in 42 s. msv4_adv_scan.py --sensor 14 --require-progress heard fresh, valid wakes 1-3 at 10:28:18, 10:29:11 and 10:30:11 PST and confirmed progress; --read-build then read firmware MSV4-BUILD:fresh1-rs5600-2026-11-20, software 262176, hardware 'Cp 0.00 pF default; boot open 8.96 pF'. Built with -SensorId 14 -RsOhms 5600 -MoistureEveryNWakes 1 -FreshOnly -ReportBootOpenCp at the maintainer's request (2026-11-20 ~10:20 PST: 'can we try and move the measurement cadence down to a minute again so i can troubleshoot'). ONE-MINUTE TEST IMAGE; return to the 30-minute cadence when the maintainer ends troubleshooting. 262175 (fresh30-cp894) was built but never installed. Before: Signed BLE OTA from 262173 completed in 40 s. DIS at C8:48:67:8B:9F:A3 returned the installed build string and version 262174. The sensor 14 progress scan captured fresh, valid counters 1 and 2 at 23:57:25 PST on November 19 and 00:27:23 PST on November 20, 2026, with no intervening reports.",
@@ -3259,6 +3286,7 @@
             "next": "AWAITING the depth calibration test (MSV4/docs/MSV4_SLOPE_DEPTH_TEST_PLAN_2026-12-08.md).",
             "display": "card 'MSV4 unsealed' on the main receiver (cloud config v23)"
           },
+          "watered_2026_12_23": {"verified": "2026-12-24", "source": "maintainer stated 2026-12-24 ~00:12 PST: 'the card on my reciever for MSV4 unsealed still not correct, i watered and it went up to yellow and then back down to red'. Time from the probe: between the 23:47 and 23:57 PST readings on 2026-12-23 (71.9 to 5.75 kohm, then 4.2). Amount and pot weight NOT STATED."},
           "location_2026_12_09": "NOT IN THE BUILDING (maintainer 2026-12-09 ~22:03 PST: 'board 5 is not in the building thats ok', after Claude reported it had not been seen over BLE all day). Where it is, and whether still in the pothos pot, NOT STATED.",
           "verified": "2026-12-07",
           "epoxy_2026_11_20": "Maintainer stated 2026-11-20 (afternoon, PST): 'I am gonna leave the epoxy to dry on it over the weekend' and asked for the cadence to go back to 10-minute intervals 'so it doesnt drain battery to 0'. Epoxy has been applied to board 5 and is curing through the weekend of 2026-11-21/22. WHERE: on the FR4 edges and on the NTC thermistor (maintainer, same day: 'all boards have epoxy on FR4 edges and on the NTC thermistor, just finished that today as well'; see msv4_boards.epoxy_2026_11_20). Which epoxy, the time it went on, and where the board sits while it cures NOT STATED. Readings taken while the epoxy cures are a changing dielectric, not a stable air baseline.",
@@ -3304,7 +3332,13 @@
           },
           "hand_test_2026_11_19": "Passed with 5.6 kohm R15 after the maintainer identified the R15-to-ground short. Maintainer confirmed the live response in MSV4 Lab. The supplied trace shows two high plateaus and two returns near baseline.",
           "rework": "U3 and U4 resoldered; U4 was the cause of the failed first analog bring-up and the full retest passed after it was resoldered (maintainer, 2026-10-29). The maintainer confirmed both U3 and U4 required resoldering on every MSV4 board. Board 5 additionally had a solder short on the BQ25504 pads, repaired before successful power-up/SWD flash. Exact BQ pads and repair method NOT STATED.",
-          "ntc": "Physical population NOT STATED; electrical path returned 24.09 C / 10352 ohm."
+          "ntc": "Physical population NOT STATED; electrical path returned 24.09 C / 10352 ohm.",
+          "return_check_2026_12_23": {
+            "verified": "2026-12-23",
+            "source": "maintainer stated 2026-12-23 ~19:35 PST: 'Just got back from vacation, the MSV4 unsealed is blinking 3x every 15 seconds as anticipated. The dugtrio pot weight is 2163. The hoya pot is completely dry even with a dug in finger. Dugtrio is still moist to the touch, on the surface. and the MSV4 unsealed is completely dry as well. I need to have the parents reciever prepped and ready to go by the EOD tomorrow as well as 2 probes.'",
+            "fact": "Board 5's pot ('the MSV4 unsealed') is COMPLETELY DRY. Maintainer 2026-12-23 ~20:00 PST: 'MSV4 unsealed took longer to dry in a larger pot and was also very dry to the touch'; the top couple of inches felt very dry. LARGER POT than the Hoya's; size NOT STATED. The LED is blinking 3 times every 15 s: the water blink works on hardware, driven by the main receiver's WATER NOW (trial step 4 of MSV4_WATER_BLINK_2026-12-12.md seen live).",
+            "telemetry": "Rule replay on receiver history: WATER NOW from 2026-12-21 13 h PST (9.8 days after the 12-11 watering), OVERDUE from 2026-12-23 13 h. Rsoil 71 kohm; VBAT 4119 mV, flat while blinking."
+          }
         },
         "initial_check_2026-10-29": {
           "measured": "OBSERVED over the BLE console immediately after SWD bring-up.",
@@ -3357,7 +3391,7 @@
         "probes": "PLAN, not yet done: all three sealed probes (boards 1, 2, 3 = sensors 10, 11, 12) in this ONE pot. Replaces the two-probe bare pot + pothos layout for these boards. Depth of each probe NOT STATED."
       },
       "pot_weights": {
-        "verified": "2026-12-17",
+        "verified": "2026-12-23",
         "source": "maintainer stated 2026-12-13 17:49 PST: 'Empty is 1090g, 1925g with dry soil, 2319 Moist soil. One probe going in, either 1 or 2 can't tell, this one is going the deepest, approx 7cm probe depth'",
         "empty_g": 1090,
         "with_dry_soil_g": 1925,
@@ -3371,7 +3405,13 @@
           {"at": "2026-12-13T18:39:00-08:00", "grams": 2376, "source": "maintainer stated 2026-12-13 18:39 PST: 'It has a drain hole, 3mm depth, 2376 weight, tape was on just to do depth check'"},
           {"at": "2026-12-14T16:39:00-08:00", "grams": 2348, "source": "maintainer stated 2026-12-14 16:39 PST: '2348g right now'", "note": "time is when the message arrived; same setup (three probes in) assumed, scale and saucer NOT RESTATED. 28 g lost in 22.0 h, about 31 g/day; no watering in between (decision 2026-12-14)."},
           {"at": "2026-12-17T09:53:00-08:00", "grams": 2275, "source": "maintainer stated 2026-12-17 09:53 PST: 'dugtrio pot weight 2275g right now'", "note": "time is when the message arrived; same setup assumed, scale and saucer NOT RESTATED. 73 g lost in 65.2 h since 12-14 16:39, about 26.9 g/day; 101 g lost since the 12-13 18:39 start (87.2 h, about 27.8 g/day). Derived: 2275 - 1925 dry soil - 57 g probes = 293 g of the 394 g added water left (74 %), with the 57 g probe mass taken from 2376 - 2319 and the moisture in the 'dry' soil NOT MEASURED. No watering reported."},
-          {"at": "2026-12-17T21:06:00-08:00", "grams": 2260, "source": "maintainer stated 2026-12-17 ~21:06 PST: 'also dugtrio is 2260g'", "note": "time is when the message arrived; same setup assumed, scale and saucer NOT RESTATED. 15 g lost in 11.2 h since 09:53, about 32 g/day; 116 g lost since the 12-13 18:39 start (98.5 h, about 28.3 g/day). Derived as before: 2260 - 1925 - 57 = 278 g of the 394 g added water left (71 %). No watering reported. Last weighing before the maintainer's ~5-day absence (about 12-17 to 12-22)."}
+          {"at": "2026-12-17T21:06:00-08:00", "grams": 2260, "source": "maintainer stated 2026-12-17 ~21:06 PST: 'also dugtrio is 2260g'", "note": "time is when the message arrived; same setup assumed, scale and saucer NOT RESTATED. 15 g lost in 11.2 h since 09:53, about 32 g/day; 116 g lost since the 12-13 18:39 start (98.5 h, about 28.3 g/day). Derived as before: 2260 - 1925 - 57 = 278 g of the 394 g added water left (71 %). No watering reported. Last weighing before the maintainer's ~5-day absence (about 12-17 to 12-22)."},
+          {
+            "at": "2026-12-23T19:35:00-08:00",
+            "grams": 2163,
+            "source": "maintainer stated 2026-12-23 ~19:35 PST: 'Just got back from vacation, the MSV4 unsealed is blinking 3x every 15 seconds as anticipated. The dugtrio pot weight is 2163. The hoya pot is completely dry even with a dug in finger. Dugtrio is still moist to the touch, on the surface. and the MSV4 unsealed is completely dry as well. I need to have the parents reciever prepped and ready to go by the EOD tomorrow as well as 2 probes.'",
+            "note": "time is when the message arrived; same setup (three probes in) assumed, scale and saucer NOT RESTATED. 97 g lost in 142.5 h since 12-17 21:06, about 16.3 g/day (28.3 g/day before it). Derived as before: 2163 - 1925 - 57 = 181 g of the 394 g added water left (46 %). No watering reported. Soil surface still moist to the touch (maintainer)."
+          }
         ]
       },
       "insertions": [
@@ -3424,7 +3464,8 @@
         "verified": "2026-12-13",
         "source": "maintainer stated 2026-12-13 18:42 PST: 'Going to be gone in 2 days for a 10 day trip but I can get initial weighings'",
         "window": "away about 2026-12-15 to 2026-12-25 (computed from the statement; exact dates NOT STATED)",
-        "effect": "no weighings or skewer checks in that window; initial weighings before leaving only. Whether anyone else can weigh the pot NOT STATED."
+        "effect": "no weighings or skewer checks in that window; initial weighings before leaving only. Whether anyone else can weigh the pot NOT STATED.",
+        "status": "ENDED: maintainer back 2026-12-23 (stated ~19:35 PST)."
       },
       "first_watering_plan": {
         "verified": "2026-12-13",

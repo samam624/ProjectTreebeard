@@ -629,12 +629,12 @@ async function getOrMintShareToken(forceRefresh = false) {
     let dryingCache = null;
 
     // 2026-12-17 (maintainer: "which one of these signals is actually used for water now? ... where the water now
-    // threshold is gonna get hit on the y axis"): the card's water-now line, percent of the cycle's starting drying
-    // speed, as the receiver's /ui saves it (blank = 20). Sent to the cloud so its WATER NOW matches the card.
+    // threshold is gonna get hit on the y axis"): the card's water-now line, percent of the cycle's fastest drying
+    // speed, as the receiver's /ui saves it (blank = 25). Sent to the cloud so its WATER NOW matches the card.
     function waterLineFor(sensor) {
       const card = (config?.cards || []).find(c => Number(c.sensor) === Number(sensor));
       const line = Number(card?.moisture?.waterLine);
-      return Number.isFinite(line) && line > 0 ? Math.round(Math.max(5, Math.min(60, line))) : 20;
+      return Number.isFinite(line) && line > 0 ? Math.round(Math.max(5, Math.min(60, line))) : 25;
     }
 
     function localWaterLine() {
@@ -676,9 +676,9 @@ async function getOrMintShareToken(forceRefresh = false) {
       });
     }
 
-    // 2026-12-17: the line is the WATER NOW rule's own number, rate / starting rate (slope.ts slopeHourly ratio: 24 h
-    // median soil C now against 48 h earlier, over the rate 84 h after the watering), with the card's line drawn on
-    // it. Before this the line was a separate 1-day drop in pF/day that the alert never used.
+    // 2026-12-17: the line is the WATER NOW rule's own number (slope.ts slopeHourly ratio; since 2026-12-23 the fall
+    // between two 24 h medians of soil C over the fastest such fall this cycle), with the card's line drawn on it.
+    // Before this the line was a separate 1-day drop in pF/day that the alert never used.
     function renderDryingHistory(series, isMsv4, from, until, markers) {
       $("historyDryingSection").classList.toggle("hidden", !isMsv4);
       if (!isMsv4) return;
@@ -691,9 +691,9 @@ async function getOrMintShareToken(forceRefresh = false) {
         waterNowState(p),
       ].filter(Boolean).join(" · ");
       // 2026-12-17 (maintainer): the break after each watering is the settling period. The rule has no drying speed
-      // until it sets the cycle's starting speed, 84 h after the watering (slope.ts REF_AT_H). Shade each cycle mark
-      // up to its first plotted point, or 84 h, whichever comes first.
-      const settleMs = 84 * 3600000;
+      // until it has two days to compare: its first point is 48 h after the watering (drying-history.ts). Shade
+      // each cycle mark up to its first plotted point, or 48 h, whichever comes first.
+      const settleMs = 48 * 3600000;
       const marks = (markers || []).slice().sort((a, b) => a.t - b.t);
       const bands = marks.map((m, k) => {
         const next = k + 1 < marks.length ? marks[k + 1].t : Infinity;
@@ -709,7 +709,7 @@ async function getOrMintShareToken(forceRefresh = false) {
         refLines: localWaterLine() != null ? [] : [{ v: 100 * line, label: "Slow drying · " + Math.round(100 * line) + "%" }],
         emptyText: series == null ? "Drying-speed history unavailable."
           : settlingNow ? "Learning how fast the soil dries."
-          : "No speed recorded here. Learning takes about 3½ days.",
+          : "No speed recorded here. The first takes about 2 days after a watering.",
       });
       $("historyDryingSignal").textContent = settlingNow
         ? "Drying speed expected " + settleEnd + "."

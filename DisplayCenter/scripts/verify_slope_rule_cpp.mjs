@@ -4,23 +4,41 @@
 //  - status and display bounds with the record cut every 5 hours (status of a record that ends there),
 //    at three readings (the record's own last number, 60 and 65535).
 // Compiles SlopeRule.h on the host with g++ (C:/msys64/ucrt64/bin/g++.exe, or $CXX / PATH).
-//   node DisplayCenter/scripts/verify_slope_rule_cpp.mjs
+//   node DisplayCenter/scripts/verify_slope_rule_cpp.mjs            all records, in parallel shards
+//   node DisplayCenter/scripts/verify_slope_rule_cpp.mjs --shard 0/4 one quarter of them (every record is in one)
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { availableParallelism, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { autoAirCd, runBalance } from "../../cloud/supabase/functions/receiver-snapshot/water-balance.ts";
-import { applyWaterDays, DEFAULT_AIR_CD_PF, levelOf, SLOPE, slopeBounds, slopeHourly, slopeStatus } from "../../cloud/supabase/functions/receiver-snapshot/slope.ts";
+import { applyWaterDays, DEFAULT_AIR_CD_PF, levelOf, SLOPE, slopeBounds, slopeHourly, slopeStatus, WATER_LEFT, WATER_TIMER } from "../../cloud/supabase/functions/receiver-snapshot/slope.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const fixtureDir = resolve(here, "../../cloud/supabase/functions/receiver-snapshot/fixtures");
 const cxx = process.env.CXX ?? (existsSync("C:/msys64/ucrt64/bin/g++.exe") ? "C:/msys64/ucrt64/bin/g++.exe" : "g++");
-const work = mkdtempSync(join(tmpdir(), "slope-cpp-"));
-const exe = join(work, process.platform === "win32" ? "slope_rule_host_test.exe" : "slope_rule_host_test");
-execFileSync(cxx, ["-std=c++17", "-O2", "-Wall", "-Wextra", "-Werror", "-Wno-unused-result", "-o", exe, join(here, "slope_rule_host_test.cpp")],
-  { stdio: "inherit", env: { ...process.env, PATH: `C:/msys64/ucrt64/bin;${process.env.PATH}` } });
+const shardArg = process.argv.includes("--shard") ? process.argv[process.argv.indexOf("--shard") + 1] : null;
+let exe = process.env.SLOPE_RULE_HOST_EXE;
+if (!exe) {
+  const work = mkdtempSync(join(tmpdir(), "slope-cpp-"));
+  exe = join(work, process.platform === "win32" ? "slope_rule_host_test.exe" : "slope_rule_host_test");
+  execFileSync(cxx, ["-std=c++17", "-O2", "-Wall", "-Wextra", "-Werror", "-Wno-unused-result", "-o", exe, join(here, "slope_rule_host_test.cpp")],
+    { stdio: "inherit", env: { ...process.env, PATH: `C:/msys64/ucrt64/bin;${process.env.PATH}` } });
+}
+if (shardArg === null) {
+  // The whole suite: the records dealt out to a few processes, all with the one build above.
+  const count = Math.max(1, Math.min(6, availableParallelism() - 2));
+  const codes = await Promise.all(Array.from({ length: count }, (_, k) => new Promise((done) => {
+    spawn(process.execPath, [fileURLToPath(import.meta.url), "--shard", `${k}/${count}`],
+      { stdio: "inherit", env: { ...process.env, SLOPE_RULE_HOST_EXE: exe } }).on("close", done);
+  })));
+  const failed = codes.filter((c) => c !== 0).length;
+  console.log(failed ? `${failed} of ${count} shards FAILED` : `SlopeRule.h matches slope.ts on every record (${count} shards)`);
+  process.exit(failed ? 1 : 0);
+}
+const [shard, shards] = shardArg.split("/").map(Number);
+assert.ok(shards > 0 && shard >= 0 && shard < shards, `--shard ${shardArg}`);
 
 // The global air Cd fallback (2026-12-09) must be the same number on both sides.
 {
@@ -92,13 +110,71 @@ for (const base of ["water-balance-sensor10.json", "water-balance-sensor11.json"
   while (first < n && dry(src.rows[first])) first++;
   variants.push({ name: `${base.replace(".json", "")}-noair`, cdAir: null, rows: clone(src.rows.slice(first)), cutStep: 7 });
 }
+// 2026-12-23: the simple watering timer on the Hoya's real record, plain and with rain and rewettings added.
+{
+  const src = JSON.parse(readFileSync(join(fixtureDir, "timer-sensor13.json"), "utf8"));
+  const wetAt = src.rows.findIndex((r) => r.rsoil !== null && r.rsoil < 2500);
+  const mk = (tag, rows) => variants.push({ name: `timer-sensor13-${tag}`, cdAir: src.cdAir, rows, cutStep: 3 });
+  const then = (dryH, count, make) => {
+    const out = clone(src.rows.slice(0, wetAt + dryH));
+    const next = out[out.length - 1].hour + 1;
+    for (let k = 0; k < count; k++) out.push({ ...make(k), hour: next + k });
+    return out;
+  };
+  mk("real", clone(src.rows));
+  for (const dryH of [40, 80, 110, 138]) mk(`rewet${dryH}h`, then(dryH, 40, (k) => src.rows[wetAt + k]));
+  mk("rain3d", then(96, 140, (k) => (k < 72 ? src.rows[wetAt + (k % 2)] : src.rows[wetAt + 2 + k - 72])));
+  const base = src.rows[wetAt + 95];
+  mk("slowsoak", then(96, 40, (k) => ({ ...base, y: base.y + 100 * Math.min(20, k + 1) })));
+}
+// 2026-12-24: board 5's watering hidden behind a warming room, asked at every hour around it (fixture late-watering-s14).
+{
+  const src = JSON.parse(readFileSync(join(fixtureDir, "late-watering-sensor14.json"), "utf8"));
+  const wet = src.rows[src.rows.length - 1];
+  const rows = clone(src.rows);
+  for (let k = 1; k <= 30; k++) rows.push({ ...wet, hour: wet.hour + k });
+  variants.push({ name: "late-watering-sensor14", cdAir: src.cdAir, rows: rows.slice(-90), cutStep: 1 });
+}
+// 2026-12-23: the slow-phase rule on the bare Dugtrio pot, as recorded and carried on past the 14-day reminder.
+{
+  const src = JSON.parse(readFileSync(join(fixtureDir, "slow-pot-sensor10.json"), "utf8"));
+  variants.push({ name: "slow-pot-sensor10", cdAir: src.cdAir, rows: clone(src.rows), cutStep: 7 });
+  const rows = clone(src.rows);
+  const day = rows.slice(-24);
+  while (rows[rows.length - 1].hour - rows[0].hour < 18 * 24) {
+    const at = rows[rows.length - 1].hour;
+    day.forEach((r, k) => rows.push({ ...r, hour: at + 1 + k }));
+  }
+  variants.push({ name: "slow-pot-sensor10-18d", cdAir: src.cdAir, rows, cutStep: 11 });
+}
+{
+  const h = readFileSync(resolve(here, "../arduino/Treebeard_ESP32_Display_Runtime/SlopeRule.h"), "utf8");
+  // The rule's constants, one by one: a record that never reaches a limit would not notice it differ.
+  for (const [name, value] of [["level", SLOPE.LEVEL], ["slowH", SLOPE.SLOW_H], ["settleH", SLOPE.SETTLE_H],
+    ["windowH", SLOPE.WINDOW_H], ["backstopH", SLOPE.BACKSTOP_H], ["overdueAfterH", SLOPE.OVERDUE_AFTER_H],
+    ["displayMedianH", SLOPE.DISPLAY_MEDIAN_H], ["minPerWindow", SLOPE.MIN_PER_WINDOW], ["holdLeft", SLOPE.HOLD_LEFT]]) {
+    const m = h.slice(h.indexOf("struct SlopeParams"), h.indexOf("struct WaterLeftParams"))
+      .match(new RegExp(`(?:double|int|size_t) ${name} = ([0-9.]+)(?: \\* ([0-9.]+))?;`));
+    assert.ok(m && Number(m[1]) * Number(m[2] ?? 1) === value, `SlopeRule.h ${name} ${m?.[0]} vs slope.ts ${value}`);
+  }
+  const left = h.slice(h.indexOf("struct WaterLeftParams"));
+  for (const [name, value] of [["rcSteady", WATER_LEFT.RC_STEADY], ["depthMax", WATER_LEFT.DEPTH_MAX], ["span", WATER_LEFT.SPAN],
+    ["waterFall", WATER_LEFT.WATER_FALL], ["waterAfterH", WATER_LEFT.WATER_AFTER_H], ["bookedNearH", WATER_LEFT.BOOKED_NEAR_H]]) {
+    const m = left.match(new RegExp(`(?:double|int) ${name} = ([0-9.]+);`));
+    assert.ok(m && Number(m[1]) === value, `SlopeRule.h ${name} ${m?.[1]} vs slope.ts ${value}`);
+  }
+  for (const [name, value] of [["TIMER_HOLD", WATER_TIMER.HOLD], ["TIMER_RISE", WATER_TIMER.RISE], ["TIMER_RISE_H", WATER_TIMER.RISE_H]]) {
+    const m = h.match(new RegExp(`static const (?:double|int) ${name} = ([0-9.]+);`));
+    assert.ok(m && Number(m[1]) === value, `SlopeRule.h ${name} ${m?.[1]} vs slope.ts ${value}`);
+  }
+}
 const cases = [
   ...files.map((file) => {
     const src = JSON.parse(readFileSync(join(fixtureDir, file), "utf8"));
     return { name: file, cdAir: src.cdAir, rows: src.rows, cutStep: 5 };
   }),
   ...variants,
-];
+].filter((_, k) => k % shards === shard);
 
 let input = "";
 const expected = [];
@@ -125,17 +201,17 @@ for (const { name: file, cdAir, rows, cutStep } of cases) {
     const part = rows.slice(0, cut);
     const nowHour = part[part.length - 1].hour + (cut % 3);
     const lastY = [...part].reverse().find((r) => r.y !== null)?.y ?? null;
+    const st = slopeStatus(part, src.cdAir, nowHour);
     for (const R of [lastY === null ? null : Math.round(lastY), 60, 65535]) {
       input += `STATUS ${cut} ${nowHour} ${tok(R)}\n`;
-      const st = slopeStatus(part, src.cdAir, nowHour);
       expected.push({ kind: "S", file, cut, R, st, bounds: slopeBounds(st, R) });
     }
     // 2026-12-17: the watering timer at 1, 3 and 7 days, at the record's own last reading
     const R = lastY === null ? null : Math.round(lastY);
     for (const days of [1, 3, 7]) {
       input += `TIMER ${cut} ${nowHour} ${tok(R)} ${days}\n`;
-      const st = applyWaterDays(slopeStatus(part, src.cdAir, nowHour), days, nowHour);
-      expected.push({ kind: "S", file, cut, R, st, bounds: slopeBounds(st, R), timer: days });
+      const timed = applyWaterDays(st, days, nowHour);
+      expected.push({ kind: "S", file, cut, R, st: timed, bounds: slopeBounds(timed, R), timer: days });
       timers++;
     }
   }
@@ -194,4 +270,4 @@ for (let k = 0; k < out.length; k++) {
   }
 }
 assert.equal(bad.length, 0, `${bad.length} mismatches:\n${bad.slice(0, 8).join("\n")}`);
-console.log(`SlopeRule.h matches slope.ts: ${files.length} records + ${variants.length} disturbed copies, ${hourly} hours, ${statuses} statuses with bounds (${timers} through the watering timer)`);
+console.log(`shard ${shard + 1}/${shards}: SlopeRule.h matches slope.ts on ${cases.length} of ${files.length + variants.length} records, ${hourly} hours, ${statuses} statuses with bounds (${timers} through the watering timer)`);

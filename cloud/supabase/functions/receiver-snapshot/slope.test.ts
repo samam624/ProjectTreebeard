@@ -9,7 +9,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { autoAirCd, runBalance, type BalanceRow } from "./water-balance.ts";
 import {
-  applyWaterDays, DEFAULT_AIR_CD_PF, levelOf, parseWaterDays, parseWaterLines, waterDaysOf, SLOPE, slopeAutoCalRow, slopeBounds, slopeHourly, slopeStatus, WATER_LEFT,
+  applyWaterDays, DEFAULT_AIR_CD_PF, levelOf, parseWaterDays, parseWaterLines, waterDaysOf, WATER_TIMER, SLOPE, slopeAutoCalRow, slopeBounds, slopeHourly, slopeStatus, WATER_LEFT,
   waterLeftHourly, type SlopeStatus,
 } from "./slope.ts";
 
@@ -92,12 +92,12 @@ for (const name of ["depth-push-s11-10-31-16", "depth-pull-reversed-s11-10-31-16
   });
 }
 
-test("levelOf: the card's line in percent, default 20, clamped to 5..60", () => {
-  assert.equal(levelOf(undefined), 0.2);
-  assert.equal(levelOf(null), 0.2);
-  assert.equal(levelOf("x"), 0.2);
+test("levelOf: the card's line in percent, default 25, clamped to 5..60", () => {
+  assert.equal(levelOf(undefined), 0.25);
+  assert.equal(levelOf(null), 0.25);
+  assert.equal(levelOf("x"), 0.25);
   assert.equal(levelOf(30), 0.3);
-  assert.equal(levelOf("25"), 0.25);
+  assert.equal(levelOf("20"), 0.2);
   assert.equal(levelOf(1), 0.05);
   assert.equal(levelOf(99), 0.6);
 });
@@ -108,16 +108,37 @@ test("parseWaterLines reads the receiver's sensor:percent pairs", () => {
   assert.equal(parseWaterLines(null).size, 0);
 });
 
-// 2026-12-15: the Alocasia's one slope alert (11-09, ~40 % water left, its scale still well above the
-// Begonia's at watering) is held by the water-left check; the Begonia's three are not.
-test("water left holds the Alocasia's slope alert and not the Begonia's", () => {
-  for (const [file, before, after] of [["slope-sensor10.json", 1, 0], ["slope-sensor11.json", 3, 3]] as const) {
+// 2026-12-23 (maintainer): WATER NOW after 3 days at or below 25 % of the cycle's fastest speed. The Alocasia was
+// judged overwatered throughout, so it must stay quiet; the Begonia's three full drydowns must not.
+test("three slow days alert on the Begonia's drydowns and never on the Alocasia", () => {
+  for (const [file, want] of [["slope-sensor10.json", 0], ["slope-sensor11.json", 3]] as const) {
     const { src } = load(file);
     const run = runBalance(src.rows, src.cdAir === null ? autoAirCd(src.rows) : src.cdAir);
     const fires = (st: string[]) => st.filter((s, i) => i > 0 && s === "water now" && st[i - 1] === "ok").length;
-    assert.equal(fires(slopeHourly(run, SLOPE, false, null, false).state), before, `${file} without the check`);
-    assert.equal(fires(slopeHourly(run).state), after, `${file} with it`);
+    assert.equal(fires(slopeHourly(run).state), want, file);
+    assert.equal(fires(slopeHourly(run, SLOPE, false, null, false).state), want, `${file} without the water-left check`);
   }
+});
+
+// Drying that stops for days in cold, dark weather is not a dry pot: the water-left check holds the alert.
+test("a five-day stop in drying does not alert while the soil still holds water", () => {
+  const { src } = load("slope-sensor11.json");
+  const air = src.cdAir === null ? autoAirCd(src.rows) : src.cdAir;
+  const water = runBalance(src.rows, air).first + (slopeHourly(runBalance(src.rows, air)).cycle.find((c) => c !== null) as number);
+  let held = 0;
+  for (let from = 48; from <= 96; from += 12) {
+    const kept = src.rows.filter((r) => r.hour <= water + from);
+    const last = kept[kept.length - 1];
+    const rows = [...kept];
+    for (let h = 1; h <= 120; h++) rows.push({ ...last, hour: last.hour + h });
+    const run = runBalance(rows, air);
+    const now = slopeHourly(run), noCheck = slopeHourly(run, SLOPE, false, null, false);
+    const end = now.state.length - 1;
+    assert.ok((now.left[end] as number) > SLOPE.HOLD_LEFT, `from ${from} h: ${now.left[end]} % left`);
+    assert.equal(now.state[end], "ok", `stopped from ${from} h`);
+    if (noCheck.state[end] !== "ok") held++;
+  }
+  assert.ok(held > 0, "without the check the same stop alerts, so the check is what holds it");
 });
 
 test("the card percent while ok is water left, 1..100", () => {
@@ -128,15 +149,21 @@ test("the card percent while ok is water left, 1..100", () => {
   }
 });
 
-test("the Begonia record fires on days 6.5, 6.6 and 6.4 and is overdue 48 h later", () => {
-  const { fx } = load("slope-sensor11.json");
+test("the Begonia record fires on days 7.9, 7.5 and 6.8 and is overdue 48 h later", () => {
+  const { fx, src } = load("slope-sensor11.json");
+  const sl = slopeHourly(runBalance(src.rows, src.cdAir === null ? autoAirCd(src.rows) : src.cdAir));
   const fires: number[] = [];
   for (let i = 1; i < fx.state.length; i++) if (fx.state[i - 1] === "ok" && fx.state[i] === "water now") fires.push(i);
-  assert.equal(fires.length, 3);
+  assert.deepEqual(fires.map((f) => ((f - (sl.cycle[f] as number)) / 24).toFixed(1)), ["7.9", "7.5", "6.8"]);
+  // The next watering can come first; until it does, OVERDUE starts exactly 48 h after WATER NOW.
+  let overdue = 0;
   for (const f of fires) {
-    assert.equal(fx.state[f + 47], "water now");
-    assert.equal(fx.state[f + 48], "overdue");
+    let end = f;
+    while (end < fx.state.length && sl.cycle[end] === sl.cycle[f]) end++;
+    for (let i = f; i < end; i++) assert.equal(fx.state[i], i - f >= 48 ? "overdue" : "water now");
+    if (end - f > 48) overdue++;
   }
+  assert.ok(overdue >= 1);
 });
 
 // Sensor 10, 2026-12-12/13: 22 days out of the pot, one wet-blade hour that read as soil, 28 hours in
@@ -212,12 +239,31 @@ test("the row carries outOfSoil beside uncertain, so an older receiver still sho
   assert.equal(slopeAutoCalRow(raw(src.rows), at(0)).outOfSoil, false);
 });
 
-test("a pot that is never watered is told at 14 days, not left at LEARNING", () => {
-  const { src } = load("slope-sensor10.json");
-  const day = src.rows.filter((r) => r.y !== null && (r.open ?? 0) < 0.5).slice(600, 624);
+// 2026-12-23 (maintainer): the 14-day reminder also needs little water left. The bare Dugtrio pot (243 real hours,
+// 2163 g and still moist at the end) would have said WATER NOW on 12-27 with 68 % left.
+const dugtrio = JSON.parse(readFileSync(new URL("./fixtures/slow-pot-sensor10.json", import.meta.url), "utf8")) as Rows;
+test("a slow, still wet pot is never told to water: the Dugtrio's record, carried on to day 40", () => {
+  const rows = [...dugtrio.rows];
+  const day = rows.slice(-24);
+  while (rows[rows.length - 1].hour - rows[0].hour < 40 * 24) {
+    const at = rows[rows.length - 1].hour;
+    day.forEach((r, k) => rows.push({ ...r, hour: at + 1 + k }));
+  }
+  const sl = slopeHourly(runBalance(rows, dugtrio.cdAir as number));
+  assert.ok(!sl.state.includes("water now") && !sl.state.includes("overdue"));
+  assert.ok(sl.left[sl.left.length - 1] as number > 60);
+});
+
+test("a dry pot is still told at 14 days when its speed never slows", () => {
+  // Soil C falls at one steady speed from 40 to 2 pF while the resistance climbs: always 100 % of the fastest speed.
+  const N = 16 * 24 + 2;
   const at = (hours: number) => {
-    const rows = Array.from({ length: hours }, (_, h) => ({ ...day[h % 24], hour: 490000 + h }));
-    return slopeStatus(rows, 12.97, 490000 + hours - 1);
+    const rows: BalanceRow[] = Array.from({ length: hours }, (_, h) => {
+      const cs = 40 - 38 * h / N;
+      const cm = 200, cx = (-cm + Math.sqrt(cm * cm + 4 * cm * cs)) / 2;    // cs = cx * (1 + cx / cm)
+      return { hour: 490000 + h, n: 6, open: 0, y: 24000 - 40 * h, cd: 13 + cx, cm, rsoil: 1700 * Math.exp(3.2 * h / N), tip: 20 };
+    });
+    return slopeStatus(rows, 13, 490000 + hours - 1);
   };
   assert.equal(at(14 * 24).reason, "waiting for a watering");
   assert.equal(at(14 * 24 + 1).verdict, "water now");
@@ -474,15 +520,233 @@ test("watering timer on a real record: counts from the rule's own last watering,
     const dueDays = Math.ceil(sinceH / 24) + 1;               // not yet due
     const ok = slopeAutoCalRow(raw, nowMs, true, undefined, dueDays) as Record<string, unknown>;
     if (ok.slopeReason === "out of the soil") continue;
-    assert.equal(ok.lastWateredAtMs, plain.lastWateredAtMs, file);
+    // 2026-12-23: the timer holds while the number stays near its peak, so its clock is the rule's watering
+    // or up to a day later (never earlier).
+    const heldH = ((ok.lastWateredAtMs as number) - (plain.lastWateredAtMs as number)) / 3600000;
+    assert.ok(heldH >= 0 && heldH <= 24, `${file} held ${heldH} h`);
+    const timedH = (nowMs - (ok.lastWateredAtMs as number)) / 3600000;
     assert.equal(ok.ready, true, file);
     assert.equal(ok.slopeVerdict, "ok", file);
     assert.equal(ok.slopeWaterDays, dueDays, file);
     const pct = decode(ok.dryBound as number, ok.wetBound as number, ok.slopeLatestMoisture as number);
-    assert.ok(Math.abs(pct - Math.max(1, 100 * (1 - Math.floor(sinceH) / (dueDays * 24)))) < 1, `${file} ${pct}`);
-    const due = slopeAutoCalRow(raw, nowMs, true, undefined, Math.max(1, Math.floor(sinceH / 24))) as Record<string, unknown>;
-    if (sinceH >= 24) assert.ok(due.slopeVerdict === "water now" || due.slopeVerdict === "overdue", file);
+    assert.ok(Math.abs(pct - Math.max(1, 100 * (1 - Math.floor(timedH) / (dueDays * 24)))) < 1, `${file} ${pct}`);
+    const due = slopeAutoCalRow(raw, nowMs, true, undefined, Math.max(1, Math.floor(timedH / 24))) as Record<string, unknown>;
+    if (timedH >= 24) assert.ok(due.slopeVerdict === "water now" || due.slopeVerdict === "overdue", file);
     checked++;
   }
   assert.ok(checked >= 2, `only ${checked} records end with a known watering`);
+});
+
+// 2026-12-23 (maintainer): the simple timer. Any wetting restarts it, and rain that holds the soil saturated keeps
+// it full until the number falls. On the Hoya's real record (watered within the hour it went in).
+const hoya = JSON.parse(readFileSync(new URL("./fixtures/timer-sensor13.json", import.meta.url), "utf8")) as
+  { cdAir: number; rows: BalanceRow[] };
+const wetAt = hoya.rows.findIndex((r) => r.rsoil !== null && r.rsoil < 2500);
+const timerAt = (rows: BalanceRow[], days = 7) => {
+  const now = rows[rows.length - 1].hour;
+  return applyWaterDays(slopeStatus(rows, hoya.cdAir, now), days, now);
+};
+// The record up to `dryH` hours after its watering, then `make(k)` for each later hour k = 0, 1, ...
+const thenRows = (dryH: number, count: number, make: (k: number) => BalanceRow) => {
+  const out = hoya.rows.slice(0, wetAt + dryH);
+  const next = out[out.length - 1].hour + 1;
+  for (let k = 0; k < count; k++) out.push({ ...make(k), hour: next + k });
+  return { rows: out, next };
+};
+
+test("simple timer: a watering right after the insertion starts the clock, and the drydown never restarts it", () => {
+  const wetHour = hoya.rows[wetAt].hour;
+  for (let end = wetAt + 6; end <= hoya.rows.length; end += 3) {
+    const st = timerAt(hoya.rows.slice(0, end), 5);
+    if (st.outOfSoil) assert.fail("in soil");
+    assert.equal(st.ready, true);
+    assert.ok(Math.abs((st.lastWateredHour as number) - wetHour) <= 5, `hour ${end}: clock ${st.lastWateredHour} vs ${wetHour}`);
+  }
+  assert.equal(timerAt(hoya.rows, 5).verdict, "water now");
+});
+
+test("simple timer: every real rewetting restarts it, from 1.5 days dry to finger-dry", () => {
+  for (let dryH = 36; wetAt + dryH <= hoya.rows.length; dryH += 4) {
+    const { rows, next } = thenRows(dryH, 40, (k) => hoya.rows[wetAt + k]);
+    const st = timerAt(rows);
+    assert.equal(st.verdict, "ok", `${dryH} h`);
+    assert.ok((st.lastWateredHour as number) >= next && (st.lastWateredHour as number) <= next + 24, `${dryH} h dry`);
+  }
+});
+
+// 2026-12-23: the slope rule itself. 12 of these 27 waterings had a steady R*C and were taken for the blade being
+// pushed deeper, which left WATER NOW standing after the pot was watered.
+test("every rewetting of the dried-out Hoya restarts the slope rule and fills the card", () => {
+  for (let dryH = 36; wetAt + dryH <= hoya.rows.length; dryH += 4) {
+    const { rows, next } = thenRows(dryH, 12, (k) => hoya.rows[wetAt + k]);
+    const st = slopeStatus(rows, hoya.cdAir, next + 11);
+    assert.equal(st.verdict, "ok", `${dryH} h dry: ${st.verdict} ${st.reason}`);
+    assert.ok(Math.abs((st.lastWateredHour as number) - next) <= 1, `${dryH} h dry: from ${st.lastWateredHour}, not ${next}`);
+    assert.ok((st.percent as number) >= 85, `${dryH} h dry: ${st.percent} % after 12 h`);
+  }
+});
+
+// 2026-12-23: a receiver restart loses the running hour. Losing exactly the one after a watering hid the watering.
+test("a watering is still seen when any hours just after it are lost", () => {
+  for (const lost of [[0], [1], [2], [3], [1, 2], [1, 3], [1, 2, 3, 4], [1, 2, 3, 4, 5, 6, 7, 8]]) {
+    const { rows, next } = thenRows(120, 24, (k) => hoya.rows[wetAt + k]);
+    const kept = rows.filter((r) => !lost.includes(r.hour - next));
+    const st = slopeStatus(kept, hoya.cdAir, next + 23);
+    assert.equal(st.verdict, "ok", `lost ${lost}: ${st.verdict} ${st.reason}`);
+    assert.ok((st.lastWateredHour as number) >= next && (st.lastWateredHour as number) <= next + 9, `lost ${lost}`);
+  }
+});
+
+// The same gap with nothing poured: a dry last hour, or a knock just before it, must not become a watering.
+test("lost hours without a watering, and a knock before them, are not a watering", () => {
+  for (const [name, bump] of [["nothing", 0], ["knock", 3000]] as [string, number][]) {
+    const at = wetAt + 100;
+    const rows = hoya.rows.filter((_, i) => i !== at + 1)
+      .map((r) => r.hour >= hoya.rows[at].hour && r.y !== null ? { ...r, y: r.y + bump } : r);
+    const run = runBalance(rows, hoya.cdAir);
+    assert.equal(run.segments.at(-1)!.waterings.length, 0, `${name}: ${JSON.stringify(run.events)}`);
+  }
+});
+
+test("simple timer: rain that keeps the soil saturated holds it full, and it counts from when the rain stops", () => {
+  const wet = hoya.rows.slice(wetAt, wetAt + 2);
+  for (const rainH of [12, 48, 120, 240]) {
+    const wetHold = (k: number) => ({ ...wet[k % 2] });
+    const during = thenRows(96, rainH, wetHold);
+    const inRain = timerAt(during.rows, 3);
+    assert.equal(inRain.verdict, "ok", `${rainH} h of rain`);
+    assert.ok((inRain.hoursSinceWatering as number) <= 1, `${rainH} h of rain: ${inRain.hoursSinceWatering} h`);
+    const after = thenRows(96, rainH + 90, (k) => k < rainH ? wetHold(k) : hoya.rows[wetAt + 2 + k - rainH]);
+    const st = timerAt(after.rows, 3);
+    assert.equal(st.verdict, "water now", `${rainH} h of rain, 90 h later`);
+    assert.ok(Math.abs((st.lastWateredHour as number) - (after.next + rainH - 1)) <= 4, `${rainH} h of rain: stop not timed`);
+  }
+});
+
+test("simple timer: slow rain with no step restarts it; a drizzle below the rise limit does not", () => {
+  const base = hoya.rows[wetAt + 95];
+  const ramp = (rise: number, hours: number) => thenRows(96, hours + 6, (k) => {
+    const y = (base.y as number) + rise * Math.min(1, (k + 1) / hours);
+    return { ...base, y, rsoil: (base.rsoil as number) * Math.exp(-(y - (base.y as number)) / 4310) };
+  });
+  for (const hours of [6, 12, 20]) {
+    const soak = ramp(2000, hours);
+    assert.ok((timerAt(soak.rows).lastWateredHour as number) >= soak.next, `2000 over ${hours} h`);
+    const drizzle = ramp(WATER_TIMER.RISE * 0.6, hours);
+    assert.ok((timerAt(drizzle.rows).lastWateredHour as number) < drizzle.next, `drizzle over ${hours} h`);
+  }
+});
+
+// The Hoya (2026-12-17 to 23): watered within the hour it went in, dry by touch on day 6. The rule before 2026-12-23
+// never alerted on it; its speed had already slowed by the time that rule took its reference.
+test("a pot that dries in days, watered as the probe went in, alerts on day 5.3", () => {
+  const sl = slopeHourly(runBalance(hoya.rows, hoya.cdAir));
+  const run = runBalance(hoya.rows, hoya.cdAir);
+  const at = sl.state.indexOf("water now");
+  assert.ok(at > 0);
+  assert.equal(((at - run.segments[0].start) / 24).toFixed(1), "5.3");
+  const st = slopeStatus(hoya.rows, hoya.cdAir, hoya.rows[hoya.rows.length - 1].hour);
+  assert.equal(st.verdict, "water now");
+  assert.equal(st.lastWateredHour, null, "no watering was seen, so none is claimed");
+  assert.notEqual(st.timerHour, null);
+});
+
+// 2026-12-23 (maintainer: "hoya shows 1% right now even though i just watered it"). The hours the cloud had, in order.
+test("the card reads full from the hour a watering is recognised, not the last dry value", () => {
+  const wet: BalanceRow[] = [
+    { hour: 499468, n: 6, open: 0, y: 24551.5, cd: 64.285, cm: 223.7, rsoil: 1680.05, tip: 16.75 },
+    { hour: 499469, n: 1, open: 0, y: 24428, cd: 61.76, cm: 219.9, rsoil: 1738.4, tip: 16.5 }];
+  const rows = [...hoya.rows, wet[0]];
+  for (let k = 0; k < 12; k++) rows.push({ ...wet[1], hour: wet[1].hour + k });
+  for (let end = hoya.rows.length + 2; end <= rows.length; end++) {
+    const now = rows[end - 1].hour;
+    const st = slopeStatus(rows.slice(0, end), hoya.cdAir, now);
+    assert.equal(st.verdict, "ok", `hour ${now}`);
+    assert.equal(st.lastWateredHour, 499468);
+    assert.equal(st.percent, 100, `hour ${now}: ${st.percent}`);
+  }
+});
+
+// 2026-12-24 (maintainer: "i watered and it went up to yellow and then back down to red instead of up to 100% again").
+// Board 5, dry for days, watered at 23:55 PST five hours after its room warmed 6 C. The warming read as a shift, and
+// the step test looks away for 6 h after one: the card would have stayed OVERDUE until 04:00.
+const late = JSON.parse(readFileSync(new URL("./fixtures/late-watering-sensor14.json", import.meta.url), "utf8")) as
+  { cdAir: number; rows: BalanceRow[] };
+const lateWet = late.rows[late.rows.length - 1];
+const lateDry = late.rows.slice(0, -1);
+const statusAt = (rows: BalanceRow[], cdAir: number) => slopeStatus(rows, cdAir, rows[rows.length - 1].hour);
+
+test("a watering hidden behind a warming room fills the card in its own hour, and it stays", () => {
+  assert.equal(statusAt(lateDry, late.cdAir).verdict, "overdue", "the hour before");
+  const rows = [...late.rows];
+  for (let k = 0; k <= 48; k++) {
+    if (k > 0) rows.push({ ...lateWet, hour: lateWet.hour + k });
+    const st = statusAt(rows, late.cdAir);
+    assert.equal(st.verdict, "ok", `${k} h after`);
+    assert.equal(st.percent, 100, `${k} h after`);
+    assert.ok(Math.abs((st.lastWateredHour as number) - lateWet.hour) <= 1, `${k} h after: ${st.lastWateredHour}`);
+  }
+});
+
+test("a watering is not missed however long after a shift it comes", () => {
+  const lastDry = lateDry[lateDry.length - 1];
+  for (let wait = 0; wait <= 10; wait++) {
+    // the shift was at 19:00, the last dry hour is 23:00: drop or repeat dry hours so the watering comes 1-14 h later
+    const rows = wait < 4 ? lateDry.slice(0, lateDry.length - 4 + wait) : [...lateDry];
+    for (let k = 4; k < wait; k++) rows.push({ ...lastDry, hour: rows[rows.length - 1].hour + 1 });
+    const at = rows[rows.length - 1].hour + 1;
+    for (let k = 0; k <= 30; k++) {
+      rows.push({ ...lateWet, hour: at + k });
+      const st = statusAt(rows, late.cdAir);
+      assert.equal(st.verdict, "ok", `wait ${wait}, ${k} h after`);
+      assert.ok(Math.abs((st.lastWateredHour as number) - at) <= 1, `wait ${wait}, ${k} h after`);
+    }
+  }
+});
+
+test("one wet hour that does not last leaves the alert and the last watering as they were", () => {
+  const before = statusAt(lateDry, late.cdAir);
+  const lastDry = lateDry[lateDry.length - 1];
+  const rows = [...late.rows];
+  assert.equal(statusAt(rows, late.cdAir).verdict, "ok", "shown while it lasts");
+  for (let k = 1; k <= 12; k++) {
+    rows.push({ ...lastDry, hour: lateWet.hour + k });
+    const st = statusAt(rows, late.cdAir);
+    assert.equal(st.verdict, "overdue", `${k} h after the glitch`);
+    assert.equal(st.lastWateredHour, before.lastWateredHour, `${k} h after the glitch`);
+  }
+});
+
+test("a watering shows at once on the dried-out Hoya and on the watering timer", () => {
+  for (let dryH = 48; wetAt + dryH <= hoya.rows.length; dryH += 6) {
+    const { rows, next } = thenRows(dryH, 1, (k) => hoya.rows[wetAt + k]);
+    const st = slopeStatus(rows, hoya.cdAir, next);
+    assert.equal(st.verdict, "ok", `${dryH} h dry`);
+    assert.equal(st.lastWateredHour, next, `${dryH} h dry`);
+    const timed = applyWaterDays(st, 3, next);
+    assert.equal(timed.percent, 100, `${dryH} h dry, timer`);
+    assert.equal(timed.lastWateredHour, next, `${dryH} h dry, timer`);
+  }
+});
+
+// The hour-by-hour records: nothing but a real watering may ever show as one, whichever hour the card is asked in.
+test("no hour of a recorded drydown shows a watering that was not one", () => {
+  let shown = 0;
+  for (const file of ["slope-sensor10.json", "slope-sensor11.json", "slope-depth-push-s11-10-31-16.json"]) {
+    const { src } = load(file);
+    const air = (src.cdAir === null ? autoAirCd(src.rows) : src.cdAir) as number;
+    const booked = slopeHourly(runBalance(src.rows, air)).cycle;
+    const first = src.rows[0].hour;
+    for (let end = 100; end < src.rows.length; end += 1) {
+      const a = src.rows[end - 2], b = src.rows[end - 1];
+      // only an hour that jumps can show one; the others cannot be the start of a step
+      if (a.y === null || b.y === null || (b.y as number) - (a.y as number) < 300) continue;
+      const wl = waterLeftHourly(runBalance(src.rows.slice(0, end), air));
+      if (wl.fresh === null) continue;
+      shown++;
+      const at = b.hour - first;
+      assert.ok(booked.slice(at, at + 4).some((c) => c !== null && Math.abs(c - at) <= 2), `${file} hour ${at}`);
+    }
+  }
+  assert.ok(shown >= 6, `only ${shown} waterings shown at once`);
 });

@@ -23,7 +23,7 @@ from pathlib import Path
 from statistics import fmean
 
 import msv4_power_budget as pb
-import msv4_slope_rule as rule
+import msv4_slope_rule_84h as rule
 import msv4_watering_model as wm
 from msv4_battery_trend import load
 from msv4_plot_paths import default_plot_dir

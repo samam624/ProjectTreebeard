@@ -31,7 +31,7 @@ import matplotlib.pyplot as plt
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import msv4_per_watering_span as span  # noqa: E402
-import msv4_slope_rule as rule  # noqa: E402
+import msv4_slope_rule_84h as rule  # noqa: E402
 import msv4_watering_model as wm  # noqa: E402
 
 import msv4_slope_estimator_test as est  # noqa: E402  (slope(): least squares on time + tip)

@@ -31,7 +31,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import msv4_rate_level_stall_test as st  # noqa: E402
-import msv4_slope_rule as sr  # noqa: E402
+import msv4_slope_rule_84h as sr  # noqa: E402
 import msv4_watering_model as wm  # noqa: E402
 
 FIXED = [("pot <= 0.5", 0.5), ("pot <= 0.4", 0.4)]

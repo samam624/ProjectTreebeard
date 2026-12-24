@@ -14,7 +14,7 @@
   <link rel="icon" href="app-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="app-icon.svg">
   <title>History · Display Center</title>
-  <link rel="stylesheet" href="assets/history.ede9d1e4b3.css">
+  <link rel="stylesheet" href="assets/history.afc832ef07.css">
   <style>
     header { padding-top: max(14px, env(safe-area-inset-top)); }
     .page-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 0 0 14px; }
@@ -145,15 +145,15 @@
           <div class="chart-latest" id="historyDryingLatest"></div>
         </div>
         <div class="chart-wrap">
-          <svg class="chart" id="historyDryingChart" aria-label="Drying speed as a percent of the cycle's starting speed"></svg>
+          <svg class="chart" id="historyDryingChart" aria-label="Drying speed as a percent of the fastest speed since watering"></svg>
           <div class="chart-tooltip" id="historyDryingTooltip"><div class="tt-value"></div><div class="tt-time"></div></div>
         </div>
         <div id="historyDryingSignal"></div>
-        <p class="chart-guide">At 50%, the soil is drying half as fast as it did after watering.</p>
+        <p class="chart-guide">At 50%, the soil is drying half as fast as its fastest day since watering.</p>
         <details class="chart-help">
           <summary>When will I see WATER NOW?</summary>
           <p id="historyReminderHelp">Your plant card shows the current reminder. A watering timer uses days since watering.</p>
-          <p>The shaded area shows when the probe is learning the starting speed. This takes about 3½ days after each watering.</p>
+          <p>The shaded area shows when the probe is measuring its first drying speed. This takes about 2 days after each watering.</p>
         </details>
       </section>
 
@@ -398,6 +398,6 @@
       </details>
     </section>
   </main>
-  <script src="assets/history.ede9d1e4b3.js" defer></script>
+  <script src="assets/history.afc832ef07.js" defer></script>
 </body>
 </html>

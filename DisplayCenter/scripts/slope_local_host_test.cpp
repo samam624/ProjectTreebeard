@@ -28,6 +28,7 @@ static double realHours = 0;   // true time since the start, in hours
 // Simulated pot: water fraction w, exponential drying (tau 3 days), refilled at each watering.
 static double w = 0.9;
 static const double TAU_H = 72.0;
+static double tauH = TAU_H;   // scenarioWetPot dries far slower
 
 static uint16_t airCdCenti = 1350;  // Cd in air, 0.01 pF
 
@@ -66,7 +67,7 @@ static SensorReading reading(bool inAir)
 static void step(bool inAir, bool receiverOn = true, bool heard = true)
 {
   realHours += 1.0 / 6.0;
-  if (!inAir) w *= std::exp(-(1.0 / 6.0) / TAU_H);
+  if (!inAir) w *= std::exp(-(1.0 / 6.0) / tauH);
   wake++;
   if (!receiverOn) return;
   fakeUptimeUs += WAKE_US;
@@ -122,10 +123,14 @@ static void fresh()
   wake = 100;
   realHours = 0;
   w = 0.9;
+  tauH = TAU_H;
   airCdCenti = 1350;
   fakeUptimeUs = 1000000;
   slopeLocalBegin();
 }
+
+static int64_t trueUtcMs();
+static void tellTime(int64_t errorMs);
 
 // No speed history, wall clock or cloud needed for the soil threshold.
 static void scenarioWaterLeft()
@@ -212,13 +217,30 @@ static void scenarioWaterLeft()
   CHECK(has(floor), "checkpoint has a wet reference");
   restart(0);
   CHECK(slot()->water.hour == at && slot()->water.floor == floor, "checkpoint restored exactly");
-  slopeRequestReset(SENSOR, 100);
-  for (int k = 0; k < 12; ++k) step(false);
-  CHECK(!has(slot()->water.floor) && slot()->resetAt == 100, "reset invalidates the old reference");
-  for (int k = 0; k < 6 * 24; ++k) step(false);
+  // A reset made before this pot's first hour, heard of only now: nothing to clear.
+  const int kept = slot()->count;
   slopeRequestReset(SENSOR, 100);
   step(false);
-  CHECK(has(slot()->water.floor), "repeated reset timestamp ignored");
+  CHECK(slot()->resetAt == 0 && slot()->count >= kept, "a reset waits until the time is known");
+  tellTime(0);
+  step(false);
+  CHECK(slot()->resetAt == 100 && slot()->count >= kept && slot()->water.floor == floor,
+        "a reset older than the record clears nothing (%d of %d hours, floor %.3f of %.3f)",
+        slot()->count, kept, slot()->water.floor, floor);
+  for (int k = 0; k < 12; ++k) step(false);
+  restart(0);
+  CHECK(slot()->resetAt == 100 && slot()->count >= kept && slot()->water.floor == floor, "and stays kept over a restart");
+  for (int k = 0; k < 6; ++k) step(false);
+  tellTime(0);
+  const uint32_t resetAt = (uint32_t)(trueUtcMs() / 1000);
+  slopeRequestReset(SENSOR, resetAt);
+  for (int k = 0; k < 12; ++k) step(false);
+  CHECK(!has(slot()->water.floor) && slot()->resetAt == resetAt && slot()->count < kept, "reset invalidates the old reference");
+  for (int k = 0; k < 6 * 24; ++k) step(false);
+  slopeRequestReset(SENSOR, resetAt);
+  slopeRequestReset(SENSOR, 100);
+  step(false);
+  CHECK(has(slot()->water.floor), "repeated and older reset timestamps ignored");
 
   // Save midway through the fourth watering, then finish the very same vote.
   SlopeSlot saved = *slot();
@@ -263,7 +285,7 @@ static void scenarioWaterLeft()
   const uint32_t checksum = slopeChecksum(bytes.data()+offset, 936) ^ saved.resetAt;
   memcpy(bytes.data()+offset+936, &saved.resetAt, 4);
   memcpy(bytes.data()+offset+940, &checksum, 4);
-  CHECK(slopeLoadSlot(SENSOR, saved) && saved.count == head.count && saved.resetAt == 100 &&
+  CHECK(slopeLoadSlot(SENSOR, saved) && saved.count == head.count && saved.resetAt == resetAt &&
         !has(saved.water.floor) && !saved.water.reference.used, "V1 retained for replay");
   bytes.back() ^= 1;
   CHECK(!slopeLoadSlot(SENSOR, saved), "V1 checksum still enforced");
@@ -276,10 +298,13 @@ static void scenarioClockWithoutProbe();
 static void scenarioDefaultAir();
 static void scenarioWaterTimer();
 static void scenarioKeptTime();
+static void scenarioWetPot();
+static void scenarioAlertOutlivesRecord();
+static void scenarioRestartAfterWatering();
+static void scenarioWateringShowsAtOnce();
 
-int main(int argc, char** argv)
+static void scenarioFiftyDays()
 {
-  Serial.quiet = !(argc > 1 && strcmp(argv[1], "-v") == 0);
   fresh();
   CHECK(slopeClockResolved, "a fresh receiver starts its clock at once");
 
@@ -364,17 +389,47 @@ int main(int argc, char** argv)
   sl = slot();
   CHECK(std::fabs(sl->storedCdAir - 13.70) < 1e-4 && !sl->cdAirLearned, "and is kept as the cloud's across a restart");
 
-  scenarioSilence();
-  scenarioAirMedian();
-  scenarioInterruptedSave(true);
-  scenarioInterruptedSave(false);
-  scenarioClockWithoutProbe();
-  scenarioDefaultAir();
-  scenarioKeptTime();
-  scenarioWaterLeft();
-  scenarioWaterTimer();
+}
 
-  printf(failures ? "%d check(s) failed\n" : "SlopeLocal.h host test: all checks passed\n", failures);
+// Each scenario starts from fresh(), so they do not depend on each other: verify_slope_local.mjs asks for the list and
+// runs one process per scenario, side by side. With no name, all of them in turn.
+struct Scenario { const char* name; void (*run)(); };
+static const Scenario SCENARIOS[] = {
+  {"water-left", scenarioWaterLeft},
+  {"fifty-days", scenarioFiftyDays},
+  {"silence", scenarioSilence},
+  {"air-median", scenarioAirMedian},
+  {"power-cut-save", [] { scenarioInterruptedSave(true); }},
+  {"failed-rename-save", [] { scenarioInterruptedSave(false); }},
+  {"clock-without-probe", scenarioClockWithoutProbe},
+  {"default-air", scenarioDefaultAir},
+  {"kept-time", scenarioKeptTime},
+  {"water-timer", scenarioWaterTimer},
+  {"wet-pot", scenarioWetPot},
+  {"alert-outlives-record", scenarioAlertOutlivesRecord},
+  {"restart-after-watering", scenarioRestartAfterWatering},
+  {"watering-shows-at-once", scenarioWateringShowsAtOnce},
+};
+
+int main(int argc, char** argv)
+{
+  const char* only = nullptr;
+  Serial.quiet = true;
+  for (int k = 1; k < argc; k++)
+  {
+    if (strcmp(argv[k], "--list") == 0)
+    {
+      for (const Scenario& s : SCENARIOS) printf("%s\n", s.name);
+      return 0;
+    }
+    if (strcmp(argv[k], "-v") == 0) Serial.quiet = false;
+    else only = argv[k];
+  }
+  int ran = 0;
+  for (const Scenario& s : SCENARIOS)
+    if (!only || strcmp(only, s.name) == 0) { s.run(); ran++; }
+  CHECK(ran > 0, "no scenario called %s", only ? only : "");
+  printf("%s: %s (%d failed)\n", only ? only : "all scenarios", failures ? "FAILED" : "ok", failures);
   return failures ? 1 : 0;
 }
 
@@ -442,6 +497,112 @@ static void scenarioSilence()
   }
   CHECK(differ == 0, "silence: the receiver's answer is the rule's own for 2 weeks after (%d hours differ)", differ);
   CHECK(slot()->answer.ready, "silence: and the rule is answering again by then (%s)", verdictName());
+}
+
+// 2026-12-23 (maintainer): a slow pot that still holds water is never told to water, not at 14 days and not once
+// its watering has left the 30-day record (the receiver used to call any such pot OVERDUE).
+static void scenarioWetPot()
+{
+  fresh();
+  for (int k = 0; k < 36; k++) step(true);
+  w = 0.8;
+  tauH = 100 * 24.0;
+  int alerts = 0;
+  while (realHours < 48 * 24)
+  {
+    if (std::fabs(realHours - 3 * 24.0) < 0.05) w = 1.0;
+    step(false);
+    if (slot()->answer.ready && slot()->verdict != slope_rule::OK) alerts++;
+  }
+  CHECK(slot()->truncated, "wet pot: the watering has left the record");
+  CHECK(alerts == 0, "wet pot: never WATER NOW or OVERDUE in 48 days (%d answers were)", alerts);
+}
+
+// 2026-12-23: an alert with no watering ever seen (the Hoya, watered as its probe went in) stands past day 30, over a
+// restart, with the hour it started unchanged, until a watering ends it.
+static void scenarioAlertOutlivesRecord()
+{
+  fresh();
+  for (int k = 0; k < 36; k++) step(true);
+  w = 1.0;
+  while (realHours < 25 * 24) step(false);
+  CHECK(slot()->verdict == slope_rule::OVERDUE && slot()->lastWateringHour < 0, "alert kept: OVERDUE on day 25 with no watering seen, not %s", verdictName());
+  const int32_t started = slot()->alertHour;
+  CHECK(started > 0, "alert kept: its first hour is known");
+  int lost = 0, paused = 0;
+  for (int k = 0; k < 6 * 24 * 20; k++)
+  {
+    step(false);
+    // The rule itself pauses for a few readings after the restart's hour away; the alert must come back unchanged.
+    const bool pausedAfterRestart = ruleOwn().reason == slope_rule::REASON_PAUSED_RETURN && k - 6 * 24 * 14 <= 12;
+    if (pausedAfterRestart) paused++;
+    else if (!(slot()->answer.ready && slot()->verdict == slope_rule::OVERDUE)) lost++;
+    if (k == 6 * 24 * 14) { restart(1.0); for (int j = 0; j < 12; j++) step(false); }
+  }
+  CHECK(slot()->truncated && lost == 0, "alert kept: OVERDUE to day 45 (%d answers were not)", lost);
+  CHECK(paused <= 6, "alert kept: the pause after the restart is under an hour more (%d answers)", paused);
+  CHECK(slot()->alertHour == started, "alert kept: from hour %d, now %d", (int)started, (int)slot()->alertHour);
+  w = 1.0;
+  for (int k = 0; k < 6 * 30; k++) step(false);
+  CHECK(slot()->answer.ready && slot()->verdict == slope_rule::OK && slot()->alertHour < 0, "alert kept: a watering ends it (%s)", verdictName());
+}
+
+// 2026-12-23: the main receiver was flashed 2 h after the Hoya was watered, which lost the hour after the watering
+// (the running hour is only in RAM), and its own rule then missed the watering. A restart 10 min to 3 h after it.
+static void scenarioRestartAfterWatering()
+{
+  for (int minutes = 10; minutes <= 180; minutes += 10)
+  {
+    fresh();
+    for (int k = 0; k < 36; k++) step(true);
+    w = 1.0;
+    // At the 10% default the simulated pot still reads OK on day 12.
+    while (realHours < 14 * 24) step(false);
+    CHECK(slot()->answer.ready && slot()->verdict != slope_rule::OK, "restart after watering: dry on day 14, not %s", verdictName());
+    w = 1.0;
+    for (int k = 0; k < minutes / 10; k++) step(false);
+    restart(0.05);
+    for (int k = 0; k < 6 * 12; k++) step(false);
+    CHECK(slot()->answer.ready && slot()->verdict == slope_rule::OK, "restart %d min after the watering: OK 12 h later, not %s",
+          minutes, verdictName());
+  }
+}
+
+// 2026-12-24 (maintainer: "i watered and it went up to yellow and then back down to red instead of up to 100%"): a
+// watering of an OVERDUE pot reads OK within the hour. If those readings do not last (a glitch), the alert comes back
+// with the hour it started and the last watering untouched, because nothing unconfirmed is stored.
+static void scenarioWateringShowsAtOnce()
+{
+  fresh();
+  for (int k = 0; k < 36; k++) step(true);
+  w = 1.0;
+  while (realHours < 25 * 24) step(false);
+  const int32_t started = slot()->alertHour;
+  const int32_t watered = slot()->lastWateringHour;
+  CHECK(slot()->verdict == slope_rule::OVERDUE && started > 0, "shows at once: OVERDUE first, not %s", verdictName());
+  auto toHourStart = [] { do step(false); while (slot()->sampleCount != 1); };
+
+  toHourStart();
+  const double dry = w;
+  w = 1.0;
+  bool shown = false;
+  for (int k = 0; k < 4; k++) { step(false); if (slot()->answer.ready && slot()->verdict == slope_rule::OK) shown = true; }
+  CHECK(shown, "shows at once: wet readings read OK within 40 min, not %s", verdictName());
+  CHECK(slot()->alertHour == started && slot()->lastWateringHour == watered, "shows at once: nothing stored while unconfirmed");
+  w = dry;
+  for (int k = 0; k < 18; k++) step(false);
+  CHECK(slot()->verdict == slope_rule::OVERDUE && slot()->alertHour == started && slot()->lastWateringHour == watered,
+        "shows at once: a glitch leaves the alert as it was (%s, from hour %d not %d)", verdictName(), (int)slot()->alertHour, (int)started);
+
+  for (int k = 0; k < 6 * 12; k++) step(false);
+  toHourStart();
+  w = 1.0;
+  int until = 0;
+  while (until < 12 && !(slot()->answer.ready && slot()->verdict == slope_rule::OK)) { step(false); until++; }
+  CHECK(until <= 4, "shows at once: OK %d min after the watering", until * 10);
+  int lost = 0;
+  for (int k = 0; k < 6 * 30; k++) { step(false); if (!(slot()->answer.ready && slot()->verdict == slope_rule::OK)) lost++; }
+  CHECK(lost == 0 && slot()->alertHour < 0 && slot()->lastWateringHour > watered, "shows at once: and it stays (%d answers were not OK)", lost);
 }
 
 // Review 2026-12-08: 3 air hours at 13 pF then 7 at 15 pF. The rule's air reference is the median of
@@ -615,7 +776,7 @@ static void scenarioKeptTime()
 }
 
 // 2026-12-17 (maintainer): the watering timer. A 5-day timer on the same simulated pot (waterings on
-// days 3, 10 and 17): LEARNING until the first watering is detected, then WATER NOW 5 days after each
+// days 3, 10 and 17): counts from the insertion (2026-12-23), then WATER NOW 5 days after each
 // watering whatever the drying rate says, OVERDUE 48 h after that, and still OVERDUE on day 50, after
 // the day-17 watering has left the 30-day record.
 static void scenarioWaterTimer()
@@ -623,8 +784,9 @@ static void scenarioWaterTimer()
   fresh();
   cardWaterDays[SENSOR] = 5;
   plantAndRun(2.5);
-  CHECK(!slot()->answer.ready && slot()->reason == slope_rule::REASON_WAITING,
-        "timer: LEARNING before the first watering, not %s", verdictName());
+  CHECK(slot()->answer.ready && slot()->verdict == slope_rule::OK && slot()->answer.daysSinceLastWatering > 2.0f,
+        "timer: counts from the insertion before the first watering, not %s (%.2f d)", verdictName(),
+        slot()->answer.daysSinceLastWatering);
   plantAndRun(4);
   const SlopeSlot* sl = slot();
   CHECK(sl->answer.ready && sl->verdict == slope_rule::OK, "timer: OK the day after the watering, not %s", verdictName());
@@ -652,9 +814,9 @@ static void scenarioWaterTimer()
   CHECK(notOverdue == 0, "timer: OVERDUE through day 50 (%d ten-minute answers were not)", notOverdue);
   CHECK(std::fabs(slot()->answer.daysSinceLastWatering - 33.0f) < 0.2f, "timer: watered %.2f days ago on day 50, not ~33",
         slot()->answer.daysSinceLastWatering);
-  // Off again: the saved soil decision survives the 30-day window.
+  // Off again: the slope rule's own alert for the day-17 watering, which has left the record, is still standing.
   cardWaterDays[SENSOR] = 0;
   for (int k = 0; k < 12; k++) step(false);
-  CHECK(slot()->answer.ready && slot()->verdict == slope_rule::OVERDUE, "timer off: saved alert still stands (%s)", verdictName());
+  CHECK(slot()->answer.ready && slot()->verdict == slope_rule::OVERDUE, "timer off: the rule's standing alert, not %s", verdictName());
   CHECK(soilAlert > 17 * 24 && slot()->water.alert == soilAlert, "timer off: original soil alert hour was preserved");
 }

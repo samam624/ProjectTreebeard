@@ -125,3 +125,45 @@ each affected frequency i = 1 or its opposite.
 
 Pass condition: the stored sweeps after the update show the jump rate at those four frequencies near
 the 16-phase level, and the readout shows the flagged pairs cleared by the re-read.
+
+### Result, December 24: the jumps are gone, but not because of the check
+
+Measured on board 5 (sensor 14, in soil) over the 169 h after the update.
+
+| Frequency | Jumps before, 120 h | After, 934 sweep pairs |
+|---|---|---|
+| 2 MHz | 14.6 % | 0 |
+| 667 kHz | 10.6 % | 0 |
+| 1.33 MHz | 9.9 % | 0 |
+| 2.67 MHz | 5.9 % | 0 |
+
+- The checker itself still works: over a window that includes the time before the update it finds the
+  old jumps (99, 72, 67, 40), and on boards 2 and 3, still on 262192, it finds 52 to 519 per frequency
+  in 1,839 pairs.
+- Wake-to-wake noise, 30 h before against 30 h after: Rsoil 0.85 % to 0.32 %, moisture value 33.5 to 14.7.
+- No step at the update: the 3 h median moisture value went from 11523 to 11501. Rsoil rose 3 % while the
+  tip cooled 1 C, the way it was already moving.
+- No restart; 1,016 readings stored from 1,018 wakes.
+- **The check never fired.** Read over BLE at 00:57 PST on December 24, wake 1022 of the same boot: 2,044
+  sweeps, 0 pairs flagged at every frequency, clean pairs within 7.0 to 11.0 mV (tolerance 15). So the
+  re-read did not remove the jumps. What did is NOT known. The same build also changed when the arithmetic
+  runs (after all the phases are read, not between them); whether that matters is untested.
+- **The re-read code has therefore never run on hardware.** Boards 2 and 3 still show the jumps, so it
+  could run for the first time on a sealed probe. Make it run on board 5 first.
+
+### The re-read exercised on board 5, December 24
+
+`MSV4_PHASE_TOL_DECI_MV` sets the tolerance at build time (default 150, which is 15.0 mV; the wrapper's
+`-PhaseTolDeciMv` accepts it only with `-PhaseCheck` and a build tag starting with `test`). With the
+default the image is byte-identical to one built before the option existed.
+
+Board 5 ran 262205, `MSV4-BUILD:test-reread-b5-2026-12-24`, with a tolerance of 2.0 mV, so ordinary noise
+gets flagged. Read over BLE after its first wake:
+
+- 2 sweeps, 20 pairs flagged at 8 frequencies, 12 cleared by the re-read, 8 left as first read, 0 called
+  inverted. Every branch except "inverted" has now run on hardware.
+- The readings were normal on both wakes heard, 09:49:30 and 09:59:27 PST: Rsoil 5387 and 5386 ohm, Cd 39.90
+  and 39.93 pF, 4109 and 4111 mV. No restart.
+
+The sealed probes get 262206 (`prod10-v5-b<N>-2026-12-24`): the same source with the normal 15 mV
+tolerance. 262204 was never flashed.

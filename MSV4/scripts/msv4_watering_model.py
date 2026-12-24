@@ -483,7 +483,16 @@ def run(hours: list[dict], end_utc: datetime | None = None) -> dict:
                     # and sensor 10's insertion a day later was spliced onto a pot it had left 22 days before.
                     _, before, r_before, il, _ = pending_return
                 else:
-                    il, before, r_before = last_soil, med(soil_window(last_soil - 2, last_soil + 1)), rate24(last_soil)
+                    il = last_soil
+                    # 2026-12-23: the last hour heard was itself the first of a rise the step test had no time to
+                    # judge (a receiver restart in the hour after a watering). Measure from the hour before it, or
+                    # that wet hour hides the watering.
+                    if (il - 1 >= seg.start and ctx[il - 1] == "soil" and hours[il]["y"] is not None
+                            and hours[il - 1]["y"] is not None
+                            and not (seg.waterings and seg.waterings[-1].i >= il)
+                            and hours[il]["y"] - hours[il - 1]["y"] > max(STEP_SIGMA * noise(il), STEP_FLOOR)):
+                        il -= 1
+                    before, r_before = med(soil_window(il - 2, il + 1)), rate24(il)
                 pending_return = (i, before, r_before, il, i - il - 1)
             if seg is None:
                 seg = Segment(start=i)
@@ -1762,6 +1771,20 @@ def export_parity(out_dir: Path):
     cases.append(("depth-push-s11-10-31-16", _rows_from_hours(depth_replay.push(s11, at, 1.0, False)), 0.0))
     cases.append(("depth-pull-reversed-s11-10-31-16",
                   _rows_from_hours(depth_replay.inject_profile(s11, at, depth_replay.reversed_pull_profile())), 0.0))
+    # 2026-12-23: the Hoya (frozen record of the timer tests) dried 104 h, then its own watering again. R*C holds
+    # steady there, so the slope rule once took it for a push (msv4_slope_rule.py DEPTH_MAX). And the same with the
+    # hours a receiver restart can lose right after a watering (pending_return in run()).
+    hoya = json.loads((out_dir / "timer-sensor13.json").read_text(encoding="utf-8"))
+    wet = next(i for i, r in enumerate(hoya["rows"]) if r["rsoil"] is not None and r["rsoil"] < 2500)
+    dried = hoya["rows"][:wet + 104]
+    again = [{**r, "hour": dried[-1]["hour"] + 1 + k} for k, r in enumerate(hoya["rows"][wet:wet + 96])]
+    cases.append(("rewet-dry-s13", dried + again, hoya["cdAir"]))
+    cases.append(("rewet-lost-hours-s13", dried + [r for k, r in enumerate(again) if k not in (1, 3)], hoya["cdAir"]))
+    # 2026-12-24: board 5 (sensor 14) watered at 23:55 PST on 12-23, five hours after the room warmed 6 C. That warming
+    # read as a shift, and the step test looks away for 6 h after one. Frozen real hours to 00:17, then the wet hour held.
+    late = json.loads((out_dir / "late-watering-sensor14.json").read_text(encoding="utf-8"))
+    last = late["rows"][-1]
+    cases.append(("late-watering-s14", late["rows"] + [{**last, "hour": last["hour"] + k} for k in range(1, 21)], late["cdAir"]))
     for name, rows, cd_air in cases:
         rows = _rounded_rows(rows)
         air = auto_air_cd(rows) if cd_air is None else cd_air

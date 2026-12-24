@@ -42,6 +42,23 @@ check(
   "both value-changed clears must reach down over the water-now range mark",
 );
 
+// Tapped card, size-2 rows (drawDetailLargeRows): one and two plants must use them, three or more
+// must not, and the widest values each row can hold must fit beside its label.
+const largeRows = Number(source.match(/const uint8_t DETAIL_LARGE_ROWS = (\d+);/)?.[1]);
+const largeRowMin = Number(source.match(/const int DETAIL_LARGE_ROW_MIN = (\d+);/)?.[1]);
+check(largeRows > 0 && largeRowMin >= 18, "the size-2 detail row constants are missing");
+check(
+  source.match(/if \(detailLargeColumns\(w, infoH\) > 0\)/g)?.length === 2,
+  "the full and the data-only detail paints must choose the size-2 rows by the same test",
+);
+const [largeTwoColumnWidth, largeOneColumnWidth] = ["return 2;", "? 1 : 0;"].map((end) => {
+  const body = source.slice(source.indexOf("uint8_t detailLargeColumns(int w, int infoH)\n{"));
+  return Number([...body.slice(0, body.indexOf(end)).matchAll(/w >= (\d+)/g)].at(-1)?.[1]);
+});
+const widestDetailRows = [
+  ["Received", "9999999"], ["Wake", "4294967295"], ["Raw", "79000.0 ohm"], ["Charging", "Yes"], ["Measured", ">999h"],
+];
+
 const panelWidth = 480;
 const panelHeight = 320;
 const padding = 6;
@@ -73,6 +90,15 @@ for (let count = 1; count <= 16; count += 1) {
 
   const artTop = 24;
   const artHeight = Math.max(24, cardHeight - 57);
+  const largeColumns = cardWidth >= largeTwoColumnWidth && artHeight >= (largeRows / 2) * largeRowMin ? 2
+    : cardWidth >= largeOneColumnWidth && artHeight >= largeRows * largeRowMin ? 1 : 0;
+  check(largeColumns === (count === 1 ? 2 : count === 2 ? 1 : 0), `${count} cards: wrong text size for the tapped card`);
+  if (largeColumns > 0) {
+    const rowWidth = largeColumns === 2 ? Math.trunc((cardWidth - 14) / 2) - 6 : cardWidth - 14;
+    for (const [label, value] of widestDetailRows) {
+      check((label.length + value.length) * 12 + 6 <= rowWidth, `${count} cards: "${label}" and "${value}" collide on the tapped card`);
+    }
+  }
   const artBottom = artTop + artHeight;
   const moistureLabelY = cardHeight - 29;
   const moistureBarY = cardHeight - 14;

@@ -14,7 +14,7 @@ test("signed 24-hour drop paired hour by hour, previous-day context and complete
     const raw = { sensorId: 14, airCdPf: 10, balanceRows: rows };
     const all = dryingHistory(raw, 0, 65 * H);
     assert.equal(all[0].t, 48 * H);
-    assert.ok(all.every(p => Math.abs(p.v + direction) < 1e-8 && !p.fired));
+    assert.ok(all.every(p => Math.abs(p.v + direction) < 1e-8 && !p.waterNowStart));
     assert.deepEqual(dryingHistory(raw, 60 * H, 64.5 * H), all.filter(p => p.t >= 60 * H && p.t <= 64 * H));
     // Fewer than 18 of 24 hours in yesterday's window: no point.
     const missing = rows.filter(r => r[0] < 33 || r[0] > 40);
@@ -37,21 +37,18 @@ test("drying rate corrects both daily windows through a heat excursion", () => {
   const raw = { sensorId: 14, airCdPf: 10, balanceRows: rows };
   const points = dryingHistory(raw, 50 * H, 61 * H);
   assert.deepEqual(points.map(p => p.t), Array.from({ length: 12 }, (_, i) => (50 + i) * H));
-  assert.ok(points.every(p => Math.abs(p.v - 1) < 1e-8 && !p.fired));
+  assert.ok(points.every(p => Math.abs(p.v - 1) < 1e-8 && !p.waterNowStart));
 });
 
-test("a recorded Begonia drydown confirms three refills and resets the preview on watering", () => {
+test("a recorded Begonia's three drydowns each start one WATER NOW, slow and with little water left", () => {
   const src = JSON.parse(readFileSync(new URL("../receiver-snapshot/fixtures/water-balance-sensor11.json", import.meta.url), "utf8"));
   const raw = { sensorId: 11, airCdPf: src.cdAir, balanceRows: src.rows.map((r: BalanceRow) =>
     [r.hour, r.n, r.open, r.y, r.cd, r.cm, r.rsoil, r.tip]) };
-  const points = dryingHistory(raw, 0, Infinity);
-  const starts = points.filter((p, i) => p.fired && !points[i - 1]?.fired);
-  assert.deepEqual(starts.map(p => new Date(p.t).toISOString()), [
-    "2026-10-25T19:00:00.000Z", "2026-11-03T14:00:00.000Z", "2026-11-12T13:00:00.000Z",
-  ]);
+  const starts = dryingHistory(raw, 0, Infinity).filter(p => p.waterNowStart);
+  assert.deepEqual(starts.map(p => new Date(p.t).toISOString().slice(0, 10)), ["2026-10-26", "2026-11-04", "2026-11-12"]);
   for (const p of starts) {
-    assert.ok(p.remaining !== null && p.remaining <= 0.25);
-    assert.ok(p.ratio !== null && p.ratio <= 0.2);
+    assert.ok(p.ratio !== null && p.ratio <= 0.25);
+    assert.ok(p.left !== null && p.left <= 25);
   }
 });
 

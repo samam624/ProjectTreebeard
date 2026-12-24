@@ -27,7 +27,7 @@ import matplotlib.dates as mdates
 import matplotlib.pyplot as plt
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import msv4_slope_rule as rule  # noqa: E402
+import msv4_slope_rule_84h as rule  # noqa: E402
 import msv4_watering_model as wm  # noqa: E402
 
 OUT = wm.ROOT / "data" / "sensor_logs" / "latest" / "water_left_floor_6h_vs_24h.png"

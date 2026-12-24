@@ -1219,7 +1219,12 @@ static bool specPhaseRead(uint16_t n, uint16_t m, uint16_t i, float& vs, float& 
 // DIS-side text, "s<sweeps> <N>:<flagged>/<cleared>/<stuck>/<inverted>~<worst clean mV> ...
 // L<N>p<phase><error mV>", is an ABI with MSV4/scripts/msv4_adv_scan.py (--read-build).
 #ifdef MSV4_PHASE_CHECK
-constexpr float PHASE_PAIR_TOL_MV = 15.0f;
+// Tenths of a millivolt. Tighter only in a bench image (-PhaseTolDeciMv), to make the re-read run on
+// ordinary noise: at 15 mV it never fired in board 5's first week.
+#ifndef MSV4_PHASE_TOL_DECI_MV
+#define MSV4_PHASE_TOL_DECI_MV 150
+#endif
+constexpr float PHASE_PAIR_TOL_MV = MSV4_PHASE_TOL_DECI_MV / 10.0f;
 constexpr float PHASE_INVERTED_TOL_MV = 5.0f;
 constexpr uint8_t PHASE_REREADS = 2;
 struct PhaseStats

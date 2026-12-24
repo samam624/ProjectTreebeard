@@ -23,6 +23,7 @@ import csv
 import re
 import struct
 import sys
+import time
 from datetime import datetime
 from pathlib import Path
 
@@ -503,8 +504,13 @@ def self_test() -> int:
 
 
 # -------------------------------------------------------------------------------------- scan --
+def progressed(seen: dict[int, list[int]]) -> list[int]:
+    """Sensors that showed at least two counters, every one higher than the last."""
+    return [s for s, c in seen.items() if len(c) >= 2 and c == sorted(c)]
+
+
 async def scan(seconds: float, sensor: int | None, csv_path: Path | None,
-               sweep_csv: Path | None = None) -> dict[int, list[int]]:
+               sweep_csv: Path | None = None, stop_on_progress: bool = False) -> dict[int, list[int]]:
     from bleak import BleakScanner
 
     seen: dict[int, list[int]] = {}
@@ -586,11 +592,12 @@ async def scan(seconds: float, sensor: int | None, csv_path: Path | None,
     scanner = BleakScanner(callback)
     await scanner.start()
     try:
-        if seconds > 0:
-            await asyncio.sleep(seconds)
-        else:
-            while True:
-                await asyncio.sleep(3600)
+        end = time.monotonic() + seconds if seconds > 0 else None
+        while end is None or time.monotonic() < end:
+            await asyncio.sleep(1.0 if end is None else min(1.0, max(0.0, end - time.monotonic())))
+            if stop_on_progress and progressed(seen):
+                await asyncio.sleep(3.0)  # the same wake's sweep arrives in a scan response
+                break
     finally:
         await scanner.stop()
         if handle:
@@ -922,6 +929,9 @@ def main() -> int:
     parser.add_argument("--sensor", type=int, help="Only report this sensor ID")
     parser.add_argument("--require-progress", action="store_true",
                         help="Exit 1 unless at least two advancing counters were seen")
+    parser.add_argument("--stop-on-progress", action="store_true",
+                        help="With --sensor: end the scan as soon as --require-progress would pass, "
+                             "instead of listening for the whole of --seconds")
     parser.add_argument("--csv", type=Path, help="Append one row per new advertisement")
     parser.add_argument("--sweep-csv", type=Path,
                         help="Append one row per raw sweep heard in a scan response (262172 onward)")
@@ -937,18 +947,19 @@ def main() -> int:
         return asyncio.run(read_build(args.read_build, args.seconds or 3700.0, args.rs_ohms))
     try:
         seconds = 150.0 if args.seconds is None else args.seconds
-        seen = asyncio.run(scan(seconds, args.sensor, args.csv, args.sweep_csv))
+        seen = asyncio.run(scan(seconds, args.sensor, args.csv, args.sweep_csv,
+                                args.stop_on_progress and args.sensor is not None))
     except KeyboardInterrupt:
         return 130
     if not seen:
         print("No MSV4 production advertisement seen.")
         return 1
     if args.require_progress:
-        progressed = [s for s, c in seen.items() if len(c) >= 2 and c == sorted(c)]
-        if not progressed:
+        advanced = progressed(seen)
+        if not advanced:
             print("No sensor showed two advancing counters.")
             return 1
-        print(f"Progress confirmed for sensor(s) {progressed}.")
+        print(f"Progress confirmed for sensor(s) {advanced}.")
     return 0
 
 

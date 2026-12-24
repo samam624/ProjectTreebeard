@@ -767,15 +767,15 @@ const char TREEBEARD_MOBILE_APP_HTML[] PROGMEM = R"rawliteral(
           <div class="chart-latest" id="historyDryingLatest"></div>
         </div>
         <div class="chart-wrap">
-          <svg class="chart" id="historyDryingChart" aria-label="Drying speed as a percent of the cycle's starting speed"></svg>
+          <svg class="chart" id="historyDryingChart" aria-label="Drying speed as a percent of the fastest speed since watering"></svg>
           <div class="chart-tooltip" id="historyDryingTooltip"><div class="tt-value"></div><div class="tt-time"></div></div>
         </div>
         <div id="historyDryingSignal"></div>
-        <p class="chart-guide">At 50%, the soil is drying half as fast as it did after watering.</p>
+        <p class="chart-guide">At 50%, the soil is drying half as fast as its fastest day since watering.</p>
         <details class="chart-help">
           <summary>When will I see WATER NOW?</summary>
           <p id="historyReminderHelp">Your plant card shows the current reminder. A watering timer uses days since watering.</p>
-          <p>The shaded area shows when the probe is learning the starting speed. This takes about 3½ days after each watering.</p>
+          <p>The shaded area shows when the probe is measuring its first drying speed. This takes about 2 days after each watering.</p>
         </details>
       </section>
 
@@ -1430,7 +1430,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         ? `Local-only mode is on. Your phone must join ${setupSsidName()} to edit this receiver. Uncheck it and enter home WiFi anytime.`
         : mode === "station"
           ? `Connected to home WiFi${connected ? ": " + connected : ""}. Leave this alone unless you want to move the receiver to a different network.`
-          : `Choose your home WiFi below, or check local-only mode to use ${setupSsidName()} without connecting to home WiFi.`;
+          : `${wifiInfo.joinProblem ? wifiInfo.joinProblem + ". It must be a 2.4 GHz network. " : ""}Choose your home WiFi below, or check local-only mode to use ${setupSsidName()} without connecting to home WiFi.`;
       updateWifiControls();
     }
 
@@ -2452,12 +2452,12 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     let dryingCache = null;
 
     // 2026-12-17 (maintainer: "which one of these signals is actually used for water now? ... where the water now
-    // threshold is gonna get hit on the y axis"): the card's water-now line, percent of the cycle's starting drying
-    // speed, as the receiver's /ui saves it (blank = 20). Sent to the cloud so its WATER NOW matches the card.
+    // threshold is gonna get hit on the y axis"): the card's water-now line, percent of the cycle's fastest drying
+    // speed, as the receiver's /ui saves it (blank = 25). Sent to the cloud so its WATER NOW matches the card.
     function waterLineFor(sensor) {
       const card = (config?.cards || []).find(c => Number(c.sensor) === Number(sensor));
       const line = Number(card?.moisture?.waterLine);
-      return Number.isFinite(line) && line > 0 ? Math.round(Math.max(5, Math.min(60, line))) : 20;
+      return Number.isFinite(line) && line > 0 ? Math.round(Math.max(5, Math.min(60, line))) : 25;
     }
 
     function localWaterLine() {
@@ -2499,9 +2499,9 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       });
     }
 
-    // 2026-12-17: the line is the WATER NOW rule's own number, rate / starting rate (slope.ts slopeHourly ratio: 24 h
-    // median soil C now against 48 h earlier, over the rate 84 h after the watering), with the card's line drawn on
-    // it. Before this the line was a separate 1-day drop in pF/day that the alert never used.
+    // 2026-12-17: the line is the WATER NOW rule's own number (slope.ts slopeHourly ratio; since 2026-12-23 the fall
+    // between two 24 h medians of soil C over the fastest such fall this cycle), with the card's line drawn on it.
+    // Before this the line was a separate 1-day drop in pF/day that the alert never used.
     function renderDryingHistory(series, isMsv4, from, until, markers) {
       $("historyDryingSection").classList.toggle("hidden", !isMsv4);
       if (!isMsv4) return;
@@ -2514,9 +2514,9 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         waterNowState(p),
       ].filter(Boolean).join(" · ");
       // 2026-12-17 (maintainer): the break after each watering is the settling period. The rule has no drying speed
-      // until it sets the cycle's starting speed, 84 h after the watering (slope.ts REF_AT_H). Shade each cycle mark
-      // up to its first plotted point, or 84 h, whichever comes first.
-      const settleMs = 84 * 3600000;
+      // until it has two days to compare: its first point is 48 h after the watering (drying-history.ts). Shade
+      // each cycle mark up to its first plotted point, or 48 h, whichever comes first.
+      const settleMs = 48 * 3600000;
       const marks = (markers || []).slice().sort((a, b) => a.t - b.t);
       const bands = marks.map((m, k) => {
         const next = k + 1 < marks.length ? marks[k + 1].t : Infinity;
@@ -2532,7 +2532,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         refLines: localWaterLine() != null ? [] : [{ v: 100 * line, label: "Slow drying · " + Math.round(100 * line) + "%" }],
         emptyText: series == null ? "Drying-speed history unavailable."
           : settlingNow ? "Learning how fast the soil dries."
-          : "No speed recorded here. Learning takes about 3½ days.",
+          : "No speed recorded here. The first takes about 2 days after a watering.",
       });
       $("historyDryingSignal").textContent = settlingNow
         ? "Drying speed expected " + settleEnd + "."
@@ -3663,7 +3663,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       item.querySelectorAll(".auto-settings").forEach(el => el.classList.toggle("hidden", !auto));
       item.querySelector(".line-setting").classList.toggle("hidden", timer);
       item.querySelector("[data-timer-help]").textContent = timer
-        ? "The timer replaces soil-based reminders. It starts when the probe detects watering. Clear the number to switch back."
+        ? "The timer replaces soil-based reminders. It starts when the probe goes into the soil, and every watering or soaking rain restarts it. Clear the number to switch back."
         : "Leave this empty for soil-based reminders. Enter 1–60 days to use a timer after each watering instead.";
       const n = Number(field("sensor").dataset.index) + 1;
       item.querySelector("[data-name]").textContent = field("plant").value.trim() || "Plant " + n;

@@ -15,7 +15,8 @@ joining itself.
 
 1. **Any hour measured in air ends the pot's cycle.** Back in soil, the card reads LEARNING until the next
    watering. Only an absence nothing measured (a receiver outage, 48 h or less) is still joined.
-2. **LEARNING is not silent for good.** The slope rule and its 14-day backstop run from the insertion, so a pot
+2. *(Changed 2026-12-23: the 14-day reminder also needs water left at or below 25 %, see
+   MSV4/docs/MSV4_SLOW_PHASE_RULE_2026-12-23.md.)* **LEARNING is not silent for good.** The slope rule and its 14-day backstop run from the insertion, so a pot
    that is never watered reads WATER NOW at 14 days at the latest and OVERDUE two days later.
 3. **An hour is air only if one of these holds:**
    - nothing conducts, or it is above 110 kohm and under 0.5 pF of soil capacitance; or

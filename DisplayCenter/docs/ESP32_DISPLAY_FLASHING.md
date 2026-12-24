@@ -1,5 +1,85 @@
 # ESP32 Display Flashing Notes
 
+**FLASHED 2026-12-24 ~09:59 PST, main receiver only** (COM16, MAC `28:84:85:46:70:d8` read before the write; hash verified;
+`/device` reports it): `Treebeard runtime build 2026-12-24 water-left-local-v2`. Two changes:
+
+- MSV4 cards show WATER NOW at 10 % water left, worked out on the receiver
+  ([MSV4_LOCAL_WATER_LEFT.md](MSV4_LOCAL_WATER_LEFT.md)). Migration 048, receiver-snapshot v58 and plant-dashboard v37 went
+  live first.
+- A Bluetooth scan that has used up memory ends early, so uploads are no longer skipped
+  ([RECEIVER_UPLOAD_STALL_BLE_HEAP_2026-12-24.md](RECEIVER_UPLOAD_STALL_BLE_HEAP_2026-12-24.md)).
+
+UI settings, WiFi and the stored hours of every MSV4 probe were kept. Build two still runs `timer-wifi-v3-menu`.
+
+**FLASHED 2026-12-24 ~00:25 PST, main receiver only** (COM16, MAC `28:84:85:46:70:d8` read before the write; hash verified;
+`/device` reports it): `Treebeard runtime build 2026-12-24 water-shows-at-once-v1`. A watering fills an MSV4 card in the hour
+it happens, even after a false "knock" (`SlopeRule.h`, `SlopeLocal.h`; the cloud has the same, receiver-snapshot v57 and
+plant-dashboard v36), plus the larger tapped card for one or two plants. Cards, WiFi, sound and brightness kept.
+Record: `MSV4/docs/MSV4_SLOW_PHASE_RULE_2026-12-23.md`, last section.
+
+**FLASHED 2026-12-24 ~00:12 PST, build two only** (COM4, MAC `28:84:85:27:9a:d8` read before the write; hash verified;
+`/device` reports it): `Treebeard runtime build 2026-12-24 timer-wifi-v3-menu`. It is timer-wifi-v2 plus one display
+change: with one or two plants, a tapped card uses size-2 text over the whole sprite band (`drawDetailLargeRows`). Before,
+the size-1 rows sat in the top half and "Raw osc" ran into its value. Three or more plants draw as before. Checked by
+drawing the firmware's own functions on a PC; not yet confirmed on the panel. Source:
+`.arduino-build/parents-timer-wifi-v3-menu/`. Its cards are now Plant 1 and Plant 2. The working tree has the same change.
+
+**FLASHED 2026-12-23 ~22:41 PST, main receiver only** (COM16, MAC `28:84:85:46:70:d8` read before the write; hash verified;
+`/device` reports it): `Treebeard runtime build 2026-12-23 slow-phase-v2-wifi`. It is slow-phase-v2 plus the WiFi setup fix
+described in the next entry. WiFi, cards and sound kept. The fix was benched on build two, not on this receiver.
+
+**FLASHED 2026-12-23 ~22:28 PST, main receiver only** (COM16, MAC `28:84:85:46:70:d8` read before the write; flash hash
+verified; `/device` reports it): `Treebeard runtime build 2026-12-23 slow-phase-v2`. It is slow-phase-v1 with two fixes in
+`SlopeRule.h`: a large fall in ln(R/C) is always a watering, and a watering is still seen when a restart loses the hour
+after it. Both cloud functions have the same fixes (receiver-snapshot v56, plant-dashboard v35).
+
+- **It does not have the WiFi-setup fix of timer-wifi-v2.** That was in the working tree by then, but not approved for this
+  receiver, so the image was built from `.arduino-build/main-slow-phase-v2/`, the tree without it. The working tree's own
+  build tag also reads slow-phase-v2: give the next main build a new tag.
+- Record: `MSV4/docs/MSV4_SLOW_PHASE_RULE_2026-12-23.md`.
+
+**FLASHED 2026-12-23 ~22:18 PST, build two only** (COM4, MAC `28:84:85:27:9a:d8` read before the write; hash verified;
+`/device` reports it): `Treebeard runtime build 2026-12-23 timer-wifi-v2`. It is simple-timer-v1 (below) with the WiFi
+setup fixed. Source: 177fbdb plus `.arduino-build/parents-timer-wifi-v2/source-on-177fbdb.patch`. The same fix is in the
+working tree's source. The main receiver got it at 22:41 PST.
+
+- **Fault (maintainer):** after a mistyped network name or password, the screen stayed on WiFi Setup and the hotspot
+  could not be found.
+- **Cause:** the setup hotspot shares one radio with the retries of the saved network. The first retry, 60 s after the
+  hotspot opened, called `WiFi.begin()` with auto-reconnect on. For "network not found" and most password failures the
+  ESP32 core then starts the next attempt at once, so the radio scanned other channels without a pause.
+- **Fix:** auto-reconnect is off while the hotspot is up; one attempt a minute, stopped after 12 s. A network that has
+  never joined skips the two retry restarts, so the hotspot opens in about 20 s instead of 62 s, and the screen says
+  whether to check the name or the password.
+- **Second fault, found while testing:** retries stopped while any phone was on the hotspot. A phone that rejoins by
+  itself after a power cut would have kept the receiver offline. They now wait only while the setup page is open.
+
+Bench on build two, a PC joining the hotspot as the phone, bad network faked in RAM:
+
+| Case | Old | Fixed |
+|---|---|---|
+| Joining after the first retry | never in 35 s, 12 tries | 2 s, first try (no retry had run) |
+| Wrong name | - | hotspot at 20 s; "check the name" |
+| Wrong password | - | hotspot at 20 s; "check the password"; 39 of 40 pings |
+| Idle phone through a retry | - | 162 of 187 pings |
+| Setup page open at retry time | - | retry held off; 21 of 21 page loads |
+| Network back after an outage, phone counted on the hotspot | not tested | rejoined on retry 2, no restart |
+
+Not tested: a real router power cut. The settings lock 15 minutes after a restart still applies on the hotspot.
+
+**FLASHED 2026-12-23 ~21:53 PST, main receiver only** (COM16, MAC `28:84:85:46:70:d8` read before the write; flash hash
+verified; `/device` reports it): `Treebeard runtime build 2026-12-23 slow-phase-v1`. On top of simple-timer-v1: WATER NOW
+after 3 days at or under 25 % of the cycle's fastest drying speed with little water left, the 14-day reminder only when
+dry, water left read from the watering on, and an alert that outlives the 30-day record. Both cloud functions and the
+Netlify History page were deployed the same evening. Build two NOT updated: it runs on the timer.
+Record: `MSV4/docs/MSV4_SLOW_PHASE_RULE_2026-12-23.md`.
+
+**FLASHED 2026-12-23 ~20:07 PST, build two only** (COM4, MAC `28:84:85:27:9a:d8` read before the write; flash hash
+verified; boot serial printed the tag): `Treebeard runtime build 2026-12-23 simple-timer-v1`. On top of
+plant-setup-v1, a card on the watering timer restarts on any watering, starts at insertion, and holds at full while
+soaking rain keeps the moisture number up. The slope rule is unchanged. The main receiver still runs plant-setup-v1;
+online it gets the new timer from the cloud. Record: `PARENTS_UNIT_HANDOVER_PLAN_2026-12-23.md`.
+
 **FLASHED 2026-12-16 ~22:20 PST, main receiver only** (COM16, MAC `28:84:85:46:70:d8` read before the write;
 flash hash verified; `/device` reports it): `Treebeard runtime build 2026-12-16 page-gzip-v1`. It is tempk-033-v1
 with two changes:

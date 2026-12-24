@@ -19,7 +19,7 @@ from dateutil import tz
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import msv4_watering_model as wm
-from msv4_slope_rule import WATER_LEFT, water_left_hourly
+from msv4_slope_rule_84h import WATER_LEFT, water_left_hourly
 
 
 PACIFIC = tz.gettz("America/Los_Angeles")

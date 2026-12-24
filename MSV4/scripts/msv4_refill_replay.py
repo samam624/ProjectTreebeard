@@ -12,7 +12,7 @@ from statistics import median
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import msv4_slope_rule as slope
+import msv4_slope_rule_84h as slope
 import msv4_watering_model as model
 
 

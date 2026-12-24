@@ -2,27 +2,28 @@
 // DisplayCenter on 2026-12-08. Port of MSV4/scripts/msv4_slope_rule.py (the reference); slope.test.ts
 // replays its exported fixtures hour by hour against this file.
 //
-// It uses only the SHAPE of the drydown, never its size: no absolute level, no step size, no learned
-// habit. The watering model's run (water-balance.ts runBalance: air / hot / gap context, watering
-// detection, splices, spliced soil capacitance) supplies the record; on it, per cycle:
+// The watering model's run (water-balance.ts runBalance: air / hot / gap context, watering detection,
+// splices, spliced soil capacitance) supplies the record; on it, per cycle:
 //  - a cycle starts at every rise the model takes as a watering (confirmed or not), and at every new
 //    segment (hours in air, or a long absence), which reads LEARNING until a watering there, or until
-//    the same rule and backstop, run from the insertion, say WATER NOW;
-//  - rate = (median soil C of the 24 h ending 48 h ago - median of the last 24 h) / 2, per day, from
-//    in-soil hours only; the reference is the first positive rate from 84 h after the watering;
-//  - WATER NOW once rate / reference <= 0.2 has held 12 h, or 14 days after the watering (backstop);
-//    OVERDUE 48 h after that;
-//  - the display percent maps the last 24 h's median ratio from 1 (100 %) to 0.2 (0 %), never rising
-//    within a cycle, and is 100 % until the reference exists.
+//    the same rule, run from the insertion, says WATER NOW;
+//  - 2026-12-23 (maintainer: "once this plant has reached that slow decline in moisture for x amount of days
+//    then water it again"; MSV4/docs/MSV4_SLOW_PHASE_RULE_2026-12-23.md): speed = median soil C of the 24 h
+//    ending 24 h ago - median of the last 24 h, pF/day, from in-soil hours only and none of the cycle's first
+//    SETTLE_H; ratio = speed / the fastest speed so far in this cycle. WATER NOW once ratio <= LEVEL has lasted
+//    SLOW_H measured hours in a row and water left is <= HOLD_LEFT, or BACKSTOP_H after the watering with
+//    the same water left; OVERDUE 48 h after that. The rule before it took its reference 84 h after the
+//    watering, too late for a fast pot, and its backstop fired on wet ones (msv4_slope_rule_84h.py keeps it);
+//  - with no water left to show, the display percent maps the last 24 h's median ratio from 1 (100 %) to LEVEL
+//    (0 %), never rising within a cycle, and is 100 % until there is a speed.
 // Record: MSV4/docs/MSV4_WATERING_MODEL_TEST_2026-12-07.md, "Slope rule replay" and "Slope rule live".
 //
 // 2026-12-15 (maintainer approved; MSV4/docs/MSV4_POT_MEMORY_PLAN_2026-12-14.md): the C rate stays the
 // trigger and a slower signal checks it:
-//  - LEVEL is per plant: the card's moisture.waterLine percent (default 20), served by the receiver config;
+//  - LEVEL is per plant: the card's moisture.waterLine percent (default 25), served by the receiver config;
 //  - water left, from temperature-corrected ln(Rsoil / soil C) against the segment's wet floor, with sudden
 //    steps classified by R*C (wetter kept; depth or disturbed contact spliced out);
-//  - WATER NOW also needs water left <= HOLD_LEFT (no water left: the slope rule alone); the backstop is
-//    unchanged; the card percent while "ok" is water left, clamped to 1..100.
+//  - WATER NOW also needs water left <= HOLD_LEFT (no water left: the slope rule alone); the card percent while "ok" is water left, clamped to 1..100.
 // 2026-12-15 (maintainer approved, outside review): a rise taken as a watering within one hour of a wetward DEPTH
 // step (R*C steady: the blade pushed deeper) does not restart the clock; soil C from there on is divided by the
 // step's gain and anchored at the value before it (keepClockThroughDepth).
@@ -33,10 +34,11 @@ import {
 } from "./water-balance.ts";
 
 export const SLOPE = {
-  LEVEL: 0.2,              // maintainer 2026-12-08: "15-20 %"; 0.15 fired once in seven weighed cycles
-  REF_AT_H: 12 + 72,
-  HOLD_H: 12,
-  BACKSTOP_H: 14 * 24,     // maintainer 2026-12-08: a slow pot is never silent forever
+  LEVEL: 0.25,             // slow: drying at or below this share of the cycle's fastest speed
+  SLOW_H: 72,              // ... for this many measured hours in a row (2026-12-23)
+  SETTLE_H: 6,             // the speed reads nothing from the first hours after a watering
+  WINDOW_H: 24,            // speed: the fall between the medians of two neighbouring windows this long
+  BACKSTOP_H: 14 * 24,     // maintainer 2026-12-08; since 2026-12-23 only with water left <= HOLD_LEFT
   OVERDUE_AFTER_H: 48,     // maintainer 2026-12-08: OVERDUE 2 days after WATER NOW
   DISPLAY_MEDIAN_H: 24,
   MIN_PER_WINDOW: 8,
@@ -52,6 +54,17 @@ export const WATER_LEFT = {
   ONSET: 0.10,
   STEP: 0.30,
   RC_STEADY: 0.04,
+  // 2026-12-23: a fall this large is water whatever R*C did. 12 of 27 replayed waterings of the dried-out Hoya
+  // (falls 3.9-4.7) had a steady R*C and were taken for a push; pushes on record fall 1.0, settling 2.5.
+  DEPTH_MAX: 3.0,
+  // 2026-12-24 (maintainer: "i watered and it went up to yellow and then back down to red"): a wetter step falling this
+  // much is a watering even when the step test in runBalance never saw it. That test needs three clock hours, and looks
+  // away for 6 h after a shift: a room warming 6 C read as one (-545) and hid the watering 5 h later. The 11
+  // waterings on record fall 1.73-5.12 here, the largest push 1.0. Not in a pot's first WATER_AFTER_H hours, when the
+  // soil still settles round the blade (up to 2.5).
+  WATER_FALL: 1.5,
+  WATER_AFTER_H: 24,
+  BOOKED_NEAR_H: 3,        // ... unless the step test booked (or judged a push) within this many hours of it
   RC_GAP: 0.06,
   GAP_DY: 0.05,
   REFRACTORY_H: 6,
@@ -61,9 +74,9 @@ export const WATER_LEFT = {
   SETTLE_H: 6,             // the floor ignores the first 6 h after a watering (free water draining; 2026-12-15)
 };
 
-export const DEFAULT_WATER_LINE_PERCENT = 20;
+export const DEFAULT_WATER_LINE_PERCENT = 25;
 
-// The card's moisture.waterLine (percent) as the rule's LEVEL: default 20, clamped to 5..60.
+// The card's moisture.waterLine (percent) as the rule's LEVEL: default 25, clamped to 5..60.
 export function levelOf(waterLinePercent: unknown): number {
   let v = typeof waterLinePercent === "number" ? waterLinePercent
     : typeof waterLinePercent === "string" && waterLinePercent.trim() !== "" ? Number(waterLinePercent)
@@ -89,24 +102,79 @@ export function waterDaysOf(value: unknown): number | null {
   return Math.max(WATER_DAYS.MIN, Math.min(WATER_DAYS.MAX, Math.round(v)));
 }
 
+// 2026-12-23 (maintainer): the simple timer. "any watering reset a timer that continuosly counts down", and
+// rain "looks like the probe signal holding at a saturated value and then falling after the rain stops
+// wheareas a normal watering looks like a peak that falls exponentially". The clock hour is the latest of:
+//  - the insertion into this pot (a watering in the first 24 h after it is otherwise never seen);
+//  - every rise runBalance takes as a watering, merged pours too. Unlike the slope rule, the timer does not
+//    drop those that look like the blade pushed deeper: in a very dry pot a real watering looks the same
+//    (12 of 27 rewettings of the Hoya record, MSV4/scripts/msv4_timer_rewet_test.mjs);
+//  - a slow rise of RISE within RISE_H with no step in it (soaking rain);
+//  - after any of these but the insertion, every hour the stored number is within HOLD of its peak since:
+//    while rain keeps the soil saturated the timer stays full. After each of the 10 recorded waterings with a
+//    full drydown the number left this band within a day and did not come back.
+// The stored number is about 4310 per unit of ln(resistance), temperature corrected: HOLD is 10 % of
+// resistance, RISE 20 %. In 182 probe-days no dry spell rose 400 after its first day in the soil.
+export const WATER_TIMER = { HOLD: 430, RISE: 800, RISE_H: 24 };
+
+// The timer's clock as an index into the run (null: never in soil), and whether any wetting set it (false:
+// it still runs from the insertion). SlopeRule.h timerClock() is the receiver's copy.
+export function timerClock(run: BalanceRun, W = WATER_TIMER): { at: number | null; wetted: boolean } {
+  if (!run.segments.length) return { at: null, wetted: false };
+  const seg = run.segments[run.segments.length - 1];
+  const events = new Set<number>();
+  for (const w of seg.waterings) {
+    events.add(w.i);
+    if (w.settleFrom !== null) events.add(w.settleFrom);
+  }
+  let at = seg.start;
+  let wetted = false;
+  let peak = -Infinity;
+  let since = seg.start;                       // a slow rise is measured from the last wetting on
+  for (let i = seg.start; i < run.hours.length; i++) {
+    if (events.has(i)) { at = i; wetted = true; peak = -Infinity; since = i; }
+    const y = run.hours[i].y;
+    if (y === null || run.ctx[i] === "air" || run.ctx[i] === "gap") continue;
+    if (wetted) {
+      peak = Math.max(peak, y);
+      if (y >= peak - W.HOLD) at = i;
+    }
+    const v: number[] = [];
+    for (let j = Math.max(since, i - W.RISE_H - 2); j <= i; j++) {
+      const q = run.hours[j].y;
+      if (q !== null && run.ctx[j] !== "air" && run.ctx[j] !== "gap") v.push(q);
+    }
+    if (v.length < 3) continue;
+    let low = Infinity, now = 0;
+    for (let j = 2; j < v.length; j++) {
+      now = Math.max(Math.min(v[j - 2], v[j - 1]), Math.min(Math.max(v[j - 2], v[j - 1]), v[j]));  // median of 3
+      low = Math.min(low, now);
+    }
+    if (now - low >= W.RISE) { at = i; wetted = true; peak = y; since = i; }
+  }
+  return { at, wetted };
+}
+
 // The slope rule's status turned into the timer's. Out of soil stays NOT IN SOIL (the probe cannot see
-// a watering there); no watering seen since the probe went into this pot reads LEARNING until one.
+// a watering there). The clock is timerHour (timerClock above); lastWateredHour becomes that hour too, so
+// the card's "Watered Nd ago" and its countdown agree. Without either it reads LEARNING.
 export function applyWaterDays(st: SlopeStatus, waterDays: number | null, nowHour: number, S = SLOPE): SlopeStatus {
   if (waterDays === null) return st;
   const timer = { ...st, waterDays };
   if (st.outOfSoil || st.reason === "no hours") return timer;
-  if (st.lastWateredHour === null) {
+  const clock = st.timerHour ?? st.lastWateredHour;
+  if (clock === null) {
     return { ...timer, ready: false, reason: "waiting for a watering", learning: true, uncertain: false,
              verdict: null, percent: null, ratio: null };
   }
-  const since = nowHour - st.lastWateredHour;
+  const since = nowHour - clock;
   const dueH = waterDays * 24;
   const verdict = since >= dueH + S.OVERDUE_AFTER_H ? "overdue" : since >= dueH ? "water now" : "ok";
   // While "ok" the bar is the time left: 100 % just after the watering, 1 % in the hour before it is due.
   const percent = verdict === "ok" ? Math.max(1, Math.min(100, 100 * (1 - since / dueH)))
     : verdict === "water now" ? WATER_NOW_PERCENT : OVERDUE_PERCENT;
   return { ...timer, ready: true, reason: "ok", learning: false, uncertain: false, verdict, percent,
-           hoursSinceWatering: since };
+           lastWateredHour: clock, hoursSinceWatering: since };
 }
 
 // "sensor:value" pairs separated by commas, as a map. Malformed pairs are skipped.
@@ -138,6 +206,9 @@ export type WaterLeftHourly = {
   shown: (number | null)[];         // the latest value in the segment
   events: [number, string, number][];
   floors: (number | null)[];        // the floor each left was measured against (History draws one scale per segment)
+  // A watering-sized step in the record's LAST hour, before the next hour can confirm it: that hour and its water left.
+  // Only for what a card shows now (slopeStatus); if the next hour does not bear it out, it was never there.
+  fresh: { i: number; left: number | null } | null;
 };
 
 export function waterLeftHourly(run: BalanceRun, W = WATER_LEFT): WaterLeftHourly {
@@ -187,7 +258,7 @@ export function waterLeftHourly(run: BalanceRun, W = WATER_LEFT): WaterLeftHourl
         const dy = b - a;
         const drc = rb - ra;
         let kind: string | null = null;
-        if (dy <= -W.STEP && drc <= -W.RC_STEADY) kind = "wetter";
+        if (dy <= -W.STEP && (drc <= -W.RC_STEADY || dy <= -W.DEPTH_MAX)) kind = "wetter";
         else if (Math.abs(dy) >= W.STEP && Math.abs(drc) < W.RC_STEADY) kind = "depth";
         else if (drc >= W.RC_GAP && dy >= W.GAP_DY) kind = "contact";
         if (kind !== null) {
@@ -195,7 +266,13 @@ export function waterLeftHourly(run: BalanceRun, W = WATER_LEFT): WaterLeftHourl
           last = k;
           skip = true;
           if (kind !== "wetter") shift += dy;
-          else { wet = k; vals = []; }
+          else {
+            wet = k;
+            vals = [];
+            // 2026-12-23: the card showed the last dry value (1 %) for ~2 h after a watering, then a median still
+            // half dry. This hour's own soil stands until the next one joins the curve.
+            if (floor !== null) latest = 100 * (1 - (b - shift - floor) / W.SPAN);
+          }
         }
       }
     }
@@ -224,7 +301,7 @@ export function waterLeftHourly(run: BalanceRun, W = WATER_LEFT): WaterLeftHourl
           }
         }
       }
-      const w = med(zs.slice(Math.max(seg0, i - W.SHOW_H + 1), i + 1));
+      const w = med(zs.slice(Math.max(seg0, i - W.SHOW_H + 1, wet), i + 1));
       if (floor !== null && w !== null) {
         left[i] = 100 * (1 - (w - floor) / W.SPAN);
         floors[i] = floor;
@@ -233,13 +310,23 @@ export function waterLeftHourly(run: BalanceRun, W = WATER_LEFT): WaterLeftHourl
     }
     shown[i] = latest;
   }
-  return { left, shown, events, floors };
+  let fresh: WaterLeftHourly["fresh"] = null;
+  if (seg0 !== null && pending !== null && pending === n - 1 && pending - seg0 > W.WATER_AFTER_H) {
+    const b = y[pending] as number;
+    const dy = b - (y[pending - 1] as number);
+    const drc = (lrc[pending] as number) - (lrc[pending - 1] as number);
+    if (dy <= -W.WATER_FALL && (drc <= -W.RC_STEADY || dy <= -W.DEPTH_MAX)) {
+      fresh = { i: pending, left: floor === null ? null : 100 * (1 - (b - shift - floor) / W.SPAN) };
+    }
+  }
+  return { left, shown, events, floors, fresh };
 }
 
 // (soil C for the rate, the waterings that restart the clock). The reference's keep_clock_through_depth: a
 // watering within one hour of a wetward depth step is dropped; from that hour on soil C is divided by the step's
 // gain (raw hourly soil C one hour after / one hour before) and anchored at the last value before it. With no
-// such step both come back unchanged (x / 1 + 0 is x).
+// such step both come back unchanged (x / 1 + 0 is x). 2026-12-24: a wetter step of WATER_FALL or more that the
+// reference missed is added to the waterings (WATER_LEFT.WATER_FALL).
 export function keepClockThroughDepth(run: BalanceRun, events: [number, string, number][]):
     { cs: (number | null)[]; waterings: Set<number> } {
   const { cs, hours, segments } = run;
@@ -262,6 +349,10 @@ export function keepClockThroughDepth(run: BalanceRun, events: [number, string, 
       }
       if (match === null) kept.add(w.i);
       else fixes.add(match);
+    }
+    for (const [k, kind, dy] of events) {
+      if (kind === "wetter" && dy <= -WATER_LEFT.WATER_FALL && k > seg.start + WATER_LEFT.WATER_AFTER_H && k < end &&
+          !seg.waterings.some((w) => Math.abs(w.i - k) <= WATER_LEFT.BOOKED_NEAR_H)) kept.add(k);
     }
     if (!fixes.size) continue;
     let gain = 1.0;
@@ -291,6 +382,7 @@ export type SlopeHourly = {
   ratio: (number | null)[];
   cycle: (number | null)[];        // index of the cycle's watering
   left: (number | null)[];         // water left (latest in the segment), null without R, C and tip
+  fresh: WaterLeftHourly["fresh"]; // a watering in the last hour, not confirmed yet (slopeStatus only)
 };
 
 // level: the plant's LEVEL (levelOf(waterLine)); null = S.LEVEL. useLeft false: the rule before 2026-12-15.
@@ -308,19 +400,20 @@ export function slopeHourly(run: BalanceRun, S = SLOPE, trackAfterAlert = false,
   if (wlh && depthClock) ({ cs, waterings } = keepClockThroughDepth(run, wlh.events));
   const bounds = [...new Set<number>([...waterings, ...run.segments.map((s) => s.start)])].sort((a, b) => a - b);
 
-  const win = (end: number): number | null => {
+  const win = (end: number, start: number): number | null => {
     const v: number[] = [];
-    for (let j = Math.max(0, end - 24); j < end; j++) {
+    for (let j = Math.max(start, end - S.WINDOW_H); j < end; j++) {
       const c = cs[j];
       if (ctx[j] === "soil" && c !== null) v.push(c);
     }
     return med(v, S.MIN_PER_WINDOW);
   };
-  const rate = (i: number): number | null => {
-    const a = win(i);
-    const b = win(i - 48);
-    return a === null || b === null ? null : (b - a) / 2;
+  const speed = (i: number, start: number): number | null => {
+    const a = win(i, start);
+    const b = win(i - S.WINDOW_H, start);
+    return a === null || b === null ? null : (b - a) / (S.WINDOW_H / 24);
   };
+  const dry = (i: number): boolean => { const w = wl[i]; return w === null || w <= S.HOLD_LEFT; };
 
   const state: string[] = new Array(n).fill("learning");
   const percent: (number | null)[] = new Array(n).fill(null);
@@ -329,25 +422,27 @@ export function slopeHourly(run: BalanceRun, S = SLOPE, trackAfterAlert = false,
   for (let k = 0; k < bounds.length; k++) {
     const i0 = bounds[k];
     const i1 = k + 1 < bounds.length ? bounds[k + 1] : n;
-    // A new segment with no watering yet reads LEARNING, but it is never silent for good: the rule runs
-    // from the insertion and may end in WATER NOW, at the latest after BACKSTOP_H (maintainer 2026-12-14).
+    // A new segment with no watering yet reads LEARNING, but the rule runs from the insertion and may end
+    // in WATER NOW (maintainer 2026-12-14), by BACKSTOP_H if the soil is dry.
     const unwatered = !waterings.has(i0);
-    let r0: number | null = null;
-    let held = 0;
+    let peak: number | null = null;
+    let slow = 0;
     let fired: number | null = null;
     let shown = 100.0;
     for (let i = i0; i < i1; i++) {
       if (!unwatered) cycle[i] = i0;
-      if ((fired === null || trackAfterAlert) && i - i0 >= S.REF_AT_H) {
-        const r = rate(i);
-        if (r0 === null && r !== null && r > 0) r0 = r;
-        if (r0 !== null && r !== null) ratio[i] = r / r0;
-        const q = ratio[i];
-        held = q !== null && q <= L ? held + 1 : 0;
-        const w = wl[i];
-        if (fired === null && held >= S.HOLD_H && (w === null || w <= S.HOLD_LEFT)) fired = i;
+      if (fired === null || trackAfterAlert) {
+        const v = speed(i, i0 + S.SETTLE_H);
+        if (v !== null && v > 0 && (peak === null || v > peak)) peak = v;
+        // An hour with no speed neither counts nor breaks the slow run.
+        if (v !== null && peak !== null) {
+          const q = v / peak;
+          ratio[i] = q;
+          slow = q <= L ? slow + 1 : 0;
+          if (fired === null && slow >= S.SLOW_H && dry(i)) fired = i;
+        }
       }
-      if (fired === null && i - i0 >= S.BACKSTOP_H) fired = i;
+      if (fired === null && i - i0 >= S.BACKSTOP_H && dry(i)) fired = i;
       if (fired !== null) {
         state[i] = i - fired >= S.OVERDUE_AFTER_H ? "overdue" : "water now";
         continue;
@@ -367,7 +462,7 @@ export function slopeHourly(run: BalanceRun, S = SLOPE, trackAfterAlert = false,
       percent[i] = w === null ? shown : Math.max(1.0, Math.min(100.0, w));
     }
   }
-  return { state, percent, ratio, cycle, left: wl };
+  return { state, percent, ratio, cycle, left: wl, fresh: wlh && depthClock ? wlh.fresh : null };
 }
 
 export type SlopeStatus = {
@@ -386,6 +481,7 @@ export type SlopeStatus = {
   cdAir: number | null;
   cdAirSource: "stored" | "auto" | "default" | "none";
   waterDays?: number | null;       // 2026-12-17: the watering timer's days when the card has one (applyWaterDays)
+  timerHour?: number | null;       // 2026-12-23: the watering timer's clock (timerClock); the slope rule ignores it
 };
 
 // 2026-12-09 (maintainer): the air Cd every MSV4 probe falls back to when it has none of its own (no
@@ -422,7 +518,9 @@ export function slopeStatus(rows: BalanceRow[], storedCdAir: number | null, nowH
   const sl = slopeHourly(run, SLOPE, false, L);
   const c = sl.cycle[lastIdx];
   const lastWateredHour = c === null ? null : run.first + c;
-  const timing = { lastWateredHour, hoursSinceWatering: lastWateredHour === null ? null : nowHour - lastWateredHour };
+  const clockAt = timerClock(run).at;
+  const timing = { lastWateredHour, hoursSinceWatering: lastWateredHour === null ? null : nowHour - lastWateredHour,
+                   timerHour: clockAt === null ? null : run.first + clockAt };
   // uncertain stays set beside outOfSoil: a receiver built before outOfSoil existed says UNCERTAIN.
   if (outOfSoil) return none("out of the soil", { ...base, ...timing, uncertain: true, outOfSoil });
   if (run.state[latest] === "paused (return)") {
@@ -433,6 +531,16 @@ export function slopeStatus(rows: BalanceRow[], storedCdAir: number | null, nowH
       if (run.ctx[j] === "air") seenAir = true;
     }
     return none("paused (return)", { ...base, ...timing, learning: seenAir, uncertain: !seenAir });
+  }
+  // 2026-12-24: a watering shows in the hour it happens. The hours after it decide whether it stays.
+  if (sl.fresh !== null) {
+    const at = run.first + sl.fresh.i;
+    const w = sl.fresh.left;
+    return {
+      ready: true, reason: "ok", learning: false, uncertain: false, outOfSoil: false, verdict: "ok",
+      percent: w === null ? 100 : Math.max(1, Math.min(100, w)), ratio: null, waterLeft: w, level: L, ...base,
+      lastWateredHour: at, hoursSinceWatering: nowHour - at, timerHour: at,
+    };
   }
   const verdict = sl.state[lastIdx];
   if (verdict === "learning") return none("waiting for a watering", { ...base, ...timing, learning: true });
@@ -466,7 +574,7 @@ export function slopeBounds(status: SlopeStatus, latestReading: number | null): 
 
 // The row the receivers and the dashboard read: the same names region.ts and water-balance.ts rows
 // use, so every receiver build already shows it (ready + bounds; LEARNING / UNCERTAIN when not ready).
-// waterLinePercent: the card's moisture.waterLine from the receiver's config (undefined: default 20 %).
+// waterLinePercent: the card's moisture.waterLine from the receiver's config (undefined: the default).
 // waterDays: the card's moisture.waterDays (undefined: no timer, the slope rule decides).
 export function slopeAutoCalRow(raw: BalanceRawSensor, nowMs: number, verbose = false, waterLinePercent?: unknown,
                                 waterDays?: unknown) {

@@ -74,12 +74,14 @@ struct SlopeFileHeader
   uint16_t count;
   uint16_t flags;             // SLOPE_FILE_* (was reserved, written 0, before 2026-12-08)
   uint32_t lastWake;
+  int32_t alertHourPlus1;     // hour the standing WATER NOW started, +1; 0 none. Was padding, written 0, before 2026-12-23
   int64_t lastWakeLocalMs;    // local clock when lastWake arrived
   float msPerWake;            // learned cadence, 0 unknown
   int32_t lastWateringHour;   // most recent watering the rule saw, -1 none
   float storedCdAir;          // pF: from the cloud, or learned here from the probe's first air hours; NaN none
   uint32_t checksum;
 };
+static_assert(sizeof(SlopeFileHeader) == 48, "SlopeFileHeader is stored on flash");
 const uint16_t SLOPE_FILE_CDAIR_LEARNED = 0x0001; // storedCdAir was learned on this receiver, not sent by the cloud
 
 struct SlopeClockFile
@@ -109,6 +111,7 @@ struct SlopeSlot
   int64_t lastWakeLocalMs;
   float msPerWake;
   int32_t lastWateringHour;
+  int32_t alertHour;          // 2026-12-23: the hour the standing WATER NOW started, -1 none
   float storedCdAir;
   bool cdAirLearned;          // storedCdAir came from this receiver's own air hours
   SlopeHourRec* rows;         // SLOPE_LOCAL_WINDOW_H, PSRAM
@@ -184,6 +187,7 @@ static void slopeResetSlot(SlopeSlot& slot, uint8_t sensorId)
   slot.used = true;
   slot.sensorId = sensorId;
   slot.lastWateringHour = -1;
+  slot.alertHour = -1;
   slot.storedCdAir = NAN;
   slot.cdAirUsed = NAN;
   slot.percent = NAN;
@@ -248,6 +252,7 @@ static bool slopeLoadSlotFrom(const char* path, uint8_t sensorId, SlopeSlot& slo
   slot.lastWakeLocalMs = header.lastWakeLocalMs;
   slot.msPerWake = header.msPerWake;
   slot.lastWateringHour = header.lastWateringHour;
+  slot.alertHour = header.alertHourPlus1 - 1;
   slot.storedCdAir = header.storedCdAir;
   slot.cdAirLearned = (header.flags & SLOPE_FILE_CDAIR_LEARNED) != 0;
   return true;
@@ -280,6 +285,7 @@ static bool slopeSaveSlot(const SlopeSlot& slot)
   header.lastWakeLocalMs = slot.lastWakeLocalMs;
   header.msPerWake = slot.msPerWake;
   header.lastWateringHour = slot.lastWateringHour;
+  header.alertHourPlus1 = slot.alertHour + 1;
   header.storedCdAir = slot.storedCdAir;
   header.flags = slot.cdAirLearned ? SLOPE_FILE_CDAIR_LEARNED : 0;
   header.flags |= SLOPE_FILE_WATER_V2;
@@ -699,7 +705,7 @@ static void slopeRunSlot(int s, int32_t nowHour, const SlopeSample* current, int
   portENTER_CRITICAL(&slopeLocalMux);
   const double stored = slot.storedCdAir > 0 ? (double)slot.storedCdAir : slope_rule::NA;
   portEXIT_CRITICAL(&slopeLocalMux);
-  // 2026-12-15: the plant's water-now line, from its card (moisture.waterLine percent; 0 = default 20 %).
+  // 2026-12-15: the plant's water-now line, from its card (moisture.waterLine percent; 0 = the default).
   portENTER_CRITICAL(&temperatureCompensationMux);
   const uint8_t waterLine = cardWaterLinePercent[slot.sensorId];
   const uint8_t waterDays = cardWaterDays[slot.sensorId];   // 2026-12-17: the watering timer, 0 = off
@@ -709,6 +715,7 @@ static void slopeRunSlot(int s, int32_t nowHour, const SlopeSample* current, int
   if (!waterDays)
   {
     slot.lastWateringHour = slot.water.wet;
+    slot.alertHour = slot.water.alert;
   }
   else
   {
@@ -728,13 +735,17 @@ static void slopeRunSlot(int s, int32_t nowHour, const SlopeSample* current, int
       slot.lastWateringHour = -1;
       slot.dirty = true;
     }
-    if (slope_rule::has(st.lastWateredHour) && (int32_t)st.lastWateredHour > slot.lastWateringHour)
+    if (!st.fresh && slope_rule::has(st.timerHour) && !st.outOfSoil)
     {
-      slot.lastWateringHour = (int32_t)st.lastWateredHour;
-      slot.dirty = true;
+      const bool edgeOnly = slot.truncated && !st.timerWetted && !rows.empty() &&
+                            st.segmentStartHour <= rows.front().hour;
+      if (edgeOnly && slot.lastWateringHour >= 0) st.timerHour = slot.lastWateringHour;
+      else if ((int32_t)st.timerHour > slot.lastWateringHour)
+      {
+        slot.lastWateringHour = (int32_t)st.timerHour;
+        slot.dirty = true;
+      }
     }
-    if (!slope_rule::has(st.lastWateredHour) && !st.outOfSoil && slot.truncated && slot.lastWateringHour >= 0)
-      st.lastWateredHour = slot.lastWateringHour;
     st = slope_rule::applyWaterDays(st, waterDays, (double)nowHour, P);
   }
   int32_t dry = 0, wet = 0;
@@ -831,17 +842,29 @@ void slopeLocalTick()
     if (used)
     {
       SlopeSlot& slot = slopeSlots[s];
-      if (slot.requestedReset > slot.resetAt)
+      // Held until the time is known: the reset is in UTC, the hours are not.
+      if (slot.requestedReset > slot.resetAt && slopeUtcOffsetMs != 0)
       {
+        // 2026-12-24: a receiver can hear of a reset months after it was made. One from before the
+        // oldest hour on record has nothing to clear (sensor 11's of 10-15 would have wiped its
+        // record of 12-12 on). A record already cut at its window may still carry an older
+        // reference, so that is rebuilt from the hours kept.
+        const bool nothingOlder = slot.count > 0 &&
+            (int64_t)slot.requestedReset * 1000LL <= (int64_t)slot.firstHour * 3600000LL + slopeUtcOffsetMs;
         slot.resetAt = slot.requestedReset;
-        slot.count = 0;
-        slot.sampleCount = 0;
-        slot.truncated = false;
-        slot.lastWateringHour = -1;
-        slot.water = water_left::Memory{};
-        slot.hasAnswer = true;
-        slot.answer = AutoCalState{};
         slot.dirty = true;
+        if (nothingOlder && slot.truncated) slot.water = water_left::Memory{};
+        if (!nothingOlder)
+        {
+          slot.count = 0;
+          slot.sampleCount = 0;
+          slot.truncated = false;
+          slot.lastWateringHour = -1;
+          slot.alertHour = -1;
+          slot.water = water_left::Memory{};
+          slot.hasAnswer = true;
+          slot.answer = AutoCalState{};
+        }
       }
       count = slopeSlots[s].sampleCount;
       memcpy(local, slopeSlots[s].samples, sizeof(SlopeSample) * count);

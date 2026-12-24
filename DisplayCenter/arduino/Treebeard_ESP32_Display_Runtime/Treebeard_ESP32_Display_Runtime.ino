@@ -37,7 +37,7 @@
 // own date/suffix rather than reusing the 2026-08-31 one, so the two prefixes never describe
 // the same tag - every historical record at or before 2026-08-31 legitimately reads
 // "MSV2 runtime build ..." because that is what those binaries actually reported.
-#define TREEBEARD_BUILD_TAG "Treebeard runtime build 2026-12-24 water-left-local-v1"
+#define TREEBEARD_BUILD_TAG "Treebeard runtime build 2026-12-24 water-left-local-v2"
 
 #ifndef TREEBEARD_FORCE_WIFI_SETUP
 #define TREEBEARD_FORCE_WIFI_SETUP 0
@@ -529,6 +529,15 @@ const uint32_t MSV4_SWEEP_MAX_AGE_MS = 60UL * 60UL * 1000UL;
 // twice per minute instead of roughly eighteen times per minute.
 const uint32_t BLE_SCAN_SECONDS = 30;
 const uint32_t BLE_SCAN_IDLE_MS = 50;
+// 2026-12-24: the scan keeps every device it hears, and appends to it on every repeat, until the
+// session ends: measured 67 KB of free internal heap down to 38 KB in 28 s. Below 40,960
+// (CLOUD_UPLOAD_MIN_SAFE_HEAP_BYTES) every cloud call skips and retries 15 s later, half a session,
+// so the retries kept landing in the same low part of each scan: uploads 20-60 min apart for hours
+// with no failure counted, and three stall restarts (12-16 twice, 12-19). A session is now ended
+// early once free heap reaches this floor; the scan task hands over what it holds, frees it and
+// starts the next one. The minimum length keeps reception if something else holds the heap low.
+const uint32_t BLE_SCAN_RECYCLE_FREE_HEAP_BYTES = 49152;
+const uint32_t BLE_SCAN_MIN_SESSION_MS = 5000;
 // 2026-08-13: back down from 3900s (65 min). That value was sized for a 30-minute
 // probe wake/advertise cadence that's since been superseded (see 2026-08-09 in
 // docs/STATUS_HANDOFF.md) - probes are back on the same ~10s-measure/60s-advertise
@@ -1307,6 +1316,8 @@ BLEScan* bleScan = nullptr;
 BLEAdvertisedDeviceCallbacks* bleScanCallbacks = nullptr;
 TaskHandle_t bleScanTaskHandle = nullptr;
 volatile bool cloudRadioExclusive = false;
+volatile uint32_t bleScanSessionStartMs = 0;
+uint32_t bleScanRecycles = 0;  // sessions ended early for heap; see BLE_SCAN_RECYCLE_FREE_HEAP_BYTES
 // 2026-08-31 diagnostic, live-hardware investigation into intermittent snapshot-upload
 // "connection refused" failures: cloudSyncTask runs at a deliberately LOWER FreeRTOS priority
 // than bleScanTask (see CLOUD_SYNC_TASK_PRIORITY's own comment - intentional, so cloud work
@@ -3149,6 +3160,7 @@ void collapsePlantCardInPlace(PlantArtSlot& slot);
 void computeDetailStats(PlantArtSlot& slot, PlantDetailStats& s);
 void seedDetailDiagnosticCache(PlantArtSlot& slot, const PlantDetailStats& s);
 void seedDetailCache(PlantArtSlot& slot, const PlantDetailStats& s);
+void drawDetailLargeRows(PlantArtSlot& slot, const PlantDetailStats& s, bool changedOnly);
 void drawPlantCardDetailInfoBand(PlantArtSlot& slot, const PlantDetailStats& s);
 void refreshSlotMoistureBounds(PlantArtSlot& slot);
 bool slotNeedsBlink(PlantArtSlot& slot);
@@ -3195,14 +3207,30 @@ bool wifiSetupPortalActive = false;
 // 2026-12-11 review: a router that was down when the receiver booted sent it, after the two retry
 // reboots, into the setup portal for good: BLE never started and nothing was collected until someone
 // power-cycled it. Now, when SAVED credentials fail, the portal runs as an AP+station, BLE collects
-// as usual, the saved network is retried every WIFI_PORTAL_RETRY_INTERVAL_MS (never while a phone is
-// on the setup hotspot), and a successful join switches to normal mode in place - no reboot, so the
+// as usual, the saved network is retried every WIFI_PORTAL_RETRY_INTERVAL_MS (not while the setup page
+// is open), and a successful join switches to normal mode in place - no reboot, so the
 // readings queued meanwhile keep their ages (a reboot would reset them; see appendHistoryOutboxRowJson).
 bool wifiPortalRetryingSavedNetwork = false;
 const uint32_t WIFI_PORTAL_RETRY_INTERVAL_MS = 60000;
 uint32_t wifiPortalRetryLastAttemptMs = 0;
 uint32_t wifiPortalRetryLastCheckMs = 0;
 uint32_t wifiPortalRetryAttempts = 0;
+bool wifiPortalRetryRunning = false;
+// One retry is stopped after this long. The hotspot shares the radio with it, and is off the air
+// while the station scans the other channels.
+const uint32_t WIFI_PORTAL_RETRY_ATTEMPT_MS = 12000;
+// The retries wait while someone has the setup page open (it polls /data every 3 s), not merely while a
+// phone is on the hotspot: phones rejoin a known hotspot by themselves, and one doing that after a power
+// cut kept the receiver off the home network for as long as it stayed.
+const uint32_t WIFI_PORTAL_PAGE_OPEN_MS = 120000;
+uint32_t setupPageLastSeenMs = 0;  // 0: not since boot
+// 2026-12-23: a mistyped name or password left no usable hotspot. Auto-reconnect restarted the
+// failed join without a pause, so the hotspot kept dropping off the air. It is now off in the portal.
+// Credentials saved from the phone also carry "unproven" until they have joined once: if they fail,
+// the portal opens at once (no retry reboots) and says what was wrong.
+bool wifiCredentialsUnproven = false;
+volatile uint8_t wifiLastDisconnectReason = 0;
+char wifiJoinProblem[72] = "";
 bool storedWifiLoaded = false;
 char configuredWifiSsid[64] = "";
 char configuredWifiPassword[96] = "";
@@ -3374,6 +3402,9 @@ uint32_t cloudTlsConnectFailuresThisBoot = 0;
 // RTC_NOINIT survives ESP.restart(); after a power loss the magic cannot match.
 RTC_NOINIT_ATTR uint32_t rtcCloudStallRestartMagic;
 bool bootWasCloudStallRestart = false;
+// What the uploader last reported before that restart, so /cloud can say why it happened.
+RTC_NOINIT_ATTR char rtcCloudStallError[sizeof(cloudLastError)];
+char bootCloudStallError[sizeof(cloudLastError)] = "";
 // currentRotation is the PHYSICAL rotation last set on the panel; mapRawTouchToScreen() keys on
 // it. logicalRotation is what the layout asked for (ui.json "rotation", forced landscape).
 // They differ by 180 degrees when displayFlipped is set - a per-device mounting choice (the
@@ -4038,6 +4069,7 @@ bool loadStoredWifiConfig()
 {
   storedWifiLoaded = false;
   wifiLocalOnly = false;
+  wifiCredentialsUnproven = false;
   configuredWifiSsid[0] = '\0';
   configuredWifiPassword[0] = '\0';
 
@@ -4070,8 +4102,50 @@ bool loadStoredWifiConfig()
 
   strlcpy(configuredWifiSsid, ssid, sizeof(configuredWifiSsid));
   strlcpy(configuredWifiPassword, password == nullptr ? "" : password, sizeof(configuredWifiPassword));
+  wifiCredentialsUnproven = doc["unproven"] | false;  // absent in files from before 2026-12-23
   storedWifiLoaded = true;
   return true;
+}
+
+// The saved network has joined: from now on a failure is an outage, not a typo.
+void markWifiCredentialsProven()
+{
+  wifiJoinProblem[0] = '\0';
+  if (!wifiCredentialsUnproven || !storedWifiLoaded)
+  {
+    return;
+  }
+  StaticJsonDocument<512> doc;
+  doc["localOnly"] = wifiLocalOnly;
+  doc["ssid"] = configuredWifiSsid;
+  doc["password"] = configuredWifiPassword;
+  if (writeJsonFileAtomically(WIFI_CONFIG_PATH, doc))
+  {
+    wifiCredentialsUnproven = false;
+  }
+}
+
+void describeWifiJoinProblem(const char* ssid)
+{
+#if TREEBEARD_ENABLE_WIFI
+  switch (wifiLastDisconnectReason)
+  {
+    case WIFI_REASON_NO_AP_FOUND:
+      snprintf(wifiJoinProblem, sizeof(wifiJoinProblem), "Can't find \"%.22s\" - check the name", ssid);
+      break;
+    case WIFI_REASON_AUTH_EXPIRE:
+    case WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT:
+    case WIFI_REASON_AUTH_FAIL:
+    case WIFI_REASON_HANDSHAKE_TIMEOUT:
+      snprintf(wifiJoinProblem, sizeof(wifiJoinProblem), "Can't join \"%.22s\" - check the password", ssid);
+      break;
+    default:
+      snprintf(wifiJoinProblem, sizeof(wifiJoinProblem), "Can't join \"%.22s\" - check name and password", ssid);
+      break;
+  }
+#else
+  (void)ssid;
+#endif
 }
 
 void clearWifiRetryState()
@@ -4221,6 +4295,7 @@ String cloudConfigJson()
   stallRestart["afterMs"] = cloudStallRestartAfterMs();
   stallRestart["spacingMs"] = CLOUD_STALL_RESTART_SPACING_MS;
   stallRestart["bootWasStallRestart"] = bootWasCloudStallRestart;
+  stallRestart["lastErrorBefore"] = (const char*)bootCloudStallError;
   JsonObject tasking = doc.createNestedObject("tasking");
   tasking["core"] = 0;
   tasking["cloudPriority"] = CLOUD_SYNC_TASK_PRIORITY;
@@ -4371,6 +4446,7 @@ String wifiStatusJson()
   doc["setupPortalActive"] = wifiSetupPortalActive;
   doc["setupPortalRetryingSavedNetwork"] = wifiPortalRetryingSavedNetwork;
   doc["setupPortalRetryAttempts"] = wifiPortalRetryAttempts;
+  doc["joinProblem"] = (const char*)wifiJoinProblem;
 #if TREEBEARD_ENABLE_WIFI
   doc["connectedSsid"] = wifiStationConnected ? WiFi.SSID() : "";
   doc["rssi"] = wifiStationConnected ? WiFi.RSSI() : 0;
@@ -4429,6 +4505,9 @@ bool writeWifiConfigJson(const String& body)
   strlcpy(passwordToSave, preserveExistingPassword ? configuredWifiPassword : (password == nullptr ? "" : password), sizeof(passwordToSave));
   stored["ssid"] = hasSsid ? ssid : "";
   stored["password"] = passwordToSave;
+  const bool unproven = hasSsid && (wifiCredentialsUnproven || !storedWifiLoaded || strcmp(ssid, configuredWifiSsid) != 0 ||
+                                    strcmp(passwordToSave, configuredWifiPassword) != 0);
+  if (unproven) stored["unproven"] = true;
 
   if (!writeJsonFileAtomically(WIFI_CONFIG_PATH, stored))
   {
@@ -4440,6 +4519,7 @@ bool writeWifiConfigJson(const String& body)
   strlcpy(configuredWifiSsid, hasSsid ? ssid : "", sizeof(configuredWifiSsid));
   strlcpy(configuredWifiPassword, passwordToSave, sizeof(configuredWifiPassword));
   storedWifiLoaded = hasSsid;
+  wifiCredentialsUnproven = unproven;
   clearWifiRetryState();
   if (TREEBEARD_FORCE_WIFI_SETUP != 0)
   {
@@ -8099,31 +8179,31 @@ void drawDetailStatRow(int leftX, int rightX, int y, const char* label, const ch
   drawTextRight(value, rightX, y, 1, valueColor, backgroundColor);
 }
 
-// Four bars rising left to right, bottom-aligned with a size-1 text row at y (glyph rows y..y+7),
-// ending at rightX. Lit bars take the signal colour, the rest the muted colour, so "no data"
+// Four bars rising left to right, bottom-aligned with a text row at y (glyphs 8 px high times the
+// text size), ending at rightX. Lit bars take the signal colour, the rest the muted colour, so "no data"
 // still shows the empty outline of the icon.
-const int SIGNAL_BARS_W = 15; // 4 bars x 3 px + 3 gaps x 1 px
+const int SIGNAL_BARS_W = 15; // 4 bars x 3 px + 3 gaps x 1 px, at text size 1
 
-void drawSignalBars(int rightX, int y, uint8_t bars, uint16_t litColor, uint16_t unlitColor)
+void drawSignalBars(int rightX, int y, uint8_t size, uint8_t bars, uint16_t litColor, uint16_t unlitColor)
 {
-  const int left = rightX - SIGNAL_BARS_W;
+  const int left = rightX - SIGNAL_BARS_W * size;
   for (uint8_t i = 0; i < 4; i++)
   {
-    const int barH = 2 * (i + 1);
-    tft.fillRect(left + i * 4, y + 8 - barH, 3, barH, i < bars ? litColor : unlitColor);
+    const int barH = 2 * (i + 1) * size;
+    tft.fillRect(left + i * 4 * size, y + 8 * size - barH, 3 * size, barH, i < bars ? litColor : unlitColor);
   }
 }
 
 // The Signal row: label left, then the bars, then the dBm value right-aligned. The label falls
 // back to "RSSI" where the column is too narrow for "Signal" beside the icon and the value.
-void drawSignalStatRow(int leftX, int rightX, int y, const char* rssiText, uint8_t bars, uint16_t labelColor, uint16_t valueColor, uint16_t backgroundColor)
+void drawSignalStatRow(int leftX, int rightX, int y, uint8_t size, const char* rssiText, uint8_t bars, uint16_t labelColor, uint16_t valueColor, uint16_t backgroundColor)
 {
-  const int valueW = textPixelWidth(rssiText, 1);
-  const int barsRight = rightX - valueW - 4;
-  const char* label = leftX + textPixelWidth("Signal", 1) + 4 <= barsRight - SIGNAL_BARS_W ? "Signal" : "RSSI";
-  drawTextLeft(label, leftX, y, 1, labelColor, backgroundColor);
-  drawSignalBars(barsRight, y, bars, valueColor, labelColor);
-  drawTextRight(rssiText, rightX, y, 1, valueColor, backgroundColor);
+  const int valueW = textPixelWidth(rssiText, size);
+  const int barsRight = rightX - valueW - 4 * size;
+  const char* label = leftX + textPixelWidth("Signal", size) + 4 * size <= barsRight - SIGNAL_BARS_W * size ? "Signal" : "RSSI";
+  drawTextLeft(label, leftX, y, size, labelColor, backgroundColor);
+  drawSignalBars(barsRight, y, size, bars, valueColor, labelColor);
+  drawTextRight(rssiText, rightX, y, size, valueColor, backgroundColor);
 }
 
 void drawSignalStatRowIfChanged(bool changed, int leftX, int rightX, int y, const char* rssiText, uint8_t bars, uint16_t labelColor, uint16_t valueColor, uint16_t backgroundColor)
@@ -8133,7 +8213,7 @@ void drawSignalStatRowIfChanged(bool changed, int leftX, int rightX, int y, cons
     return;
   }
   tft.fillRect(leftX, y - 1, rightX - leftX, 10, backgroundColor);
-  drawSignalStatRow(leftX, rightX, y, rssiText, bars, labelColor, valueColor, backgroundColor);
+  drawSignalStatRow(leftX, rightX, y, 1, rssiText, bars, labelColor, valueColor, backgroundColor);
 }
 
 // Data-only counterpart to drawDetailStatRow() - see the display-surgical-redraw skill.
@@ -8271,6 +8351,88 @@ void seedDetailCache(PlantArtSlot& slot, const PlantDetailStats& s)
   seedDetailDiagnosticCache(slot, s);
 }
 
+// With one or two plants on the screen a card is 280 px tall, and the size-1 rows below filled only
+// its top half (maintainer, 2026-12-23: "doesnt look like its scaling properly"). Those cards get
+// the same rows in size-2 text, spread over the whole sprite band: one column at two plants, two
+// at one. Three or more plants keep the size-1 rows.
+const uint8_t DETAIL_LARGE_ROWS = 10;
+const int DETAIL_LARGE_ROW_MIN = 20; // 16 px glyphs plus a 4 px gap
+
+// Columns of size-2 rows that fit this card's band; 0 when only the size-1 rows do.
+uint8_t detailLargeColumns(int w, int infoH)
+{
+  if (w >= 420 && infoH >= DETAIL_LARGE_ROWS / 2 * DETAIL_LARGE_ROW_MIN)
+  {
+    return 2;
+  }
+  return w >= 210 && infoH >= DETAIL_LARGE_ROWS * DETAIL_LARGE_ROW_MIN ? 1 : 0;
+}
+
+// Both paint paths of the large layout, so its geometry exists once. changedOnly = false paints
+// every row onto a band the caller just cleared; true clears and redraws only the rows whose value
+// differs from the slot's cache (see the display-surgical-redraw skill).
+void drawDetailLargeRows(PlantArtSlot& slot, const PlantDetailStats& s, bool changedOnly)
+{
+  const int infoY = slot.y + 24;
+  const int infoH = max(24, slot.h - 57);
+  const uint8_t columns = detailLargeColumns(slot.w, infoH);
+  if (columns == 0)
+  {
+    return;
+  }
+  const int rowStep = infoH / (DETAIL_LARGE_ROWS / columns);
+  const int colW = (slot.w - 14) / columns;
+  const bool rawChanged = strcmp(s.rawText, slot.lastDetailRawText) != 0 || s.rawCharging != slot.lastDetailCharging;
+  const struct
+  {
+    const char* label;
+    const char* value; // empty = this probe does not report it, so the row stays blank
+    bool changed;
+  } rows[DETAIL_LARGE_ROWS] = {
+    // The probe number cannot change without a config reload, which repaints everything.
+    {"Probe", s.probeText, false},
+    {"Signal", s.rssiText, strcmp(s.rssiText, slot.lastDetailRssiText) != 0 ||
+      strcmp(s.signalLabel, slot.lastDetailSignalLabel) != 0 || s.signalColor != slot.lastDetailSignalColor},
+    {"Age", s.ageText, strcmp(s.ageText, slot.lastDetailAgeText) != 0},
+    {"Wake", s.wakeText, strcmp(s.wakeText, slot.lastDetailWakeText) != 0},
+    {"Received", s.receivedText, strcmp(s.receivedText, slot.lastDetailReceivedText) != 0},
+    {"Missed", s.missedText, strcmp(s.missedText, slot.lastDetailMissedText) != 0},
+    {"Loss", s.lossText, strcmp(s.lossText, slot.lastDetailLossText) != 0},
+    // "Raw", not "Raw osc": a dry pot's "79000.0 ohm" leaves no room for the longer label.
+    {"Raw", s.rawText, rawChanged},
+    {"Charging", s.hasRaw ? (s.rawCharging ? "Yes" : "No") : "", rawChanged},
+    // Last because only MSV4 reports it: any other probe leaves the end blank, not a gap.
+    {"Measured", s.measuredText, strcmp(s.measuredText, slot.lastDetailMeasuredText) != 0},
+  };
+
+  for (uint8_t i = 0; i < DETAIL_LARGE_ROWS; i++)
+  {
+    if (changedOnly && !rows[i].changed)
+    {
+      continue;
+    }
+    const uint8_t col = i % columns;
+    const int leftX = slot.x + 7 + col * colW + (col > 0 ? 6 : 0);
+    const int rightX = col + 1 < columns ? slot.x + 7 + (col + 1) * colW - 6 : slot.x + slot.w - 7;
+    const int rowY = infoY + (i / columns) * rowStep + (rowStep - 16) / 2;
+    if (changedOnly)
+    {
+      tft.fillRect(leftX, rowY, rightX - leftX, 16, slot.surfaceColor);
+    }
+    if (rows[i].value[0] == '\0')
+    {
+      continue;
+    }
+    if (rows[i].value == s.rssiText)
+    {
+      drawSignalStatRow(leftX, rightX, rowY, 2, s.rssiText, s.signalBars, slot.mutedColor, s.signalColor, slot.surfaceColor);
+      continue;
+    }
+    drawTextLeft(rows[i].label, leftX, rowY, 2, slot.mutedColor, slot.surfaceColor);
+    drawTextRight(rows[i].value, rightX, rowY, 2, slot.textColor, slot.surfaceColor);
+  }
+}
+
 // Paints only the region that changes when a normal plant card flips to diagnostics:
 // the former sprite band. The card background, border, header, and moisture row stay
 // untouched.
@@ -8288,11 +8450,15 @@ void drawPlantCardDetailInfoBand(PlantArtSlot& slot, const PlantDetailStats& s)
   // This is the exact region previously owned by the animated sprite. Clearing only
   // this band removes the old pose without touching any neighboring card or metric row.
   tft.fillRect(x + 7, infoY, w - 14, infoH, slot.surfaceColor);
-  if (w < 200)
+  if (detailLargeColumns(w, infoH) > 0)
+  {
+    drawDetailLargeRows(slot, s, false);
+  }
+  else if (w < 200)
   {
     const int rowStep = clampInt(infoH / 6, 12, 20);
     int rowY = infoY;
-    drawSignalStatRow(x + 7, rightX, rowY, s.rssiText, s.signalBars, slot.mutedColor, s.signalColor, slot.surfaceColor);
+    drawSignalStatRow(x + 7, rightX, rowY, 1, s.rssiText, s.signalBars, slot.mutedColor, s.signalColor, slot.surfaceColor);
     rowY += rowStep;
     if (rowY + 8 <= infoBottom)
     {
@@ -8327,7 +8493,7 @@ void drawPlantCardDetailInfoBand(PlantArtSlot& slot, const PlantDetailStats& s)
     const int rowStep = clampInt(infoH / 5, 14, 30);
     int rowY = infoY + 2;
     drawDetailStatRow(x + 7, col1RightX, rowY, "Probe", s.probeText, slot.mutedColor, slot.textColor, slot.surfaceColor);
-    drawSignalStatRow(col2X, rightX, rowY, s.rssiText, s.signalBars, slot.mutedColor, s.signalColor, slot.surfaceColor);
+    drawSignalStatRow(col2X, rightX, rowY, 1, s.rssiText, s.signalBars, slot.mutedColor, s.signalColor, slot.surfaceColor);
     rowY += rowStep;
     if (rowY + 8 <= infoBottom)
     {
@@ -8532,7 +8698,11 @@ void drawPlantCardDetailDataOnly(PlantArtSlot& slot)
   const bool missedChanged = strcmp(s.missedText, slot.lastDetailMissedText) != 0;
   const bool rawChanged = strcmp(s.rawText, slot.lastDetailRawText) != 0 || s.rawCharging != slot.lastDetailCharging;
 
-  if (w < 200)
+  if (detailLargeColumns(w, infoH) > 0)
+  {
+    drawDetailLargeRows(slot, s, true);
+  }
+  else if (w < 200)
   {
     const int rowStep = clampInt(infoH / 6, 12, 20);
     int rowY = infoY;
@@ -11448,6 +11618,9 @@ String deviceInfoJson()
   health["cloudUploadFreeHeapAfterBytes"] = lastCloudUploadFreeHeapAfterBytes;
   health["cloudConsecutiveUploadFailures"] = cloudConsecutiveUploadFailures;
 #if TREEBEARD_ENABLE_BLE
+  health["bleScanRecycles"] = bleScanRecycles;
+#endif
+#if TREEBEARD_ENABLE_BLE
   // 2026-08-31 diagnostic - see lastRadioSlotWasScanning's own comment (declared alongside
   // cloudRadioExclusive above).
   JsonObject radioSlot = health.createNestedObject("cloudRadioSlotDiag");
@@ -12586,6 +12759,7 @@ void bleScanTask(void* parameter)
     if (bleScan != nullptr)
     {
       setBleCheckpoint("ble task: scan start");
+      bleScanSessionStartMs = millis();
       bleScan->start(BLE_SCAN_SECONDS, false);
       // Active scanning holds reports that a cloud slot's stop() would otherwise discard.
       bleRedeliveringStoredResults = true;
@@ -12643,9 +12817,30 @@ void serviceCloudStallRestart(uint32_t now)
   Serial.flush();
   setCloudCheckpoint("cloud task: stall restart");
   rtcCloudStallRestartMagic = CLOUD_STALL_RESTART_MAGIC;
+  strlcpy(rtcCloudStallError, cloudLastError, sizeof(rtcCloudStallError));
   intentionalRestartPending = true;
   delay(50);
   ESP.restart();
+}
+
+// See BLE_SCAN_RECYCLE_FREE_HEAP_BYTES. Runs on the cloud task, the one that already stops scans.
+void serviceBleScanHeap()
+{
+#if TREEBEARD_ENABLE_BLE
+  if (cloudRadioExclusive || bleScan == nullptr || !bleScan->isScanning() ||
+      (uint32_t)(millis() - bleScanSessionStartMs) < BLE_SCAN_MIN_SESSION_MS)
+  {
+    return;
+  }
+  const uint32_t freeHeap = ESP.getFreeHeap();
+  if (freeHeap >= BLE_SCAN_RECYCLE_FREE_HEAP_BYTES)
+  {
+    return;
+  }
+  if (freeHeap < minFreeHeapEverBytes) minFreeHeapEverBytes = freeHeap;
+  bleScanRecycles++;
+  bleScan->stop();
+#endif
 }
 
 // Runs the five cloud network calls (bootstrap, display settings, config pull,
@@ -12740,6 +12935,7 @@ void cloudSyncTask(void* parameter)
     }
     setCloudCheckpoint("cloud task: iteration done");
     serviceCloudStallRestart(millis());
+    serviceBleScanHeap();
     vTaskDelay(pdMS_TO_TICKS(1000));
   }
 }
@@ -12985,6 +13181,7 @@ void setupServer()
   });
 
   server.on("/data", HTTP_GET, []() {
+    setupPageLastSeenMs = max<uint32_t>(1, millis());
     Serial.println("[Treebeard web] GET /data");
     server.sendHeader("Cache-Control", "no-store");
     server.send(200, "application/json", sensorDataJson());
@@ -13454,7 +13651,9 @@ void serviceSavedWifiRetryFromPortal(uint32_t now)
     Serial.print(" retries; leaving setup mode: ");
     Serial.println(WiFi.localIP());
     wifiPortalRetryingSavedNetwork = false;
+    wifiPortalRetryRunning = false;
     wifiSetupPortalActive = false;
+    markWifiCredentialsProven();
     wifiSetupScreenDrawn = false;
     wifiStationDesired = true;
     wifiLastConnectedMs = now;
@@ -13477,19 +13676,26 @@ void serviceSavedWifiRetryFromPortal(uint32_t now)
     return;
   }
 
+  if (wifiPortalRetryRunning && now - wifiPortalRetryLastAttemptMs >= WIFI_PORTAL_RETRY_ATTEMPT_MS)
+  {
+    wifiPortalRetryRunning = false;
+    WiFi.disconnect();  // station only; the hotspot stays up
+  }
+
   if (now - wifiPortalRetryLastAttemptMs < WIFI_PORTAL_RETRY_INTERVAL_MS)
   {
     return;
   }
   wifiPortalRetryLastAttemptMs = now;
-  // A join scans every channel, which interrupts the hotspot: never while a phone is on it.
-  if (WiFi.softAPgetStationNum() > 0)
+  // A join scans every channel, which interrupts the hotspot: never while someone is using the page.
+  if (WiFi.softAPgetStationNum() > 0 && setupPageLastSeenMs != 0 && now - setupPageLastSeenMs < WIFI_PORTAL_PAGE_OPEN_MS)
   {
     return;
   }
   wifiPortalRetryAttempts++;
   Serial.print("[Treebeard wifi] retrying saved network from setup mode, attempt ");
   Serial.println(wifiPortalRetryAttempts);
+  wifiPortalRetryRunning = true;
   WiFi.begin(activeWifiSsid, activeWifiPassword);
 #endif
 }
@@ -13537,6 +13743,14 @@ void setupWifi()
 
     // No WiFi.setSleep(false) here - see the matching comment in the radio-reset
     // branch of maintainWifiConnection() for why that starves BLE reception.
+    wifiLastDisconnectReason = 0;
+    WiFi.onEvent(
+        [](arduino_event_id_t, arduino_event_info_t info) {
+          const uint8_t reason = info.wifi_sta_disconnected.reason;
+          // Not our own disconnect(), which auto-reconnect also calls between its attempts.
+          if (reason != WIFI_REASON_ASSOC_LEAVE && reason != WIFI_REASON_STA_LEAVING) wifiLastDisconnectReason = reason;
+        },
+        ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
     WiFi.persistent(false);
     WiFi.mode(WIFI_STA);
     WiFi.setAutoReconnect(true);
@@ -13555,16 +13769,19 @@ void setupWifi()
       wifiStationConnected = true;
       wifiLastConnectedMs = millis();
       clearWifiRetryState();
+      markWifiCredentialsProven();
       Serial.print("[Treebeard wifi] connected: ");
       Serial.println(WiFi.localIP());
       return;
     }
 
-    Serial.println("[Treebeard wifi] station connect failed; falling back to AP");
+    Serial.print("[Treebeard wifi] station connect failed; falling back to AP; reason ");
+    Serial.println(wifiLastDisconnectReason);
+    describeWifiJoinProblem(stationSsid);
     if (storedWifiLoaded)
     {
       uint8_t retryCount = loadWifiRetryCount();
-      if (retryCount < WIFI_CONNECT_REBOOT_RETRIES)
+      if (!wifiCredentialsUnproven && retryCount < WIFI_CONNECT_REBOOT_RETRIES)
       {
         retryCount++;
         saveWifiRetryCount(retryCount);
@@ -13579,14 +13796,17 @@ void setupWifi()
         ESP.restart();
       }
       clearWifiRetryState();
-      Serial.println("[Treebeard wifi] saved credential retries exhausted; setup AP + retrying saved network");
+      Serial.println(wifiCredentialsUnproven ? "[Treebeard wifi] new credentials did not join; setup AP + retrying saved network"
+                                             : "[Treebeard wifi] saved credential retries exhausted; setup AP + retrying saved network");
       wifiPortalRetryingSavedNetwork = true;
       wifiPortalRetryLastAttemptMs = millis();
     }
     wifiSetupPortalActive = true;
     wifiStationDesired = false;
-    renderWifiSetupScreen(wifiPortalRetryingSavedNetwork ? "Home WiFi not reachable - still logging, retrying each minute"
+    renderWifiSetupScreen(wifiCredentialsUnproven ? wifiJoinProblem
+                          : wifiPortalRetryingSavedNetwork ? "Home WiFi not reachable - still logging, retrying each minute"
                                                          : "Could not join home WiFi");
+    WiFi.setAutoReconnect(false);  // serviceSavedWifiRetryFromPortal() paces the retries instead
     WiFi.disconnect(true);
     delay(250);
   }
@@ -13681,6 +13901,11 @@ void setup()
   intentionalRestartPending = false;
   bootWasCloudStallRestart = rtcCloudStallRestartMagic == CLOUD_STALL_RESTART_MAGIC;
   rtcCloudStallRestartMagic = 0;
+  if (bootWasCloudStallRestart)
+  {
+    rtcCloudStallError[sizeof(rtcCloudStallError) - 1] = '\0';
+    strlcpy(bootCloudStallError, rtcCloudStallError, sizeof(bootCloudStallError));
+  }
 
   randomSeed(esp_random());
   historyQueueBootId = esp_random();

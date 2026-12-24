@@ -80,7 +80,7 @@ In Supabase Dashboard:
 37. Paste it into the SQL editor.
 38. Run it.
 39. Apply every remaining file in `supabase/migrations/` from `013` through the
-    highest-numbered migration present (currently `046`) in numerical order. In particular,
+    highest-numbered migration present (currently `048`) in numerical order. In particular,
     024-027 are one staged moisture-calibration rollout;
     030-032 add queued history/raw-battery support; 033 fixes receiver display-setting
     upserts; 034 locks down `msv2_reset_sensor_calibration` to `service_role` and
@@ -178,6 +178,12 @@ are encoded in the same dryBound/wetBound pair. A probe with no air reference re
 Version 43, the same evening, adds `airCdPf` to each MSV4 row: the probe's air Cd the rule used.
 The receiver keeps it for its own copy of the rule (DisplayCenter `SlopeLocal.h`, build
 slope-local-v2 and later), which answers when the cloud does not.
+
+**Applied and deployed 2026-12-24 ~09:55 Pacific:** migration `048_receiver_water_left.sql` (`db push`; the only
+pending one), then `receiver-snapshot` v58 and `plant-dashboard` v37 (both keep `verify_jwt` false). 048 adds a
+service-role-only read of a receiver's calibration resets and air references. A receiver that asks with
+`autocal=1&localWater=1` gets those instead of a cloud replay; older firmware still uses the previous route. Checked:
+both receivers' uploads, config and display calls return HTTP 200, and every card kept its state.
 
 **Applied and deployed 2026-12-08 ~21:45 Pacific:** migration `047_msv4_slope_review_fixes.sql`
 (`db push`; 047 was the only pending one), then the matching `receiver-snapshot` change, from a review

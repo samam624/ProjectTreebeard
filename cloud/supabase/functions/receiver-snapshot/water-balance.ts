@@ -368,9 +368,18 @@ export function runBalance(rows: BalanceRow[], cdAir: number | null): BalanceRun
         // A return that never settled (RETURN_SETTLE_H) does not end the absence: it runs on from the
         // same last settled soil hour. 2026-12-12: one wet-blade hour on the bench counted as a return,
         // and sensor 10's insertion a day later was spliced onto a pot it had left 22 days before.
-        pending = pending
-          ? Object.assign({}, pending, { ir: i, gap: i - pending.il - 1 })
-          : { ir: i, before: med(soilWindow(lastSoil - 2, lastSoil + 1)), rBefore: rate24(lastSoil), il: lastSoil, gap: i - lastSoil - 1 };
+        if (pending) pending = Object.assign({}, pending, { ir: i, gap: i - pending.il - 1 });
+        else {
+          let il = lastSoil;
+          // 2026-12-23: the last hour heard was itself the first of a rise the step test had no time to judge (a
+          // receiver restart in the hour after a watering). Measure from the hour before it, or that wet hour
+          // hides the watering.
+          const y1 = hours[il].y;
+          const y0 = il - 1 >= seg.start && ctx[il - 1] === "soil" ? hours[il - 1].y : null;
+          const lastW = seg.waterings.length ? seg.waterings[seg.waterings.length - 1].i : -1;
+          if (y1 !== null && y0 !== null && lastW < il && y1 - y0 > Math.max(B.STEP_SIGMA * noise(il), B.STEP_FLOOR)) il -= 1;
+          pending = { ir: i, before: med(soilWindow(il - 2, il + 1)), rBefore: rate24(il), il, gap: i - il - 1 };
+        }
       }
       if (seg === null) {
         seg = { start: i, waterings: [], taught: null };

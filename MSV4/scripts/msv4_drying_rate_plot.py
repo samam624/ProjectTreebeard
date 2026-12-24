@@ -8,8 +8,8 @@ day/night wobble and any knock; here a healthy drydown is simply a line that goe
 
 Top: soil capacitance lost over the last 24 h (6 h median now against the 6 h median 24 h earlier, the same
 clock hours, so the day/night wobble cancels). Available from 30 h after the watering.
-Bottom: the live rule's own number (msv4_slope_rule.py), the rate as a share of its reference. It starts
-84 h after the watering; WATER NOW once it has stayed at or under 20 % for 12 h.
+Bottom: the live rule's own number (msv4_slope_rule.py), the speed as a share of the cycle's fastest so far. It
+starts about 2 days after the watering; WATER NOW after 3 days in a row at or under 25 %, if little water is left.
 Both run on the watering model's record, with knocks removed (dotted line). Grey: past cycles of --compare.
 """
 import argparse
@@ -140,26 +140,30 @@ def main():
     style(top, "Drying rate")
     top.legend(frameon=False, fontsize=9.5, labelcolor=INK, loc="upper right")
 
-    ref_d = sr.SLOPE["REF_AT_H"] / 24
+    # The first speed: two whole windows after the settling hours.
+    first_h = sr.SLOPE["SETTLE_H"] + 2 * sr.SLOPE["WINDOW_H"]
+    ref_d = first_h / 24
     if cur["ratio"]:
         low.plot(*zip(*[(d, r * 100) for d, r in cur["ratio"]]), color=NOW, lw=2.6, zorder=6)
         low.plot(cur["ratio"][-1][0], cur["ratio"][-1][1] * 100, "o", ms=9, color=NOW, mec="white", mew=2, zorder=7)
     else:
-        at = cur["start"] + timedelta(hours=sr.SLOPE["REF_AT_H"])
+        at = cur["start"] + timedelta(hours=first_h)
         low.text(ref_d - 0.12, 60, f"This cycle's line\nstarts {at:%a %b} {at.day}, {at:%I %p}".replace(" 0", " "),
                  fontsize=10, color=INK, ha="right", va="center")
-    low.axvline(ref_d, color=INK2, lw=0.9, ls=":")
+    if cur["fired"]:
+        low.plot(cur["fired"][0], cur["fired"][1] * 100, "o", ms=9, color=ALERT, mec="white", mew=2, zorder=8)
     level = sr.SLOPE["LEVEL"] * 100
     low.axhline(level, color=ALERT, lw=1.4)
-    low.text(0.05, level + 2.5, f"WATER NOW line ({level:.0f} %, held 12 h)", fontsize=9.5, color=INK)
-    if any(c["fired"] for c in past):
-        low.plot([], [], "o", ms=8, color=ALERT, mec="white", label="alert in a past cycle")
+    low.text(0.995, level + 2.5, f"WATER NOW after {sr.SLOPE['SLOW_H'] // 24} days at or under {level:.0f} %, with little water left",
+             fontsize=9.5, color=INK, ha="right", transform=low.get_yaxis_transform())
+    if any(c["fired"] for c in past + [cur]):
+        low.plot([], [], "o", ms=8, color=ALERT, mec="white", label="WATER NOW starts")
         low.legend(frameon=False, fontsize=9.5, labelcolor=INK, loc="upper right")
     low.set_ylim(0, 125)
     low.set_xlim(0, max([9.2, cur["age"] + 0.5]))
-    low.set_ylabel("% of the reference rate")
+    low.set_ylabel("% of this cycle's fastest speed")
     low.set_xlabel("days since watering")
-    style(low, "What the watering rule sees: rate as a share of its day 3.5 reference")
+    style(low, "What the watering rule sees: speed as a share of the fastest so far this cycle")
     fig.subplots_adjust(left=0.07, right=0.97, top=0.885, bottom=0.065, hspace=0.18)
     path = OUT / f"sensor{args.sensor}_drying_rate.png"
     fig.savefig(path, dpi=130)
