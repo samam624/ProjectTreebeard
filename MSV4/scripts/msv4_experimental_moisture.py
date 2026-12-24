@@ -11,9 +11,9 @@ branch turns over, not this value. The air value is subtracted so that the readi
 nothing on the blade. An open reading (nothing conducting) has no Cm and counts it as zero.
 
 It is computed from fields that are already stored, so it exists for every reading on record
-and needs nothing new from the probe. The History page draws the same quantity
-(msv4SoilCoupledPf() in MobileAppPage.h); DisplayCenter/scripts/verify_msv4_history_decode.mjs
-holds the two to the same air values.
+and needs nothing new from the probe. The History page drew the same quantity from 2026-10-10
+until 2026-12-24, when its experimental cards were removed. This script is now the only place it
+is worked out.
 
 Not established: that it tracks water. No MSV4 probe has been watered. --watered applies the
 test written down before the first watering (MSV4/docs/MSV4_EXPERIMENTAL_MOISTURE_2026-10-10.md).

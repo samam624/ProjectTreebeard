@@ -63,7 +63,7 @@ On boot, the ESP32 first checks whether local-only mode was saved from the phone
 
 Phones that support captive portals should automatically open the setup app after joining `Display-Center`. If the phone only says "No Internet" and does not open a page, open Safari/Chrome and type `192.168.4.1`.
 
-The first-time setup page also has a `Use without home WiFi` checkbox. If that is saved, the receiver remembers local-only mode, keeps broadcasting `Display-Center`, and shows the plant dashboard without joining a home network. To join home WiFi later, connect your phone to `Display-Center`, open `http://192.168.4.1/app`, uncheck local-only mode, enter the home WiFi name/password, and tap `Save & Reboot`.
+The first-time setup page also has a `Use without home WiFi` checkbox. If that is saved, the receiver remembers local-only mode, keeps broadcasting `Display-Center`, and shows the plant dashboard without joining a home network. To join home WiFi later, connect your phone to `Display-Center`, open `http://192.168.4.1/app`, uncheck local-only mode, enter the home WiFi name/password, and tap `Save and restart`.
 
 If the receiver has saved home WiFi credentials and cannot reconnect on boot, it reboots and retries the saved network twice before falling back to setup mode. This helps with slow routers and brief home-network outages without trapping users forever.
 
@@ -103,13 +103,14 @@ The first phone interface is hosted directly by the ESP32 display hub. Open the 
 http://BOARD_IP_FROM_SERIAL/
 ```
 
-The app has three tabs:
+The app has four tabs:
 
-- `Status`: live plant cards using `/data` readings and the active `/ui` plant config.
-- `Setup`: configure receiver WiFi, view the receiver pairing code, edit plant names/probe IDs/pixel art, and choose adaptive or manual moisture calibration per plant.
-- `Diagnostics`: probe RSSI, wake counter, age, received packets, missed packets, and packet-loss percentage.
+- `Status`: which plants need water, and one card per plant with its water left (or days left), last reading and battery. Tapping a card opens that plant's history.
+- `History`: water left, drying speed and soil temperature, then two closed groups, `Probe health` and `Raw sensor signals`. Every chart shares one time axis.
+- `Setup`: each plant's name, probe number, picture and reminder (soil moisture or number of days), then WiFi, the phone app link, sound and screen.
+- `Diagnostics`: signal, last packet, battery voltage and missed readings per probe, and the receiver's own state. The `Bench probes` page for MSV3 bring-up opens from a link at the bottom.
 
-The Setup tab includes moisture presets for common plant categories:
+With automatic learning turned off (`Setup`, plant, `More settings`), a plant can use a preset for common categories:
 
 - `Herbs`
 - `Tropical`
@@ -147,7 +148,7 @@ After flashing generic receiver firmware:
 1. Power on the receiver.
 2. If it is not already on home WiFi, connect your phone to the open `Display-Center` WiFi network. No setup-network password is needed.
 3. Wait for the setup page to appear. If it does not, open `http://192.168.4.1/app`.
-4. Go to `Setup > Receiver WiFi` if the page did not open there already.
+4. Go to `Setup > WiFi` if the page did not open there already.
 5. Either enter the home WiFi name/password, or check `Use without home WiFi` to keep the receiver local-only.
 6. Tap `Save & Reboot` or `Use Local Only`.
 7. If you entered home WiFi, reconnect your phone to home WiFi. If you chose local-only, stay on `Display-Center` when you want to edit the receiver.

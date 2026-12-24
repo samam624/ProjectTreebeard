@@ -112,17 +112,5 @@ assert.match(
 );
 assert.match(app, /\["learning", "Learn only — keep readings unchanged"\]/);
 assert.match(app, /\["active", "Apply after two daily checks"\]/);
-assert.match(app, /historyTemperatureCompensatedSection/);
-assert.match(app, /raw: msv3ReferenceExcessPercent\(r\)/);
-
-const helperSource = app.match(/function msv3TemperatureCompensatedExcessPercent\(row\) \{[\s\S]*?\n    \}/)?.[0];
-assert.ok(helperSource, "Could not extract the compensated-history conversion helper.");
-const context = {};
-vm.createContext(context);
-vm.runInContext(`${helperSource}\nthis.convert = msv3TemperatureCompensatedExcessPercent;`, context);
-assert.equal(context.convert(null), null);
-assert.equal(context.convert({ temperature_compensated_log_ratio_ppm: null }), null);
-const expected = (Math.exp(0.25) - 1) * 100;
-assert.ok(Math.abs(context.convert({ temperature_compensated_log_ratio_ppm: 250_000 }) - expected) < 1e-12);
 
 console.log("PASS MSV3 temperature compensation v3 is gated, sign-correct, restart-resumable, and epoch-safe");

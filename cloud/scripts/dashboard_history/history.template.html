@@ -16,27 +16,21 @@
   <title>History · Display Center</title>
   <link rel="stylesheet" href="assets/history.@@REV@@.css">
   <style>
-    header { padding-top: max(14px, env(safe-area-inset-top)); }
-    .page-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 0 0 14px; }
-    .page-tabs a { display: flex; align-items: center; justify-content: center; min-height: 40px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); color: var(--text); font-weight: 650; text-decoration: none; }
-    .page-tabs a.active { border-color: var(--accent); color: var(--accent); }
-    #historyReceiverSelect { min-height: 30px; padding: 2px 8px; max-width: 60%; }
-    main { padding-bottom: max(14px, env(safe-area-inset-bottom)); }
+    #historyReceiverSelect { width: auto; max-width: 55%; min-height: 36px; padding: 4px 8px; }
   </style>
 </head>
 <body>
   <header>
-    <h1>Display Center</h1>
-    <div class="subhead">
-      <span id="householdName">Loading...</span>
+    <div class="head-row">
+      <h1 id="householdName">Display Center</h1>
       <select id="historyReceiverSelect" class="hidden" aria-label="Receiver"></select>
     </div>
-  </header>
-  <main>
-    <nav class="page-tabs" aria-label="Pages">
+    <nav class="tabs" aria-label="Pages">
       <a href="./">Plants</a>
       <a href="history.html" class="active" aria-current="page">History</a>
     </nav>
+  </header>
+  <main>
     <div class="notice hidden" id="householdNotice"></div>
 @@HISTORY_SECTION@@
   </main>

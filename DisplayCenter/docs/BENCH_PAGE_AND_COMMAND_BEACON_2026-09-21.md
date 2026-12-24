@@ -1,5 +1,7 @@
 # Bench page and the bench command beacon
 
+**Moved 2026-12-24:** the Bench view no longer has its own tab. It opens from the link at the bottom of Diagnostics.
+
 **Date:** 2026-09-21
 **Status:** built, flashed and **measured working on real hardware.**
 **Scope:** live FDC readout and LED identify, both in the **Bench tab of the receiver's web app**

@@ -246,23 +246,17 @@ for (const name of [
 assert.equal(pageNumber("MSV4_MOISTURE_SCALE"), 4);
 assert.equal(numberFrom(cloud, /export const MSV4_MOISTURE_SCALE = (\d+);/, "cloud scale"), 4);
 // The stored word: Cm in bits 0-15, Cp 16-23, residual 24-31, Cd (0.01 pF) 32-47. The receiver
-// sends named fields; the cloud function packs them and the page unpacks them.
+// sends named fields; the cloud function packs them and the page unpacks the two it draws, Cm and Cd.
 for (const key of ["cmDeciPf", "fitRmsE4", "cdCentiPf", "cpDeciPf", "dieTempQuarterC"]) {
   assert.ok(receiver.includes(`\\"${key}\\":`), `receiver must emit raw.msv4.${key}`);
   assert.ok(cloud.includes(`msv4?.${key}`), `cloud function must read raw.msv4.${key}`);
 }
 assert.match(cloud, /return cm \+ cp \* 0x10000 \+ rms \* 0x1000000 \+ cd \* 0x100000000;/);
 assert.match(page, /cmPf: \(word % 65536\) \/ 10,/);
-assert.match(page, /const cpDeciPf = Math\.floor\(word \/ 65536\) % 256;/);
-assert.match(page, /residualPercent: \(Math\.floor\(word \/ 16777216\) % 256\) \/ 100,/);
 assert.match(page, /const cdCentiPf = Math\.floor\(word \/ 4294967296\) % 65536;/);
 // Die temperature: probe field -> raw.msv4.dieTempQuarterC -> raw_moisture_khz -> the page.
 assert.match(cloud, /export function parseMsv4DieTempQuarterC/);
 assert.match(page, /function msv4DieTempC\(row\) \{[\s\S]{0,200}row\.raw_moisture_khz/);
-// The MSV3 cards must not chart an MSV4 row's resistance or packed word as FDC counts.
-assert.match(page, /r\.raw_fdc_counts != null && !isMsv4Row\(r\)/);
-assert.match(page, /r\.bare_tank_fdc_counts != null && !isMsv4Row\(r\)/);
-assert.match(page, /function msv3ReferenceExcessPercent\(row\) \{\s*if \(!row\) return null;[\s\S]{0,400}if \(Number\(row\.moisture_scale\) === 4\) return null;/);
 
 // ---- Mask check (application 262162): a DIS string, not a packet field ----
 // The probe holds DRV high, reads SENSE against it with each plate hot and with both floating, and
@@ -333,6 +327,6 @@ assert.match(scanner, /"saver": bool\(flags2 & FLAG2_SAVER\),/);
 assert.match(probe, /const uint8_t moistureEvery = saverMoistureEveryWakes\(\);\s*if \(g_wakesUntilMoisture > moistureEvery - 1\) g_wakesUntilMoisture = moistureEvery - 1;/,
   "The saver may only ever shorten a wait that is already counted out, never move the wake itself.");
 assert.match(probe, /const uint32_t WAKE_PERIOD_MS = 60000;/,
-  "The History page and msv4_experimental_moisture.py date a boot by counting one-minute wakes.");
+  "msv4_experimental_moisture.py dates a boot by counting one-minute wakes.");
 
 console.log("MSV4 packet ABI: probe, receiver, scanner, History page and cloud function agree.");

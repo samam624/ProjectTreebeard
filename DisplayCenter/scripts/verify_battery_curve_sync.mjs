@@ -82,7 +82,7 @@ assert.match(mobileApp, /id="historyBatteryPercentButton"/, "Battery History mus
 assert.match(mobileApp, /id="historyBatteryMvButton"/, "Battery History must expose a raw-mV unit button.");
 assert.match(
   mobileApp,
-  /effectiveBatteryUnit === "mv" \? batteryMillivoltPoints : batteryPercentPoints/,
+  /inMillivolts \? batteryMillivoltPoints : batteryPercentPoints/,
   "Battery History must switch the plotted series rather than only relabeling the axis.",
 );
 

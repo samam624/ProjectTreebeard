@@ -27,6 +27,9 @@ everything it does is water. Worked through with Codex (phone-a-friend consultat
 
 ## Where it is
 
+**The History card was removed on 2026-12-24** at the maintainer's request. The script is now the only place the reading is
+worked out, and the build gate no longer compares the two.
+
 | | |
 |---|---|
 | `MSV4/scripts/msv4_experimental_moisture.py` | the reading, a comparison table, the watering test, the figure; `--self-test` |

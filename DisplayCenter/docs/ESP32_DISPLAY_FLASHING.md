@@ -1,5 +1,23 @@
 # ESP32 Display Flashing Notes
 
+**FLASHED 2026-12-24, both receivers** (main ~14:52 PST on COM16, MAC `28:84:85:46:70:d8`; build two ~14:53 PST on COM4, MAC
+`28:84:85:27:9a:d8`; each MAC read before the write, hash verified, `/device` reports it, settings kept): `Treebeard runtime build
+2026-12-24 dashboard-cleanup-v1`. The phone page only, rebuilt at the maintainer's request ("clean up the whole dashboard"). The
+physical screen and every rule are unchanged. The Netlify copy of the History page is regenerated but not deployed.
+
+- History lost its experimental charts (soil-coupled capacitance, temperature-compensated FDC, bare-reference normalized FDC) and
+  the ones Water left replaced or nobody reads: the MSV4 moisture number, fit residual, Cp, raw FDC counts and bare tank. Every
+  column behind them is still stored.
+- Measured resistance and resistance at 25 °C (2 %/°C, tip temperature) share one chart in a closed group, "Temperature correction",
+  under Soil temperature, for the maintainer to watch the correction. Do not tune the coefficient to flatten a single day there:
+  soil really does dry fastest around midday (`MSV4/docs/MSV4_SENSOR10_TEMPCO_CHECK_2026-10-27.md`).
+- Charts are drawn at the screen's real width, so their text stays readable on a phone. Pointing at one chart marks the same moment on all.
+- Status names the plants that need water. On an MSV4 card the bar is water left from 0 to 100 % with a mark at that plant's reminder.
+  The physical screen still draws the older bar, where 0 % sits 30 % in from the left, so the two bars differ in length.
+- Setup starts with the plants, saves only when something changed, and has Undo. Saving with a number
+  out of range opens that plant and says so.
+- Bench moved from the tab bar to a link in Diagnostics.
+
 **FLASHED 2026-12-24, both receivers** (main ~12:51 PST on COM16, MAC `28:84:85:46:70:d8`; build two ~12:52 PST on COM4, MAC
 `28:84:85:27:9a:d8`; each MAC read before the write, hash verified, `/device` reports it): `Treebeard runtime build 2026-12-24
 history-as-measured-v1`. Changes to the phone page only:

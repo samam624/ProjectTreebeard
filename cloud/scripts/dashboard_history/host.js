@@ -64,7 +64,7 @@ function showHouseholdNotice(text) {
   $("householdNotice").textContent = text;
   $("householdNotice").classList.toggle("hidden", !text);
   $("historyView").classList.toggle("hidden", Boolean(text));
-  if (text) $("householdName").textContent = "";
+  if (text) $("householdName").textContent = "Display Center";
 }
 
 function selectReceiver(receiverId) {
@@ -76,7 +76,7 @@ function selectReceiver(receiverId) {
     if (plant && plant.sensor) readings[plant.sensor] = plant;
   }
   $("historyReceiverSelect").value = row ? row.receiver_id : "";
-  $("householdName").textContent = row ? (config?.title || row.household_name || "Display Center") : "";
+  $("householdName").textContent = config?.title || row?.household_name || "Display Center";
   try { if (row) localStorage.setItem(HISTORY_RECEIVER_KEY, row.receiver_id); } catch (err) { /* private browsing */ }
 }
 
@@ -125,10 +125,10 @@ $("historyReceiverSelect").addEventListener("change", () => {
   try {
     if (!(await loadHousehold())) return;
     await loadHistory();
-    // Same 30 s refresh as the receiver's History tab, skipped while the page is in the background.
+    // The same refresh as the receiver's History tab, skipped while the page is in the background.
     setInterval(() => {
       if (!document.hidden && !historyLoadInFlight) loadHistory();
-    }, 30000);
+    }, 120000);
   } catch (error) {
     showHouseholdNotice("Could not load the household: " + (error.message || String(error)));
   }

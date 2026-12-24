@@ -20,13 +20,15 @@ const char TREEBEARD_MOBILE_APP_HTML[] PROGMEM = R"rawliteral(
       color-scheme: dark;
       --bg: #0e141b;
       --panel: #17212b;
-      --panel-2: #1d2a35;
+      --panel-2: #1f2c38;
+      --well: #0a1015;
       --text: #f5f7fa;
-      --muted: #8fa3ad;
+      --muted: #9bafb9;
       --accent: #20c997;
       --warn: #ffb020;
-      --danger: #ff5a5f;
-      --line: rgba(255,255,255,.11);
+      --danger: #ff6b70;
+      --line: rgba(255,255,255,.1);
+      --radius: 12px;
     }
     * { box-sizing: border-box; }
     body {
@@ -34,954 +36,640 @@ const char TREEBEARD_MOBILE_APP_HTML[] PROGMEM = R"rawliteral(
       min-height: 100vh;
       background: var(--bg);
       color: var(--text);
-      font: 14px/1.35 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      font: 15px/1.45 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      -webkit-text-size-adjust: 100%;
     }
+    h1, h2, p { margin: 0; }
+    [hidden], .hidden { display: none !important; }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+    /* ---- Page frame ---- */
     header {
       position: sticky;
       top: 0;
-      z-index: 3;
+      z-index: 5;
       background: rgba(14,20,27,.94);
       border-bottom: 1px solid var(--line);
-      padding: 14px 14px 10px;
+      padding: max(12px, env(safe-area-inset-top)) 14px 0;
       backdrop-filter: blur(12px);
     }
-    h1 {
-      margin: 0;
-      font-size: 21px;
-      letter-spacing: 0;
-    }
-    .subhead {
+    .head-row, .tabs { max-width: 960px; margin-inline: auto; }
+    main { max-width: 988px; margin-inline: auto; }   /* 960px plus its own side padding */
+    .head-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+    h1 { font-size: 20px; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .live { flex: none; color: var(--muted); font-size: 13px; }
+    .live::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: var(--muted); }
+    .live.on::before { background: var(--accent); }
+    .live.lost { color: var(--warn); }
+    .live.lost::before { background: var(--warn); }
+    .tabs { display: flex; margin-top: 6px; }
+    .tabs button, .tabs a {
+      flex: 1;
       display: flex;
-      gap: 8px;
       align-items: center;
-      justify-content: space-between;
+      justify-content: center;
+      min-height: 44px;
+      padding: 0 4px;
+      border: 0;
+      border-bottom: 2px solid transparent;
+      border-radius: 0;
+      background: none;
       color: var(--muted);
-      margin-top: 4px;
-      font-size: 12px;
+      font-size: 14px;
+      font-weight: 600;
+      text-decoration: none;
     }
-    main { padding: 14px; max-width: 880px; margin: 0 auto; }
-    .tabs {
-      display: grid;
-      grid-template-columns: repeat(4, 1fr);
-      gap: 8px;
-      margin: 0 0 14px;
-    }
+    .tabs .active { color: var(--text); border-bottom-color: var(--accent); }
+    main { padding: 14px 14px max(24px, env(safe-area-inset-bottom)); }
+
+    /* ---- Controls ---- */
     button, select, input {
       font: inherit;
       color: var(--text);
       background: var(--panel-2);
       border: 1px solid var(--line);
-      border-radius: 8px;
+      border-radius: 9px;
     }
-    button {
-      min-height: 40px;
-      padding: 8px 12px;
-      font-weight: 650;
-    }
+    button { min-height: 44px; padding: 8px 14px; font-weight: 600; cursor: pointer; }
     button.primary { background: var(--accent); color: #06231a; border-color: transparent; }
-    button.ghost { background: transparent; color: var(--muted); }
-    button.active { border-color: var(--accent); color: var(--accent); }
-    .grid {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 10px;
-    }
-    .card {
-      background: var(--panel);
-      border: 1px solid var(--line);
-      border-radius: 8px;
-      padding: 10px;
-      min-width: 0;
-    }
-    .card-head {
-      display: flex;
-      gap: 8px;
-      align-items: flex-start;
-      justify-content: space-between;
-      margin-bottom: 9px;
-    }
-    .name {
-      font-size: 15px;
-      font-weight: 750;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-    .meta { color: var(--muted); font-size: 12px; margin-top: 1px; }
-    .art {
-      flex: 0 0 auto;
-      width: 58px;
-      text-align: right;
-      color: var(--accent);
-      font-size: 12px;
-      font-weight: 700;
-    }
-    .art img {
-      display: block;
-      width: 48px;
-      height: 48px;
-      object-fit: contain;
-      image-rendering: pixelated;
-      margin-left: auto;
-    }
-    .art span {
-      display: block;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-      margin-top: 2px;
-    }
-    .metric { margin-top: 8px; }
-    .metric-row {
-      display: flex;
-      justify-content: space-between;
-      color: var(--muted);
-      font-size: 12px;
-      margin-bottom: 4px;
-    }
-    .bar {
+    button.ghost { background: transparent; }
+    button.danger { background: transparent; color: var(--danger); }
+    button.link { min-height: 32px; padding: 4px 0; border: 0; background: none; color: var(--muted); font-weight: 500; text-decoration: underline; }
+    button:disabled { opacity: .45; cursor: default; }
+    /* 16px: an iPhone zooms the whole page in on any smaller input when it is tapped. */
+    input, select { width: 100%; min-height: 44px; padding: 8px 10px; font-size: 16px; }
+    input:disabled, select:disabled { opacity: .5; }
+    input[type=range] { min-height: 32px; padding: 0; border: 0; background: none; accent-color: var(--accent); }
+    label { display: grid; gap: 5px; color: var(--muted); font-size: 13px; }
+    label span { font-size: 13px; line-height: 1.4; }
+    .switch { grid-template-columns: 1fr auto; align-items: center; gap: 2px 14px; min-height: 44px; color: var(--text); font-size: 15px; cursor: pointer; }
+    .switch input { grid-row: 1; grid-column: 2; }
+    .switch span { grid-column: 1 / -1; color: var(--muted); }
+    .switch input {
+      appearance: none;
       position: relative;
-      height: 9px;
-      border-radius: 999px;
-      background: #0a1015;
-      overflow: hidden;
-      border: 1px solid rgba(255,255,255,.08);
+      width: 46px;
+      min-height: 0;
+      height: 28px;
+      margin: 0;
+      padding: 0;
+      border-radius: 99px;
+      background: var(--well);
+      cursor: pointer;
     }
-    .fill {
-      height: 100%;
-      width: 0%;
-      background: var(--accent);
-      border-radius: inherit;
+    .switch input::after { content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: var(--muted); transition: transform .15s; }
+    .switch input:checked { background: var(--accent); }
+    .switch input:checked::after { background: #06231a; transform: translateX(18px); }
+    .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .row.end { align-items: end; }
+    .notice { color: var(--muted); font-size: 13px; }
+    .notice:empty { display: none; }
+    .notice.warn { color: var(--warn); }
+
+    /* ---- Panels ---- */
+    .panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; margin-bottom: 12px; }
+    .stack { display: grid; gap: 12px; }
+    details.panel { padding: 0; }
+    details.panel > summary, .sub > summary { display: flex; align-items: center; gap: 10px; list-style: none; cursor: pointer; }
+    details.panel > summary { min-height: 56px; padding: 10px 14px; }
+    summary::-webkit-details-marker { display: none; }
+    details.panel > summary::after, .sub > summary::after, .history-group > summary::after {
+      content: "";
+      flex: none;
+      width: 8px;
+      height: 8px;
+      margin: -4px 4px 0 0;
+      border: solid var(--muted);
+      border-width: 0 2px 2px 0;
+      transform: rotate(45deg);
     }
+    details.panel[open] > summary::after, .sub[open] > summary::after, .history-group[open] > summary::after { margin-top: 4px; transform: rotate(225deg); }
+    details.panel > .stack { padding: 2px 14px 16px; }
+    .panel-title { flex: 1; min-width: 0; font-weight: 700; }
+    .panel-title small { display: block; overflow: hidden; color: var(--muted); font-size: 13px; font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
+    .section-title { margin: 20px 0 8px; font-size: 14px; font-weight: 600; color: var(--muted); }
+    .facts { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; margin: 0; font-size: 14px; }
+    .facts dt { color: var(--muted); }
+    .facts dd { margin: 0; overflow-wrap: anywhere; }
+
+    /* ---- Status ---- */
+    .summary { margin: 2px 0 12px; font-size: 16px; font-weight: 600; }
+    .summary.warn { color: var(--warn); }
+    .summary small { display: block; color: var(--muted); font-size: 13px; font-weight: 400; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(158px, 1fr)); gap: 10px; }
+    .card { position: relative; display: flex; flex-direction: column; min-width: 0; padding: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
+    .card.warn { border-color: var(--warn); }
+    .card.danger { border-color: var(--danger); }
+    /* The name has the full width; the picture sits beside the reading. */
+    .card-head { display: grid; grid-template-columns: minmax(0, 1fr) 46px; column-gap: 8px; margin-bottom: 7px; }
+    /* The whole card opens this plant's history: the name is the button, stretched over the card. */
+    .name { display: block; grid-column: 1 / -1; width: 100%; min-height: 0; padding: 0; border: 0; background: none; color: var(--text); font-size: 15px; font-weight: 700; line-height: 1.3; text-align: left; overflow-wrap: anywhere; }
+    .name span { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+    .name::after { content: ""; position: absolute; inset: 0; border-radius: var(--radius); }
+    .name:focus-visible { outline: none; }
+    .name:focus-visible::after { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .meta { color: var(--muted); font-size: 12px; }
+    .art { grid-area: 2 / 2 / span 2; align-self: center; width: 46px; height: 46px; object-fit: contain; image-rendering: pixelated; }
+    .level { display: flex; flex-wrap: wrap; align-items: baseline; align-content: flex-start; gap: 0 6px; min-height: 56px; margin-top: 4px; }
+    .level strong { font-size: 28px; font-weight: 700; line-height: 1.15; letter-spacing: -.01em; }
+    .level strong.word { font-size: 18px; line-height: 1.8; }
+    .level span { color: var(--muted); font-size: 13px; }
+    .bar { position: relative; height: 10px; border-radius: 999px; background: var(--well); overflow: hidden; }
+    .fill { height: 100%; width: 0%; background: var(--accent); border-radius: inherit; }
     .fill.warn { background: var(--warn); }
-    /* Matches the physical display's applyLowMoistureBlink() cadence exactly (500ms/500ms,
-       full color <-> muted) so the "actually overdue, not just low" alert reads the same way
-       on every surface. */
+    /* The physical display's applyLowMoistureBlink() cadence (500 ms full colour, 500 ms muted), so an
+       overdue plant reads the same on every surface. Steady when it came sooner than usual, as there. */
     .fill.danger { background: var(--danger); animation: moisture-flash 1s step-end infinite; }
+    .fill.steady { animation: none; }
     .fill.muted { background: var(--muted); }
     @keyframes moisture-flash {
       0%, 49% { background: var(--danger); }
       50%, 100% { background: var(--muted); }
     }
-    /* Watering-threshold marker: a plant is "watered" toward the wet (100%/right) end of the
-       bar, not at any fixed percent - the dotted line is the actual alert boundary. Below it,
-       the fill itself renders danger-red (see moistureFillClass) - watering is overdue, not
-       just "getting low". overflow:hidden on .bar clips this to stay inside the pill shape. */
-    .water-line {
-      position: absolute;
-      top: -1px;
-      bottom: -1px;
-      width: 0;
-      border-left: 2px dotted rgba(255,255,255,.55);
-      z-index: 1;
-    }
-    /* The water-now range, a bracket under the meter from the overdue line to the watering
-       line, on a region-calibrated sensor only. Mirrors drawWaterNowRange() in the sketch. */
-    .water-now-range {
-      position: relative;
-      height: 4px;
-      margin-top: 1px;
-    }
-    .water-now-range span {
-      position: absolute;
-      top: 0;
-      bottom: 0;
-      box-sizing: border-box;
-      border: 2px solid var(--warn);
-      border-top: 0;
-    }
-    form {
-      display: grid;
-      gap: 12px;
-    }
-    .editor-card {
-      background: var(--panel);
-      border: 1px solid var(--line);
-      border-radius: 8px;
-      padding: 12px;
-    }
-    .editor-head {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-      margin-bottom: 10px;
-    }
-    #editorList { display: grid; gap: 8px; }
-    .plant-edit > summary, .plant-edit details > summary, .chart-help summary {
-      cursor: pointer; padding: 10px 0; font-weight: 700; color: var(--accent);
-    }
-    .plant-edit > summary { color: var(--text); overflow-wrap: anywhere; }
-    .plant-edit summary::marker, .chart-help summary::marker { color: var(--accent); }
-    .plant-edit summary small { color: var(--muted); font-weight: 500; margin-left: 8px; }
-    .plant-edit[open] { border-color: var(--accent); }
-    .plant-edit .fields { grid-template-columns: repeat(2, minmax(0,1fr)); gap: 12px; }
-    .plant-edit .fields .hidden { display: none; }
-    .plant-edit .wide, .plant-edit details { grid-column: 1 / -1; }
-    .plant-edit label, .plant-edit select, .plant-edit input { min-width: 0; font-size: 14px; }
-    .plant-edit .auto-choice { display: flex; align-items: center; color: var(--text); gap: 10px; }
-    .plant-edit input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--accent); }
-    .plant-edit details { border-top: 1px solid var(--line); }
-    .plant-edit .reminder-mode { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; }
-    .plant-edit .reminder-mode label { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; color: var(--text); cursor: pointer; }
-    .plant-edit .reminder-mode label:has(input:checked) { border-color: var(--accent); color: var(--accent); }
-    .plant-edit .reminder-mode input { flex: none; width: 18px; height: 18px; min-height: 0; margin: 0; padding: 0; accent-color: var(--accent); }
-    .plant-edit p, .chart-help, .chart-guide { font-size: 14px; line-height: 1.5; margin: 6px 0; }
-    .plant-edit p, .chart-help p { color: var(--muted); }
-    .plant-edit .reset-row { flex-wrap: wrap; }
-    .plant-edit button[data-action=delete] { color: var(--danger); justify-self: start; }
-    .editor-title { font-weight: 800; }
-    .fields {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 9px;
-    }
-    label {
-      display: grid;
-      gap: 5px;
-      color: var(--muted);
-      font-size: 12px;
-    }
-    label.wide { grid-column: 1 / -1; }
-    .fields .reset-row { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; }
-    .fields .reset-row .editor-reset-status { color: var(--muted); font-size: 12px; }
-    input, select {
-      width: 100%;
-      min-height: 38px;
-      padding: 8px 9px;
-    }
-    .editor-art-preview {
-      width: 54px;
-      height: 54px;
-      object-fit: contain;
-      image-rendering: pixelated;
-      justify-self: start;
-      background: #0a1015;
-      border: 1px solid var(--line);
-      border-radius: 8px;
-      padding: 3px;
-    }
-    .actions {
+    /* Where the reminder comes: the plant's own percent of water left on an MSV4 card, the learned
+       watering line on an older probe's. */
+    .water-line { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--text); box-shadow: 0 0 0 1px var(--panel); }
+    /* Older probes only: the water-now range, a bracket under the meter from the overdue line to the
+       watering line. Mirrors drawWaterNowRange() in the sketch. */
+    .water-now-range { position: relative; height: 4px; margin-top: 1px; }
+    .water-now-range span { position: absolute; top: 0; bottom: 0; border: 2px solid var(--warn); border-top: 0; }
+    .card .notice { margin-top: 7px; font-size: 12px; }
+    .card-foot { display: flex; align-items: center; gap: 6px; margin-top: auto; padding-top: 10px; color: var(--muted); font-size: 12px; }
+    .battery { position: relative; width: 20px; height: 10px; padding: 1px; border: 1px solid var(--muted); border-radius: 3px; }
+    .battery::after { content: ""; position: absolute; top: 2px; right: -3px; width: 2px; height: 4px; background: var(--muted); }
+    .battery i { display: block; height: 100%; border-radius: 1px; background: var(--accent); }
+    .battery i.warn { background: var(--warn); }
+    .battery i.danger { background: var(--danger); }
+    .card-foot .low { color: var(--danger); font-weight: 600; }
+
+    /* ---- Setup ---- */
+    #setupView, #diagnosticsView, #benchView { max-width: 640px; margin-inline: auto; }
+    #setupView { display: flex; flex-direction: column; }
+    #setupView > .first { order: -1; }
+    .plant-edit > summary img { flex: none; width: 34px; height: 34px; object-fit: contain; image-rendering: pixelated; }
+    .plant-edit[open] { border-color: rgba(32,201,151,.5); }
+    .picture { display: grid; grid-template-columns: 1fr 44px; align-items: center; gap: 10px; }
+    .editor-art-preview { width: 44px; height: 44px; object-fit: contain; image-rendering: pixelated; }
+    .reminder-mode { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 0; padding: 0; border: 0; }
+    .reminder-mode legend { padding: 0 0 6px; color: var(--muted); font-size: 13px; }
+    .reminder-mode label { display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 9px; color: var(--text); font-size: 15px; cursor: pointer; }
+    .reminder-mode label:has(input:checked) { border-color: var(--accent); background: rgba(32,201,151,.1); }
+    .reminder-mode input { appearance: none; flex: none; width: 20px; height: 20px; min-height: 0; margin: 0; padding: 0; border: 2px solid var(--muted); border-radius: 50%; background: none; cursor: pointer; }
+    .reminder-mode input:checked { border: 6px solid var(--accent); }
+    .sub { border-top: 1px solid var(--line); }
+    .sub > summary { min-height: 44px; color: var(--muted); font-size: 14px; font-weight: 600; justify-content: space-between; }
+    .sub > .stack { padding-bottom: 6px; }
+    .save-bar {
       position: sticky;
       bottom: 0;
       display: grid;
-      grid-template-columns: 1fr 1fr;
+      grid-template-columns: auto 1fr;
       gap: 8px;
-      padding: 10px 0 env(safe-area-inset-bottom);
+      margin: 12px -14px 0;
+      padding: 10px 14px max(10px, env(safe-area-inset-bottom));
       background: rgba(14,20,27,.94);
       backdrop-filter: blur(12px);
+      z-index: 2;
     }
-    .actions .primary { grid-column: 1 / -1; }
-    .notice {
-      min-height: 18px;
-      color: var(--muted);
-      font-size: 12px;
-      margin: 8px 0 0;
-    }
-    .notice.warn { color: var(--warn); }
-    .network-card {
-      background: var(--panel);
-      border: 1px solid var(--line);
-      border-radius: 8px;
-      padding: 12px;
-      margin-bottom: 12px;
-    }
-    .network-row {
-      display: grid;
-      grid-template-columns: 1fr;
-      gap: 9px;
-    }
-    .check-row {
-      display: flex;
-      align-items: flex-start;
-      gap: 9px;
-      margin: 10px 0 2px;
-      color: var(--text);
-      font-weight: 650;
-    }
-    .check-row input {
-      width: 18px;
-      height: 18px;
-      margin: 1px 0 0;
-      flex: 0 0 auto;
-      accent-color: var(--accent);
-    }
-    .check-row span {
-      display: block;
-      color: var(--muted);
-      font-size: 12px;
-      font-weight: 500;
-      margin-top: 2px;
-    }
-    .network-actions {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 8px;
-      margin-top: 10px;
-    }
-    .claim-qr {
-      display: grid;
-      justify-items: center;
-      gap: 6px;
-      margin-top: 12px;
-      padding: 12px;
-      background: #0a1015;
-      border: 1px solid var(--line);
-      border-radius: 8px;
-    }
-    .claim-qr img {
-      width: min(220px, 100%);
-      aspect-ratio: 1;
-      background: #fff;
-      border-radius: 6px;
-      padding: 8px;
-    }
-    .claim-qr .meta {
-      max-width: 100%;
-      overflow-wrap: anywhere;
-      text-align: center;
-      font-size: 11px;
-    }
-    .diag-list {
-      display: grid;
-      gap: 10px;
-    }
-    .diag-card {
-      background: var(--panel);
-      border: 1px solid var(--line);
-      border-radius: 8px;
-      padding: 12px;
-    }
-    .diag-head {
-      display: flex;
-      justify-content: space-between;
-      gap: 10px;
-      align-items: baseline;
-      margin-bottom: 10px;
-    }
-    .diag-title {
-      font-size: 15px;
-      font-weight: 800;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-    .pill {
-      flex: 0 0 auto;
-      border: 1px solid var(--line);
-      border-radius: 999px;
-      padding: 3px 8px;
-      color: var(--muted);
-      font-size: 12px;
-      font-weight: 700;
-    }
-    .pill.good { color: var(--accent); border-color: rgba(32,201,151,.45); }
-    .pill.warn { color: var(--warn); border-color: rgba(255,176,32,.45); }
-    .pill.bad { color: var(--danger); border-color: rgba(255,90,95,.45); }
-    .diag-grid {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 8px;
-    }
-    .diag-cell {
-      background: #0a1015;
-      border: 1px solid rgba(255,255,255,.07);
-      border-radius: 8px;
-      padding: 8px;
-      min-width: 0;
-    }
-    .diag-label {
-      color: var(--muted);
-      font-size: 11px;
-      margin-bottom: 2px;
-    }
-    .diag-value {
-      font-size: 15px;
-      font-weight: 800;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-    .chart-card { margin-bottom: 12px; }
-    .chart-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
-    .chart-title { font-size: 13px; font-weight: 800; }
-    .chart-latest { font-size: 12px; color: var(--muted); }
-    .chart-head-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
-    .chart-unit-toggle { display: inline-flex; gap: 4px; }
-    .chart-unit-toggle button { min-height: 28px; padding: 3px 9px; border-radius: 6px; }
-    .chart-wrap { position: relative; }
-    svg.chart { width: 100%; height: auto; display: block; overflow: visible; }
+    .save-bar .notice { grid-column: 1 / -1; }
+    .claim-qr { display: grid; justify-items: center; gap: 8px; }
+    .claim-qr img { width: min(200px, 100%); aspect-ratio: 1; padding: 8px; background: #fff; border-radius: 8px; }
+    .claim-qr .meta { overflow-wrap: anywhere; text-align: center; }
+
+    /* ---- Diagnostics ---- */
+    .diag-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 10px; }
+    .diag-title { min-width: 0; overflow: hidden; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+    .diag-title small { margin-left: 6px; color: var(--muted); font-size: 13px; font-weight: 400; }
+    .pill { flex: none; padding: 2px 9px; border: 1px solid currentColor; border-radius: 999px; color: var(--muted); font-size: 12px; font-weight: 600; }
+    .pill.good { color: var(--accent); }
+    .pill.warn { color: var(--warn); }
+    .pill.bad { color: var(--danger); }
+    .diag-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+    .diag-value { font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .diag-label { color: var(--muted); font-size: 12px; }
+
+    /* ---- History charts ---- */
+    /* Every chart is drawn at its real width, so its text is the size written here on any screen. */
+    .chart-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; min-height: 42px; margin-bottom: 6px; }
+    .chart-title { font-size: 15px; font-weight: 700; line-height: 1.3; }
+    .chart-title small { display: block; color: var(--muted); font-size: 13px; font-weight: 400; }
+    .chart-latest { flex: none; max-width: 60%; text-align: right; line-height: 1.25; }
+    .chart-latest b { display: block; font-size: 18px; font-variant-numeric: tabular-nums; }
+    .chart-latest span { color: var(--muted); font-size: 12px; }
+    .chart-head:has(+ .chart-legend) { min-height: 0; }
+    .chart-legend { display: flex; flex-wrap: wrap; gap: 2px 16px; margin-bottom: 6px; color: var(--muted); font-size: 13px; }
+    .chart-legend i { display: inline-block; width: 14px; height: 3px; margin-right: 6px; border-radius: 2px; vertical-align: middle; }
+    .chart-legend b { color: var(--text); font-variant-numeric: tabular-nums; }
+    .chart-unit-toggle { display: inline-flex; gap: 4px; margin-top: 8px; }
+    .chart-unit-toggle button { min-height: 32px; padding: 3px 12px; font-size: 13px; }
+    .chart-unit-toggle button.active { border-color: var(--accent); color: var(--accent); }
+    .chart-wrap { position: relative; transition: opacity .15s; }
+    .loading .chart-wrap { opacity: .4; }
+    svg.chart { display: block; width: 100%; overflow: visible; touch-action: pan-y; }
     .chart-grid { stroke: var(--line); stroke-width: 1; }
-    .chart-axis { fill: var(--muted); font-size: 10px; }
-    .chart-crosshair { stroke: var(--muted); stroke-width: 1; opacity: 0; pointer-events: none; }
-    .chart-tooltip {
-      position: absolute;
-      pointer-events: none;
-      background: #000;
-      color: #fff;
-      font-size: 11px;
-      padding: 5px 8px;
-      border-radius: 6px;
-      opacity: 0;
-      transform: translate(-50%, -110%);
-      white-space: nowrap;
-      z-index: 5;
-    }
+    .chart-axis { fill: var(--muted); font-size: 11px; paint-order: stroke; stroke: var(--panel); stroke-width: 3px; stroke-linejoin: round; }
+    .chart-crosshair { stroke: var(--muted); stroke-width: 1; pointer-events: none; }
+    .chart-empty { padding: 14px 0; color: var(--muted); font-size: 14px; }
+    .chart-tooltip { position: absolute; z-index: 3; padding: 6px 9px; border-radius: 7px; background: #000; color: #fff; font-size: 12px; line-height: 1.35; opacity: 0; pointer-events: none; transform: translate(-50%, -115%); white-space: nowrap; }
     .chart-tooltip .tt-value { font-weight: 700; }
-    .chart-tooltip .tt-time { color: #aaa; font-size: 10px; }
-    .history-group { margin: 12px 0 4px; }
-    .history-group > summary { cursor: pointer; font-weight: 700; font-size: 15px; list-style: none; padding: 8px 2px; }
-    .history-group > summary::-webkit-details-marker { display: none; }
-    .history-group > summary::before { content: "\25b8  "; color: var(--muted); }
-    .history-group[open] > summary::before { content: "\25be  "; }
-    .history-group-hint { font-weight: 400; font-size: 12px; color: var(--muted); margin-left: 6px; }
-    /* ---- Bench tab: MSV3 bring-up probe instrument readout ---- */
-    /* Engineering instrumentation, not plant data. Monospace + tabular numerals throughout so a
-       digit changing never reflows the line - these values update ~4x/second. */
-    .bench-card { margin-bottom: 12px; }
+    .chart-tooltip .tt-time { color: #b8c4ca; }
+    .chart-note { margin-top: 8px; font-size: 14px; }
+    .chart-help summary { min-height: 40px; display: flex; align-items: center; color: var(--accent); font-size: 14px; font-weight: 600; cursor: pointer; }
+    .chart-help p { margin-bottom: 8px; color: var(--muted); font-size: 14px; }
+    .chart-help:not([open]) { margin-bottom: -10px; }
+    .history-group > summary { display: flex; align-items: center; justify-content: space-between; min-height: 48px; padding: 0 14px 0 2px; font-weight: 700; list-style: none; cursor: pointer; }
+    .history-group-hint { flex: 1; margin-left: 8px; color: var(--muted); font-size: 13px; font-weight: 400; }
+
+    /* ---- Bench: MSV3 bring-up probes. Instrument readout, not plant data. Monospace and tabular
+       numerals throughout, so a digit changing never reflows the line (about 4 updates a second). ---- */
     .bench-top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
-    .bench-id { font-size: 15px; font-weight: 750 }
+    .bench-id { font-weight: 700; }
     .bench-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); display: inline-block; margin-right: 7px; }
     .bench-dot.live { background: var(--accent); }
     .bench-dot.stale { background: var(--danger); }
-    .bench-badge { font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 99px; padding: 2px 8px; margin-left: 6px; white-space: nowrap; }
-    .bench-count {
-      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      font-size: clamp(26px, 8vw, 40px); font-weight: 700; letter-spacing: -.01em;
-      font-variant-numeric: tabular-nums; margin: 8px 0 2px;
-    }
+    .bench-badge { font-size: 12px; color: var(--muted); border: 1px solid var(--line); border-radius: 99px; padding: 2px 8px; margin-left: 6px; white-space: nowrap; }
+    .bench-count, .bench-delta, .bench-stat b { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; }
+    .bench-count { font-size: clamp(26px, 8vw, 40px); font-weight: 700; margin: 8px 0 2px; }
     .bench-count.novalue { color: var(--muted); font-size: clamp(18px, 5vw, 24px); }
-    .bench-delta {
-      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      font-size: 15px; color: var(--accent); font-variant-numeric: tabular-nums; min-height: 21px;
-    }
+    .bench-delta { font-size: 15px; color: var(--accent); min-height: 21px; }
     .bench-delta.neg { color: var(--warn); }
     .bench-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); gap: 8px 12px; margin-top: 12px; }
-    .bench-stat b {
-      display: block; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums;
-    }
-    .bench-stat span { color: var(--muted); font-size: 10px; text-transform: uppercase; letter-spacing: .05em; }
+    .bench-stat b { display: block; font-size: 13px; }
+    .bench-stat span { color: var(--muted); font-size: 12px; }
     .bench-actions { display: flex; gap: 8px; margin-top: 12px; }
     .bench-actions button { flex: 1; }
-    .hidden { display: none; }
+
     @media (min-width: 700px) {
-      main { max-width: 960px; }
-      .grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-      .diag-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .network-row { grid-template-columns: 1fr 1fr; }
-      .fields { grid-template-columns: 1.3fr .7fr 1fr 1fr; }
-      label.wide { grid-column: auto; }
-      .actions { grid-template-columns: .8fr .8fr 1.2fr; }
-      .actions .primary { grid-column: auto; }
+      .grid { grid-template-columns: repeat(auto-fill, minmax(212px, 1fr)); gap: 12px; }
+      .tabs button, .tabs a { flex: none; padding: 0 18px; }
+      .tabs { margin-left: auto; }
+      .tabs > :first-child { margin-left: -18px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      * { transition: none !important; }
+      .fill.danger { animation: none; }
     }
   </style>
 </head>
 <body>
   <header>
-    <h1 id="appTitle">Plant Monitoring Center</h1>
-    <div class="subhead">
-      <span id="statusText">Loading...</span>
-      <span id="saveState"></span>
+    <div class="head-row">
+      <h1 id="appTitle">Plant Monitoring Center</h1>
+      <span id="statusText" class="live" role="status">Connecting</span>
     </div>
-  </header>
-  <main>
-    <div class="tabs">
-      <button id="statusTab" class="active" type="button">Status</button>
+    <nav class="tabs" aria-label="Pages">
+      <button id="statusTab" class="active" type="button" aria-current="page">Status</button>
+      <button id="historyTab" type="button">History</button>
       <button id="setupTab" type="button">Setup</button>
       <button id="diagnosticsTab" type="button">Diagnostics</button>
-      <button id="historyTab" type="button">History</button>
-      <button id="benchTab" type="button">Bench</button>
-    </div>
-
+    </nav>
+  </header>
+  <main>
     <section id="statusView">
+      <p class="summary" id="statusSummary"></p>
       <div id="statusGrid" class="grid"></div>
     </section>
 
-    <section id="setupView" class="hidden">
-      <section class="network-card">
-        <div class="editor-head">
-          <div>
-            <div class="editor-title">Receiver WiFi</div>
-            <div class="meta" id="wifiStatusText">Loading network...</div>
-          </div>
-          <button type="button" class="ghost" id="wifiRefreshButton">Refresh</button>
-        </div>
-        <div class="notice" id="wifiHelpText">Choose home WiFi below, or use local-only mode to keep editing from <span class="setup-ssid">the receiver's setup WiFi</span>.</div>
-        <div class="network-row">
-          <label>Network name
-            <input id="wifiSsidInput" maxlength="63" autocomplete="off">
-          </label>
-          <label>Password
-            <input id="wifiPasswordInput" type="password" maxlength="95" autocomplete="new-password">
-          </label>
-        </div>
-        <label class="check-row">
-          <input id="wifiLocalOnlyInput" type="checkbox">
-          <div>
-            Use without home WiFi
-            <span>The receiver will keep broadcasting <span class="setup-ssid">its setup WiFi</span> and show the plant dashboard locally.</span>
-          </div>
-        </label>
-        <div class="network-actions">
-          <button type="button" class="ghost" id="wifiForgetButton">Forget WiFi</button>
-          <button type="button" class="primary" id="wifiSaveButton">Save & Reboot</button>
-        </div>
-        <div class="notice" id="wifiNotice"></div>
-      </section>
-      <section class="network-card">
-        <div class="editor-head">
-          <div>
-            <div class="editor-title">Sound Alerts</div>
-            <div class="meta">Startup chime and water-warning buzzer</div>
-          </div>
-        </div>
-        <label class="check-row">
-          <input id="soundEnabledInput" type="checkbox">
-          <div>
-            Play alert sounds
-            <span>Startup chime, plus a soft two-note chime that repeats hourly while a plant stays critically low on water. Always silent from 8 pm to 10 am.</span>
-          </div>
-        </label>
-        <label class="check-row">
-          <div style="flex:1">
-            Volume <b id="soundVolumeValue">--</b>
-            <input id="soundVolumeInput" type="range" min="1" max="100" step="1" style="width:100%">
-            <span>Plays the water chime when you let go, so you can hear the level.</span>
-          </div>
-        </label>
-        <label class="check-row">
-          <div style="flex:1">
-            Startup sound
-            <select id="soundStartupInput" style="width:100%"></select>
-          </div>
-        </label>
-        <label class="check-row">
-          <div style="flex:1">
-            Water alert sound
-            <select id="soundWaterInput" style="width:100%"></select>
-          </div>
-        </label>
-        <div class="network-actions">
-          <button type="button" class="ghost" id="soundPlayStartupButton">Play startup</button>
-          <button type="button" class="ghost" id="soundTestButton">Play water alert</button>
-        </div>
-        <div class="notice" id="soundNotice"></div>
-      </section>
-      <section class="network-card">
-        <div class="editor-head">
-          <div>
-            <div class="editor-title">Screen Orientation</div>
-            <div class="meta">For enclosures that mount the screen upside down</div>
-          </div>
-        </div>
-        <label class="check-row">
-          <input id="displayFlippedInput" type="checkbox">
-          <div>
-            Flip screen 180&deg;
-            <span>Saved on this receiver only. Also on the display: long-press, then Flip screen.</span>
-          </div>
-        </label>
-        <div class="notice" id="orientationNotice"></div>
-      </section>
-      <section class="network-card">
-        <div class="editor-head">
-          <div>
-            <div class="editor-title">Receiver Pairing</div>
-            <div class="meta" id="claimStatusText">Loading receiver...</div>
-          </div>
-          <button type="button" class="ghost" id="claimRefreshButton">Refresh</button>
-        </div>
-        <div class="diag-grid">
-          <div class="diag-cell">
-            <div class="diag-label">Receiver ID</div>
-            <div class="diag-value" id="receiverIdText">--</div>
-          </div>
-          <div class="diag-cell">
-            <div class="diag-label">Claim Code</div>
-            <div class="diag-value" id="claimCodeText">--</div>
-          </div>
-        </div>
-        <div class="network-actions">
-          <button type="button" class="ghost" id="copyReceiverIdButton">Copy ID</button>
-          <button type="button" class="primary" id="copyClaimCodeButton">Copy Code</button>
-        </div>
-        <div class="network-actions">
-          <button type="button" class="ghost" id="copyClaimUrlButton">Copy App Link</button>
-          <button type="button" class="primary" id="openClaimUrlButton">Open App</button>
-        </div>
-        <div class="claim-qr hidden" id="claimQrBox">
-          <img id="claimQrImage" alt="Receiver pairing QR code">
-          <div class="meta" id="claimQrText"></div>
-        </div>
-        <div class="notice" id="claimNotice">Use the app link for one-scan household setup. The phone stores the household link after pairing.</div>
-      </section>
-      <section class="network-card">
-        <div class="editor-head">
-          <div>
-            <div class="editor-title">Cloud Status</div>
-            <div class="meta" id="cloudStatusText">Loading cloud status...</div>
-          </div>
-          <button type="button" class="ghost" id="cloudRefreshButton">Refresh</button>
-        </div>
-        <div class="notice" id="cloudNotice">Cloud setup now happens automatically after WiFi connects.</div>
-      </section>
-      <form id="configForm">
-        <label class="wide">
-          Dashboard title
-          <input id="titleInput" name="title" maxlength="32">
-        </label>
-        <div class="notice" id="configVersionText">Config version --</div>
-        <p class="notice">Choose a plant to edit its settings. Match the probe number to the sensor in its pot.</p>
-        <div id="editorList"></div>
-        <div class="notice">Save within 15 minutes of restarting the receiver or saving your last change. If the time runs out, restart the receiver and try saving again.</div>
-        <div class="actions">
-          <button class="ghost" id="reloadButton" type="button">Reload</button>
-          <button class="ghost" id="addPlantButton" type="button">Add Plant</button>
-          <button class="primary" type="submit">Save to Display</button>
-        </div>
-      </form>
-      <div class="notice" id="setupNotice"></div>
-    </section>
-
-    <section id="diagnosticsView" class="hidden">
-      <div id="diagnosticsList" class="diag-list"></div>
-      <div class="notice">RSSI below -90 dBm is edge-of-range. Missed packets are inferred from probe wake-counter gaps.</div>
-    </section>
-
     <section id="historyView" class="hidden">
-      <section class="network-card">
-        <div class="network-row">
-          <label>Probe
+      <section class="panel stack">
+        <div class="row">
+          <label>Plant
             <select id="historySensorSelect"></select>
           </label>
-          <label>Range
+          <label>Time range
             <select id="historyRangeSelect">
               <option value="6">Last 6 hours</option>
-              <option value="24" selected>Last 24 hours</option>
+              <option value="24">Last 24 hours</option>
               <option value="72">Last 3 days</option>
-              <option value="168">Last 7 days</option>
+              <option value="168" selected>Last 7 days</option>
               <option value="336">Last 14 days</option>
               <option value="720">Last 30 days</option>
               <option value="87600">All time</option>
-              <option value="custom">Custom range...</option>
+              <option value="custom">Choose dates</option>
             </select>
           </label>
         </div>
-        <!-- Extra alongside the presets above, not a replacement - lets you pin an exact
-             historical window (e.g. 2026-10-29 through 2026-10-31) instead of only "last N
-             hours/days through right now". Hidden unless "Custom range..." is selected. -->
-        <div class="network-row hidden" id="historyCustomRangeRow">
-          <label>From
-            <input type="date" id="historyCustomStart">
-          </label>
-          <label>To
-            <input type="date" id="historyCustomEnd">
-          </label>
-          <button type="button" class="ghost" id="historyCustomApply">Apply</button>
+        <!-- An exact window (for example 2026-10-29 to 2026-10-31), beside the presets. Shown only for "Choose dates". -->
+        <div class="stack hidden" id="historyCustomRangeRow">
+          <div class="row">
+            <label>From
+              <input type="date" id="historyCustomStart">
+            </label>
+            <label>To
+              <input type="date" id="historyCustomEnd">
+            </label>
+          </div>
+          <button type="button" class="primary" id="historyCustomApply">Show these dates</button>
         </div>
-        <div class="notice" id="historyNotice">Pulled from Supabase - requires cloud sync enabled on this receiver.</div>
+        <p class="notice" id="historyNotice" role="status"></p>
       </section>
 
-      <!-- 2026-12-15 (maintainer: "i want to see this new moisture value at the top of the history tab"): the
-           MSV4 card's water left, from the cloud with the drying rate (plant-dashboard water-left-history.ts). -->
-      <section class="network-card chart-card hidden" id="historyWaterLeftSection">
+      <!-- Order set by the maintainer, 2026-12-15: water left, drying speed, temperature, then everything else in
+           groups. Water left and drying speed come from the cloud (plant-dashboard water-left-history.ts and
+           drying-history.ts), for MSV4 probes. An older probe shows its stored moisture number in their place.
+           2026-12-24 (maintainer: "any old experimental moisture metrics on the history tab? I want to clean it up"):
+           removed the experimental readings (soil-coupled capacitance, temperature-compensated and bare-normalized FDC),
+           the MSV4 moisture number that water left replaced, and the raw FDC, bare-tank, fit-residual and Cp charts.
+           The columns they came from are still stored for every reading. Same day: measured and 25 degree resistance
+           came back as one chart, so the maintainer can watch how well the temperature correction works. -->
+      <section class="panel hidden" id="historyWaterLeftSection">
         <div class="chart-head">
-          <div class="chart-title">Water left</div>
+          <div>
+            <h2 class="chart-title"><span>Water left</span></h2>
+          </div>
           <div class="chart-latest" id="historyWaterLeftLatest"></div>
         </div>
         <div class="chart-wrap">
-          <svg class="chart" id="historyWaterLeftChart" aria-label="Estimated water left in the soil over time"></svg>
+          <svg class="chart" id="historyWaterLeftChart" role="img"></svg>
           <div class="chart-tooltip" id="historyWaterLeftTooltip"><div class="tt-value"></div><div class="tt-time"></div></div>
         </div>
-        <p class="chart-guide">The lower the blue line, the drier the soil. Green lines mark detected waterings.</p>
         <details class="chart-help">
-          <summary>What does 100% mean?</summary>
-          <p>100% is this pot's usual level after watering and draining: the middle of its last three waterings. A wetter watering can go above 100% on the chart. The plant card stops at 100%.</p>
-          <p>When that usual level changes, the chart adjusts earlier estimates to match. A dashed gray line shows when the probe went into the soil.</p>
+          <summary>How to read this</summary>
+          <p>The lower the line, the drier the soil. 100% is this pot's usual level after watering and draining: the middle of its last three waterings. A wetter watering can go above 100% here. The plant card stops at 100%.</p>
+          <p id="historyReminderHelp">Your plant card shows the current reminder. A watering timer uses days since watering.</p>
+          <p>A green line marks a detected watering, and the green numbers count the days since. A dashed gray line shows when the probe went into the soil. When the usual level changes, earlier estimates move to match.</p>
         </details>
       </section>
 
-      <!-- 2026-12-15 (maintainer: "make watering rate metric a different color and have it at the top with the water
-           left level as the top 2 things and then take temp out and put that as 3rd"). -->
-      <section class="network-card chart-card hidden" id="historyDryingSection">
+      <section class="panel hidden" id="historyMoistureSection">
         <div class="chart-head">
-          <div class="chart-title">Drying speed</div>
+          <div>
+            <h2 class="chart-title"><span>Moisture</span></h2>
+          </div>
+          <div class="chart-latest" id="historyMoistureLatest"></div>
+        </div>
+        <div class="chart-wrap">
+          <svg class="chart" id="historyMoistureChart" role="img"></svg>
+          <div class="chart-tooltip" id="historyMoistureTooltip"><div class="tt-value"></div><div class="tt-time"></div></div>
+        </div>
+        <p class="notice">Higher is wetter. This older probe uses its own scale, not a percent.</p>
+      </section>
+
+      <section class="panel hidden" id="historyDryingSection">
+        <div class="chart-head">
+          <div>
+            <h2 class="chart-title"><span>Drying speed</span><small>Compared with its fastest day since watering</small></h2>
+          </div>
           <div class="chart-latest" id="historyDryingLatest"></div>
         </div>
         <div class="chart-wrap">
-          <svg class="chart" id="historyDryingChart" aria-label="Drying speed as a percent of the fastest speed since watering"></svg>
+          <svg class="chart" id="historyDryingChart" role="img"></svg>
           <div class="chart-tooltip" id="historyDryingTooltip"><div class="tt-value"></div><div class="tt-time"></div></div>
         </div>
-        <div id="historyDryingSignal"></div>
-        <p class="chart-guide">At 50%, the soil is drying half as fast as its fastest day since watering.</p>
+        <p class="chart-note" id="historyDryingSignal"></p>
         <details class="chart-help">
-          <summary>When will I see WATER NOW?</summary>
-          <p id="historyReminderHelp">Your plant card shows the current reminder. A watering timer uses days since watering.</p>
-          <p>The shaded area shows when the probe is measuring its first drying speed. This takes about 2 days after each watering.</p>
+          <summary>How to read this</summary>
+          <p>At 50%, the soil is drying half as fast as on its fastest day since watering. This is for information only. It does not set the reminder.</p>
+          <p>The shaded area is the first 2 days or so after a watering, while the probe measures its first drying speed.</p>
         </details>
       </section>
 
-      <!-- 2026-12-15 (maintainer): third from the top, out of the Device group. On MSV4 this is the blade-tip
-           thermistor (the water left and the rate are temperature-sensitive), on MSV3 the die.
-           MSV3-only text below is the original note: board_temp_quarter_c (nRF52840 on-die temperature, quarter-degree C)
-           is nullable and absent from every MSV2 probe and from MSV3 probes still on
-           pre-diagnostics firmware, so this card starts hidden and only appears once
-           renderHistoryFromCache() finds at least one non-null reading for the selected
-           probe. Raw/uncompensated - see MSV3_SOFTWARE_TEMPERATURE_TANK_REFERENCE_2026-08-25.md. -->
-      <section class="network-card chart-card hidden" id="historyTempSection">
+      <section class="panel hidden" id="historyTempSection">
         <div class="chart-head">
-          <div class="chart-title" id="historyTempTitle">Board (die) temperature</div>
+          <div>
+            <h2 class="chart-title"><span id="historyTempTitle">Soil temperature</span></h2>
+          </div>
           <div class="chart-latest" id="historyTempLatest"></div>
         </div>
         <div class="chart-wrap">
-          <svg class="chart" id="historyTempChart"></svg>
+          <svg class="chart" id="historyTempChart" role="img"></svg>
           <div class="chart-tooltip" id="historyTempTooltip"><div class="tt-value"></div><div class="tt-time"></div></div>
         </div>
       </section>
 
-      <!-- 2026-12-15 (maintainer: "This is a lot of plots now, can we orginize them into dropdowns, like raw and
-           metrics?"): every chart below sits in one of three groups. A group hides itself while none of its
-           charts apply to the selected probe (updateHistoryGroups), and remembers open/closed per browser. -->
-      <details class="history-group" id="historyGroupMetrics" open>
-        <summary>Metrics <span class="history-group-hint">derived values: moisture, corrected readings</span></summary>
-        <section class="network-card chart-card">
-          <div class="chart-head">
-            <div class="chart-title">Moisture (oscillator, higher = wetter)</div>
-            <div class="chart-latest" id="historyMoistureLatest"></div>
+      <!-- A group hides itself while none of its charts apply to the selected probe, and remembers open or closed
+           in this browser (updateHistoryGroups()). -->
+      <details class="history-group" id="historyGroupCorrection">
+        <summary>Temperature correction <span class="history-group-hint">soil resistance</span></summary>
+      <section class="panel hidden" id="historyMsv4RsoilSection">
+        <div class="chart-head">
+          <div>
+            <h2 class="chart-title"><span>Soil resistance</span></h2>
           </div>
-          <div class="chart-wrap">
-            <svg class="chart" id="historyMoistureChart"></svg>
-            <div class="chart-tooltip" id="historyMoistureTooltip"><div class="tt-value"></div><div class="tt-time"></div></div>
-          </div>
-        </section>
-
-        <section class="network-card chart-card hidden" id="historyMsv4Rsoil25Section">
-          <div class="chart-head">
-            <div class="chart-title">Soil resistance corrected to 25 °C (2 %/°C, tip temperature)</div>
-            <div class="chart-latest" id="historyMsv4Rsoil25Latest"></div>
-          </div>
-          <div class="chart-wrap">
-            <svg class="chart" id="historyMsv4Rsoil25Chart"></svg>
-            <div class="chart-tooltip" id="historyMsv4Rsoil25Tooltip"><div class="tt-value"></div><div class="tt-time"></div></div>
-          </div>
-        </section>
-
-        <!-- Receiver-side model output stored independently from every raw input. The database
-             value is ln(Cconnected/Cbare) in parts per million; rendering converts it back to the
-             same "% capacitance above bare" units as the raw reference-normalized chart so the
-             amount of daily-cycle rejection can be compared directly. -->
-        <section class="network-card chart-card hidden" id="historyTemperatureCompensatedSection">
-          <div class="chart-head">
-            <div class="chart-title">Temperature-compensated FDC (experimental)</div>
-            <div class="chart-latest" id="historyTemperatureCompensatedLatest"></div>
-          </div>
-          <div class="chart-wrap">
-            <svg class="chart" id="historyTemperatureCompensatedChart"></svg>
-            <div class="chart-tooltip" id="historyTemperatureCompensatedTooltip"><div class="tt-value"></div><div class="tt-time"></div></div>
-          </div>
-        </section>
-
-        <!-- MSV3-only experimental derived observable. This is calculated from the connected
-             and bare counts carried by the SAME history row; never construct it by dividing
-             independently averaged/interpolated chart series. The squared ratio follows from
-             the FDC resonant-tank transfer function and cancels multiplicative reference-clock
-             and inductor drift to first order. It is not volumetric water content and does not
-             remove soil's own temperature/conductivity response, so the production moisture,
-             alerts and calibration remain deliberately unchanged. -->
-        <section class="network-card chart-card hidden" id="historyFdcReferenceSection">
-          <div class="chart-head">
-            <div class="chart-title">Bare-reference normalized FDC (experimental, higher = wetter)</div>
-            <div class="chart-latest" id="historyFdcReferenceLatest"></div>
-          </div>
-          <div class="chart-wrap">
-            <svg class="chart" id="historyFdcReferenceChart"></svg>
-            <div class="chart-tooltip" id="historyFdcReferenceTooltip"><div class="tt-value"></div><div class="tt-time"></div></div>
-          </div>
-        </section>
-
-        <!-- MSV4-only (moisture_scale 4), same hidden-until-seen convention as the MSV3 cards
-             above. An MSV4 row reuses three columns for different quantities: raw_fdc_counts is
-             soil resistance in 0.1 ohm, board_temp_quarter_c is the blade-tip NTC, and
-             bare_tank_fdc_counts packs Cm / Cp / fit residual (see msv4Diagnostics() in the
-             script; from probe application 262152 the word carries Cd above bit 32 in place of
-             Cp, which that firmware no longer sends), and
-             raw_moisture_khz is the nRF52840 die temperature in quarter-degrees (262150 onward).
-             A saturated resistance (4,000,000) is a ceiling meaning "nothing conducting", so it
-             is never drawn as a value, and Cm is not drawn for those rows either. The MSV3 cards above skip MSV4 rows for that reason. Packet layout and the
-             column mapping: MSV4/docs/MSV4_PRODUCTION_FIRMWARE_2026-10-06.md. -->
-        <section class="network-card chart-card hidden" id="historyMsv4CoupledSection">
-          <div class="chart-head">
-            <div class="chart-title">EXPERIMENTAL moisture reading: soil-coupled capacitance (Cm + Cd − this probe's Cd in air, so air reads about 0 pF; not yet tested against a watering)</div>
-            <div class="chart-latest" id="historyMsv4CoupledLatest"></div>
-          </div>
-          <div class="chart-wrap">
-            <svg class="chart" id="historyMsv4CoupledChart"></svg>
-            <div class="chart-tooltip" id="historyMsv4CoupledTooltip"><div class="tt-value"></div><div class="tt-time"></div></div>
-          </div>
-        </section>
-      </details>
-
-      <details class="history-group" id="historyGroupRaw">
-        <summary>Raw signals <span class="history-group-hint">what the probe measured, uncorrected</span></summary>
-        <section class="network-card chart-card hidden" id="historyMsv4RsoilSection">
-          <div class="chart-head">
-            <div class="chart-title">Soil resistance, as measured (lower = wetter)</div>
-            <div class="chart-latest" id="historyMsv4RsoilLatest"></div>
-          </div>
-          <div class="chart-wrap">
-            <svg class="chart" id="historyMsv4RsoilChart"></svg>
-            <div class="chart-tooltip" id="historyMsv4RsoilTooltip"><div class="tt-value"></div><div class="tt-time"></div></div>
-          </div>
-        </section>
-
-        <section class="network-card chart-card hidden" id="historyMsv4CdSection">
-          <div class="chart-head">
-            <div class="chart-title">Direct plate capacitance Cd (measured on every sweep, in air too; rises with anything on or near the blade)</div>
-            <div class="chart-latest" id="historyMsv4CdLatest"></div>
-          </div>
-          <div class="chart-wrap">
-            <svg class="chart" id="historyMsv4CdChart"></svg>
-            <div class="chart-tooltip" id="historyMsv4CdTooltip"><div class="tt-value"></div><div class="tt-time"></div></div>
-          </div>
-        </section>
-
-        <section class="network-card chart-card hidden" id="historyMsv4CmSection">
-          <div class="chart-head">
-            <div class="chart-title">Interface capacitance Cm (soil contact quality, not moisture)</div>
-            <div class="chart-latest" id="historyMsv4CmLatest"></div>
-          </div>
-          <div class="chart-wrap">
-            <svg class="chart" id="historyMsv4CmChart"></svg>
-            <div class="chart-tooltip" id="historyMsv4CmTooltip"><div class="tt-value"></div><div class="tt-time"></div></div>
-          </div>
-        </section>
-
-        <!-- The probe's own residual (a share of the drive voltage) had a card here until
-             2026-10-10. Removed at the maintainer's word: it rises when wetter soil loads the probe
-             harder, so it does not compare between dry and wet. The value is still decoded
-             (msv4Diagnostics().residualPercent) because the card below is made from it. -->
-        <section class="network-card chart-card hidden" id="historyMsv4RelativeResidualSection">
-          <div class="chart-head">
-            <div class="chart-title">Fit residual as a share of the electrode signal (how much of what the electrodes add the model fails to match; comparable between dry and wet; lower = better)</div>
-            <div class="chart-latest" id="historyMsv4RelativeResidualLatest"></div>
-          </div>
-          <div class="chart-wrap">
-            <svg class="chart" id="historyMsv4RelativeResidualChart"></svg>
-            <div class="chart-tooltip" id="historyMsv4RelativeResidualTooltip"><div class="tt-value"></div><div class="tt-time"></div></div>
-          </div>
-        </section>
-
-        <section class="network-card chart-card hidden" id="historyMsv4CpSection">
-          <div class="chart-head">
-            <div class="chart-title">Sense-node Cp: a calibration constant, not a soil reading (older probe firmware only; newer firmware reports it in its device information instead)</div>
-            <div class="chart-latest" id="historyMsv4CpLatest"></div>
-          </div>
-          <div class="chart-wrap">
-            <svg class="chart" id="historyMsv4CpChart"></svg>
-            <div class="chart-tooltip" id="historyMsv4CpTooltip"><div class="tt-value"></div><div class="tt-time"></div></div>
-          </div>
-        </section>
-
-        <!-- MSV3-only, same nullable/hidden-until-seen convention as historyTempSection above.
-             raw_fdc_counts (moisture-connected, present since migration 029/037) - see
-             MSV3_MULTI_DAY_FDC_DRIFT_FOLLOWUP_2026-08-28.md. Own auto-scaled axis rather than
-             overlaying on the bare-tank chart below: the two run ~4M counts apart (electrodes
-             in parallel vs. disconnected), so a shared axis would flatten both lines' actual
-             (much smaller) day-to-day drift into a nearly invisible sliver. Compare this
-             chart's shape against the bare-tank and temperature charts by eye instead. -->
-        <section class="network-card chart-card hidden" id="historyRawFdcSection">
-          <div class="chart-head">
-            <div class="chart-title">Raw FDC counts (moisture-connected)</div>
-            <div class="chart-latest" id="historyRawFdcLatest"></div>
-          </div>
-          <div class="chart-wrap">
-            <svg class="chart" id="historyRawFdcChart"></svg>
-            <div class="chart-tooltip" id="historyRawFdcTooltip"><div class="tt-value"></div><div class="tt-time"></div></div>
-          </div>
-        </section>
-
-        <!-- MSV3-only. bare_tank_fdc_counts (EC-check mux codes 2/3, electrodes disconnected,
-             oscillating on L2/C17 alone) - present since migration 035, only taken on
-             advertising wakes so this is naturally sparser than the raw-FDC chart above.
-             See MSV3_SOFTWARE_TEMPERATURE_TANK_REFERENCE_2026-08-25.md for the reserved
-             Cconnected/Cbare = (Dbare/Dconnected)^2 compensation formula this chart exists to
-             let you eyeball before trusting. -->
-        <section class="network-card chart-card hidden" id="historyBareTankSection">
-          <div class="chart-head">
-            <div class="chart-title">Bare-tank FDC reference (disconnected mux)</div>
-            <div class="chart-latest" id="historyBareTankLatest"></div>
-          </div>
-          <div class="chart-wrap">
-            <svg class="chart" id="historyBareTankChart"></svg>
-            <div class="chart-tooltip" id="historyBareTankTooltip"><div class="tt-value"></div><div class="tt-time"></div></div>
-          </div>
-        </section>
+          <div class="chart-latest" id="historyMsv4RsoilLatest"></div>
+        </div>
+        <div class="chart-legend" id="historyMsv4RsoilLegend"></div>
+        <div class="chart-wrap">
+          <svg class="chart" id="historyMsv4RsoilChart" role="img"></svg>
+          <div class="chart-tooltip" id="historyMsv4RsoilTooltip"><div class="tt-value"></div><div class="tt-time"></div></div>
+        </div>
+        <details class="chart-help">
+          <summary>How to read this</summary>
+          <p>Lower is wetter. Warm soil conducts better, so the measured line falls as the soil warms. The corrected line takes that out at 2% per °C. The less it follows the soil temperature above, the better the correction.</p>
+          <p>Some daily movement is real, because soil dries fastest around midday. Compare several days, not one. Water left uses its own correction: 3.3% per °C on resistance and capacitance together.</p>
+        </details>
+      </section>
       </details>
 
       <details class="history-group" id="historyGroupDevice">
-        <summary>Device <span class="history-group-hint">battery, board temperature, signal</span></summary>
-        <section class="network-card chart-card">
-          <div class="chart-head">
-            <div class="chart-title">Battery</div>
-            <div class="chart-head-actions">
-              <div class="chart-latest" id="historyBatteryLatest"></div>
-              <div class="chart-unit-toggle" role="group" aria-label="Battery chart units">
-                <button type="button" class="ghost active" id="historyBatteryPercentButton" aria-pressed="true">%</button>
-                <button type="button" class="ghost" id="historyBatteryMvButton" aria-pressed="false">mV</button>
-              </div>
+        <summary>Probe health <span class="history-group-hint">battery, signal</span></summary>
+      <section class="panel hidden" id="historyBatterySection">
+        <div class="chart-head">
+          <div>
+            <h2 class="chart-title"><span>Battery</span></h2>
+            <div class="chart-unit-toggle" role="group" aria-label="Battery chart units">
+              <button type="button" class="ghost active" id="historyBatteryPercentButton" aria-pressed="true">%</button>
+              <button type="button" class="ghost" id="historyBatteryMvButton" aria-pressed="false">mV</button>
             </div>
           </div>
-          <div class="chart-wrap">
-            <svg class="chart" id="historyBatteryChart"></svg>
-            <div class="chart-tooltip" id="historyBatteryTooltip"><div class="tt-value"></div><div class="tt-time"></div></div>
-          </div>
-        </section>
+          <div class="chart-latest" id="historyBatteryLatest"></div>
+        </div>
+        <div class="chart-wrap">
+          <svg class="chart" id="historyBatteryChart" role="img"></svg>
+          <div class="chart-tooltip" id="historyBatteryTooltip"><div class="tt-value"></div><div class="tt-time"></div></div>
+        </div>
+      </section>
 
-        <section class="network-card chart-card hidden" id="historyMsv4DieTempSection">
-          <div class="chart-head">
-            <div class="chart-title">Board (die) temperature (nRF52840, at the board end, not the soil)</div>
-            <div class="chart-latest" id="historyMsv4DieTempLatest"></div>
+      <section class="panel hidden" id="historyRssiSection">
+        <div class="chart-head">
+          <div>
+            <h2 class="chart-title"><span>Signal at the receiver</span><small>Closer to 0 is stronger. Below -90 is weak.</small></h2>
           </div>
-          <div class="chart-wrap">
-            <svg class="chart" id="historyMsv4DieTempChart"></svg>
-            <div class="chart-tooltip" id="historyMsv4DieTempTooltip"><div class="tt-value"></div><div class="tt-time"></div></div>
-          </div>
-        </section>
+          <div class="chart-latest" id="historyRssiLatest"></div>
+        </div>
+        <div class="chart-wrap">
+          <svg class="chart" id="historyRssiChart" role="img"></svg>
+          <div class="chart-tooltip" id="historyRssiTooltip"><div class="tt-value"></div><div class="tt-time"></div></div>
+        </div>
+      </section>
 
-        <!-- Every probe generation: rssi has been in history since migration 013. -->
-        <section class="network-card chart-card hidden" id="historyRssiSection">
-          <div class="chart-head">
-            <div class="chart-title">Signal strength at the receiver</div>
-            <div class="chart-latest" id="historyRssiLatest"></div>
+      <section class="panel hidden" id="historyMsv4DieTempSection">
+        <div class="chart-head">
+          <div>
+            <h2 class="chart-title"><span>Board temperature</span><small>At the top of the probe, not in the soil</small></h2>
           </div>
-          <div class="chart-wrap">
-            <svg class="chart" id="historyRssiChart"></svg>
-            <div class="chart-tooltip" id="historyRssiTooltip"><div class="tt-value"></div><div class="tt-time"></div></div>
+          <div class="chart-latest" id="historyMsv4DieTempLatest"></div>
+        </div>
+        <div class="chart-wrap">
+          <svg class="chart" id="historyMsv4DieTempChart" role="img"></svg>
+          <div class="chart-tooltip" id="historyMsv4DieTempTooltip"><div class="tt-value"></div><div class="tt-time"></div></div>
+        </div>
+      </section>
+      </details>
+
+      <!-- MSV4 rows (moisture_scale 4) reuse MSV3 columns: raw_fdc_counts is soil resistance in 0.1 ohm,
+           board_temp_quarter_c the blade-tip thermistor, raw_moisture_khz the chip temperature in quarter degrees, and
+           bare_tank_fdc_counts packs Cm and Cd (msv4Diagnostics()). Column mapping and packet layout:
+           MSV4/docs/MSV4_PRODUCTION_FIRMWARE_2026-10-06.md. -->
+      <details class="history-group" id="historyGroupRaw">
+        <summary>Raw sensor signals <span class="history-group-hint">capacitance</span></summary>
+      <section class="panel hidden" id="historyMsv4CdSection">
+        <div class="chart-head">
+          <div>
+            <h2 class="chart-title"><span>Soil capacitance (Cd)</span><small>Higher is wetter. Not zero in air.</small></h2>
           </div>
-        </section>
+          <div class="chart-latest" id="historyMsv4CdLatest"></div>
+        </div>
+        <div class="chart-wrap">
+          <svg class="chart" id="historyMsv4CdChart" role="img"></svg>
+          <div class="chart-tooltip" id="historyMsv4CdTooltip"><div class="tt-value"></div><div class="tt-time"></div></div>
+        </div>
+      </section>
+
+      <section class="panel hidden" id="historyMsv4CmSection">
+        <div class="chart-head">
+          <div>
+            <h2 class="chart-title"><span>Contact capacitance (Cm)</span><small>How well the blade touches the soil</small></h2>
+          </div>
+          <div class="chart-latest" id="historyMsv4CmLatest"></div>
+        </div>
+        <div class="chart-wrap">
+          <svg class="chart" id="historyMsv4CmChart" role="img"></svg>
+          <div class="chart-tooltip" id="historyMsv4CmTooltip"><div class="tt-value"></div><div class="tt-time"></div></div>
+        </div>
+      </section>
       </details>
     </section>
 
-    <!-- Bench: MSV3 bring-up probes. A DIFFERENT DATA SOURCE from every other tab here.
-         Those read /data, which carries plant sensors only. This reads /bench-data, which carries
-         probes advertising the "MSV3" bench magic - deliberately dropped by the dashboard so a
-         board on a desk can never contribute a reading to a plant's history. Keep the two apart:
-         nothing in this section may read `readings` and nothing elsewhere may read benchProbes. -->
-    <section id="benchView" class="hidden">
-      <section class="network-card">
-        <div class="editor-head">
-          <div>
-            <div class="name">Bench probes</div>
-            <div class="meta" id="benchStatus">connecting...</div>
+    <section id="setupView" class="hidden">
+      <form id="configForm" novalidate>
+        <h2 class="section-title" style="margin-top:4px">Plants</h2>
+        <div id="editorList"></div>
+        <button class="ghost" id="addPlantButton" type="button" style="width:100%">Add a plant</button>
+        <label style="margin-top:14px">Name at the top of the display
+          <input id="titleInput" name="title" maxlength="32" autocomplete="off">
+        </label>
+        <div class="save-bar">
+          <p class="notice" id="setupNotice" role="status"></p>
+          <button class="ghost" id="reloadButton" type="button" disabled>Undo</button>
+          <button class="primary" id="saveButton" type="submit" disabled>No changes to save</button>
+        </div>
+      </form>
+
+      <h2 class="section-title">Receiver</h2>
+      <!-- Moved to the top of Setup, and opened, while the receiver has no home WiFi. -->
+      <details class="panel" id="wifiPanel">
+        <summary><span class="panel-title">WiFi<small id="wifiStatusText">Loading</small></span></summary>
+        <div class="stack">
+          <p class="notice" id="wifiHelpText"></p>
+          <label>Network name
+            <input id="wifiSsidInput" maxlength="63" autocomplete="off" autocapitalize="none" spellcheck="false">
+          </label>
+          <label>Password
+            <input id="wifiPasswordInput" type="password" maxlength="95" autocomplete="new-password" autocapitalize="none" spellcheck="false">
+          </label>
+          <label class="switch">Show password
+            <input id="wifiShowPasswordInput" type="checkbox">
+          </label>
+          <label class="switch">Use without home WiFi
+            <input id="wifiLocalOnlyInput" type="checkbox">
+            <span>The receiver keeps its own WiFi, <b class="setup-ssid">the receiver's setup WiFi</b>, and shows your plants there. History and the phone app need home WiFi.</span>
+          </label>
+          <p class="notice" id="wifiNotice" role="status"></p>
+          <div class="row">
+            <button type="button" class="danger" id="wifiForgetButton">Forget WiFi</button>
+            <button type="button" class="primary" id="wifiSaveButton">Save and restart</button>
           </div>
         </div>
-        <div class="notice">
-          Raw FDC2214 instrument readout for probes running <code>MSV3_Probe_Bringup_Test</code>.
-          These are NOT plant sensors and never reach history or the cloud. A probe appears
-          continuously only while it is in <code>bench on</code>; an idle one shows up for about
-          five seconds a minute during its OTA window.
+      </details>
+
+      <details class="panel" id="claimPanel">
+        <summary><span class="panel-title">Phone app<small>Check your plants away from home</small></span></summary>
+        <div class="stack">
+          <p class="notice" id="claimNotice" role="status"></p>
+          <div class="claim-qr hidden" id="claimQrBox">
+            <img id="claimQrImage" alt="QR code that links the phone app to this receiver">
+            <div class="meta" id="claimQrText"></div>
+          </div>
+          <div class="row">
+            <button type="button" class="ghost" id="copyClaimUrlButton">Copy link</button>
+            <button type="button" class="primary" id="openClaimUrlButton">Open app</button>
+          </div>
+          <dl class="facts">
+            <dt>Receiver ID</dt><dd id="receiverIdText">--</dd>
+            <dt>Claim code</dt><dd id="claimCodeText">--</dd>
+          </dl>
+          <div class="row">
+            <button type="button" class="ghost" id="copyReceiverIdButton">Copy ID</button>
+            <button type="button" class="ghost" id="copyClaimCodeButton">Copy code</button>
+          </div>
         </div>
+      </details>
+
+      <details class="panel" id="soundPanel">
+        <summary><span class="panel-title">Sound<small id="soundStatusText">Loading</small></span></summary>
+        <div class="stack">
+          <label class="switch">Play sounds
+            <input id="soundEnabledInput" type="checkbox">
+            <span>A chime at startup, and a soft one every hour while a plant is overdue for water. Always silent from 8 pm to 10 am.</span>
+          </label>
+          <label>Volume <span id="soundVolumeValue">--</span>
+            <input id="soundVolumeInput" type="range" min="1" max="100" step="1">
+          </label>
+          <div class="row end">
+            <label>Startup sound
+              <select id="soundStartupInput"></select>
+            </label>
+            <button type="button" class="ghost" id="soundPlayStartupButton">Play</button>
+          </div>
+          <div class="row end">
+            <label>Water alert sound
+              <select id="soundWaterInput"></select>
+            </label>
+            <button type="button" class="ghost" id="soundTestButton">Play</button>
+          </div>
+          <p class="notice" id="soundNotice" role="status"></p>
+        </div>
+      </details>
+
+      <details class="panel" id="orientationPanel">
+        <summary><span class="panel-title">Screen<small id="orientationStatusText">Loading</small></span></summary>
+        <div class="stack">
+          <label class="switch">Flip the screen upside down
+            <input id="displayFlippedInput" type="checkbox">
+            <span>For a case that holds the screen the other way up. On the display itself: press and hold, then Flip screen.</span>
+          </label>
+          <p class="notice" id="orientationNotice" role="status"></p>
+        </div>
+      </details>
+    </section>
+
+    <section id="diagnosticsView" class="hidden">
+      <h2 class="section-title" style="margin-top:4px">Probes</h2>
+      <div id="diagnosticsList"></div>
+      <p class="notice">Signal below -90 dBm is at the edge of range. Missed counts readings that never arrived since the receiver last started.</p>
+      <h2 class="section-title">Receiver</h2>
+      <section class="panel stack">
+        <dl class="facts" id="receiverFacts"></dl>
+        <p class="notice" id="cloudNotice"></p>
+        <button type="button" class="ghost" id="receiverRefreshButton">Refresh</button>
+      </section>
+      <button id="benchTab" class="link" type="button">Bench probes (for development)</button>
+    </section>
+
+    <!-- Bench: MSV3 bring-up probes. A DIFFERENT DATA SOURCE from every other view here. Those read /data, which
+         carries plant sensors only. This reads /bench-data, which carries probes advertising the "MSV3" bench magic,
+         deliberately dropped by the dashboard so a board on a desk can never contribute a reading to a plant's
+         history. Keep the two apart: nothing in this section may read `readings` and nothing elsewhere may read
+         benchProbes. Reached from Diagnostics, not the tab bar (2026-12-24): plant owners have no use for it. -->
+    <section id="benchView" class="hidden">
+      <section class="panel stack">
+        <h2 class="chart-title">Bench probes<small id="benchStatus">connecting...</small></h2>
+        <p class="notice">
+          Raw FDC2214 readout for probes running <code>MSV3_Probe_Bringup_Test</code>. These are not plant sensors and
+          never reach history or the cloud. A probe shows continuously only while it is in <code>bench on</code>. An
+          idle one shows for about five seconds a minute.
+        </p>
       </section>
       <div id="benchList"></div>
     </section>
@@ -1056,7 +744,6 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     let readings = {};
     let wifiInfo = null;
     let claimInfo = null;
-    let cloudInfo = null;
     let soundInfo = null;
     let shareToken = null;
     const MAX_PLANTS = 16;
@@ -1105,25 +792,40 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     const labelFor = (pairs, value) => (pairs.find((p) => p[0] === value) || [value, value])[1];
     const artSrc = (value) => artImages[value] || artImages.sprout_pot;
     const artPreview = (value, className = "") => `<img class="${className}" src="${artSrc(value)}" alt="">`;
-    const bootTimeLabel = (ms) => ms ? `${Math.round(Number(ms) / 1000)}s after boot` : "never";
 
+    // Every tab shows and hides one section. "bench" has no button in the tab bar: it opens from Diagnostics.
+    const VIEWS = ["status", "history", "setup", "diagnostics", "bench"];
     function setTab(name) {
-      $("statusView").classList.toggle("hidden", name !== "status");
-      $("setupView").classList.toggle("hidden", name !== "setup");
-      $("diagnosticsView").classList.toggle("hidden", name !== "diagnostics");
-      $("historyView").classList.toggle("hidden", name !== "history");
-      $("benchView").classList.toggle("hidden", name !== "bench");
-      $("statusTab").classList.toggle("active", name === "status");
-      $("setupTab").classList.toggle("active", name === "setup");
-      $("diagnosticsTab").classList.toggle("active", name === "diagnostics");
-      $("historyTab").classList.toggle("active", name === "history");
-      $("benchTab").classList.toggle("active", name === "bench");
+      for (const view of VIEWS) {
+        $(view + "View").classList.toggle("hidden", view !== name);
+        const current = view === name || (name === "bench" && view === "diagnostics");
+        $(view + "Tab").classList.toggle("active", current);
+        if (current) $(view + "Tab").setAttribute("aria-current", "page");
+        else $(view + "Tab").removeAttribute("aria-current");
+      }
       // Bench polls at 2Hz, which is far faster than loadReadings()' 3s cadence. Start it only
       // while the tab is actually visible and stop it on the way out - the receiver serves this
       // from the same single-threaded loop that drives the display and the cloud uploader, so an
       // always-on 2Hz poll would be a permanent tax for a tab nobody is looking at.
       if (name === "bench") startBenchPolling();
       else stopBenchPolling();
+    }
+
+    // What a tap on a tab does. The name goes in the address so a refresh returns to the same page.
+    function openTab(name) {
+      setTab(name);
+      window.scrollTo(0, 0);
+      try { window.history.replaceState(null, "", "#" + name); } catch (err) { /* only the refresh convenience is lost */ }
+      if (name === "history") loadHistory();
+      if (name === "diagnostics") loadReceiver();
+    }
+
+    // Writes markup only when it changed. The status cards are rebuilt on every 3 s poll; replacing identical markup
+    // would restart the overdue flash, drop keyboard focus and clear a text selection each time.
+    function setHtml(element, html) {
+      if (element.lastHtml === html) return;
+      element.lastHtml = html;
+      element.innerHTML = html;
     }
 
     // ================================================================ Bench tab =====
@@ -1172,7 +874,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
 
       if (!probes.length) {
         list.innerHTML =
-          '<section class="network-card"><div class="notice">No bring-up probe is advertising. ' +
+          '<section class="panel"><div class="notice">No bring-up probe is advertising. ' +
           'Connect one over USB and enter <code>bench on</code> on its serial console.</div></section>';
         return;
       }
@@ -1233,7 +935,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
           `<button type="button" class="ghost" data-act="clear"${base === undefined ? " disabled" : ""}>Clear</button>` +
           `<button type="button" data-act="identify"${benchSending ? " disabled" : ""}>${benchSending ? "Sending..." : "Identify LED"}</button>`;
 
-        return `<section class="network-card bench-card" data-id="${p.sensorId}">` +
+        return `<section class="panel bench-card" data-id="${p.sensorId}">` +
           `<div class="bench-top"><div class="bench-id"><span class="${dot}"></span>Probe #${p.sensorId}${badges}</div></div>` +
           count + delta +
           `<div class="bench-stats">${stats}</div>` +
@@ -1313,14 +1015,31 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       }
     }
 
+    async function getJson(path) {
+      const response = await fetch(path, { cache: "no-store" });
+      if (!response.ok) throw new Error("HTTP " + response.status);
+      return response.json();
+    }
+
+    async function postJson(path, body, method = "POST") {
+      const response = await fetch(path, {
+        method,
+        headers: { "Content-Type": "application/json" },
+        body: body === undefined ? undefined : JSON.stringify(body)
+      });
+      if (!response.ok) throw new Error(await parseErrorText(response));
+      return response.json().catch(() => ({}));
+    }
+
     async function loadConfig() {
-      const response = await fetch("/ui", { cache: "no-store" });
-      config = await response.json();
+      config = await getJson("/ui");
       config.cards = Array.isArray(config.cards) ? config.cards : [];
       $("appTitle").textContent = config.title || "Plant Monitoring Center";
       $("titleInput").value = config.title || "";
-      renderConfigMeta();
-      renderEditors();
+      const open = [...document.querySelectorAll(".plant-edit")].findIndex((item) => item.open);
+      renderEditors(open);
+      savedConfigText = JSON.stringify(collectConfig());
+      updateSaveBar();
       renderStatus();
       renderDiagnostics();
     }
@@ -1328,26 +1047,27 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     async function loadReadings() {
       // Self-contained try/catch: this runs on a 3s setInterval with no outer catch, so
       // an unhandled rejection here (WiFi hiccup, receiver reboot) would otherwise leave
-      // statusText frozen on the last successful "Updated HH:MM:SS" forever, looking
-      // live when it silently isn't.
+      // the header saying "Live" forever when it silently isn't.
       try {
-        const response = await fetch("/data", { cache: "no-store" });
-        if (!response.ok) throw new Error("HTTP " + response.status);
-        const data = await response.json();
+        const data = await getJson("/data");
         readings = {};
         (data.sensors || []).forEach((sensor) => readings[sensor.sensor] = sensor);
-        $("statusText").textContent = "Updated " + new Date().toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" });
+        setLive(true);
         renderStatus();
         renderDiagnostics();
+        document.querySelectorAll(".plant-edit").forEach(showProbeSettings);
       } catch (error) {
-        $("statusText").textContent = "Connection lost - retrying...";
+        setLive(false);
       }
     }
 
+    function setLive(on) {
+      $("statusText").textContent = on ? "Live" : "Connection lost. Retrying";
+      $("statusText").className = "live " + (on ? "on" : "lost");
+    }
+
     async function loadWifi() {
-      const response = await fetch("/wifi", { cache: "no-store" });
-      if (!response.ok) throw new Error("HTTP " + response.status);
-      wifiInfo = await response.json();
+      wifiInfo = await getJson("/wifi");
       renderWifi();
     }
 
@@ -1358,22 +1078,28 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       return (wifiInfo && wifiInfo.setupSsid) || "the receiver's setup WiFi";
     }
 
+    // currentNetworkMode() in the sketch: station, reconnecting, local-only or access-point.
+    function needsWifiSetup() {
+      return wifiInfo?.networkMode === "access-point";
+    }
+
     function renderWifi() {
       if (!wifiInfo) return;
       document.querySelectorAll(".setup-ssid").forEach((el) => { el.textContent = setupSsidName(); });
       const mode = wifiInfo.networkMode || "unknown";
-      const ip = wifiInfo.ip || "--";
-      const configured = wifiInfo.configuredSsid || "";
       const connected = wifiInfo.connectedSsid || "";
+      const configured = wifiInfo.configuredSsid || "";
       const localOnly = Boolean(wifiInfo.localOnly);
+      $("wifiPanel").classList.toggle("first", needsWifiSetup());
       $("wifiSsidInput").value = configured || connected || "";
       $("wifiLocalOnlyInput").checked = localOnly;
-      $("wifiStatusText").textContent = `${mode === "station" ? "home WiFi" : mode === "local-only" ? "local-only" : "setup WiFi"} / ${ip}${connected ? " / " + connected : ""}`;
+      $("wifiStatusText").textContent = mode === "station" ? "Connected to " + (connected || "home WiFi")
+        : mode === "reconnecting" ? "Reconnecting to " + (configured || "home WiFi")
+        : mode === "local-only" ? "Working without home WiFi" : "Not connected";
       $("wifiHelpText").textContent = localOnly
-        ? `Local-only mode is on. Your phone must join ${setupSsidName()} to edit this receiver. Uncheck it and enter home WiFi anytime.`
-        : mode === "station"
-          ? `Connected to home WiFi${connected ? ": " + connected : ""}. Leave this alone unless you want to move the receiver to a different network.`
-          : `${wifiInfo.joinProblem ? wifiInfo.joinProblem + ". It must be a 2.4 GHz network. " : ""}Choose your home WiFi below, or check local-only mode to use ${setupSsidName()} without connecting to home WiFi.`;
+        ? `The receiver is working on its own. Join ${setupSsidName()} to reach it. To use home WiFi, turn off "Use without home WiFi" and enter the network below.`
+        : mode === "station" ? "Change this only to move the receiver to a different network."
+        : `${wifiInfo.joinProblem ? wifiInfo.joinProblem + ". " : ""}Enter your home WiFi. It must be a 2.4 GHz network.`;
       updateWifiControls();
     }
 
@@ -1381,16 +1107,11 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       const localOnly = $("wifiLocalOnlyInput").checked;
       $("wifiSsidInput").disabled = localOnly;
       $("wifiPasswordInput").disabled = localOnly;
-      $("wifiSaveButton").textContent = localOnly ? "Use Local Only" : "Save & Reboot";
-      if (localOnly) {
-        $("wifiPasswordInput").value = "";
-      }
+      if (localOnly) $("wifiPasswordInput").value = "";
     }
 
     async function loadClaim() {
-      const response = await fetch("/claim", { cache: "no-store" });
-      if (!response.ok) throw new Error("HTTP " + response.status);
-      claimInfo = await response.json();
+      claimInfo = await getJson("/claim");
       renderClaim();
     }
 
@@ -1398,11 +1119,11 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       if (!claimInfo) return;
       $("receiverIdText").textContent = claimInfo.receiverId || "--";
       $("claimCodeText").textContent = claimInfo.claimCode || "--";
-      $("claimStatusText").textContent = `${claimInfo.networkMode || "local"} / ${claimInfo.ip || "--"}`;
+      $("copyClaimUrlButton").disabled = $("openClaimUrlButton").disabled = !claimInfo.claimUrl;
       renderClaimQr();
       $("claimNotice").textContent = claimInfo.claimUrl
-        ? "Scan the QR code with your phone camera to link this receiver."
-        : "Receiver ID and claim code are ready.";
+        ? "Scan this with your phone camera, or open the link on this phone. You only need to do it once."
+        : "The app link appears here once the receiver is on home WiFi.";
     }
 
     function renderClaimQr() {
@@ -1425,32 +1146,6 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       }
     }
 
-    async function loadCloud() {
-      const response = await fetch("/cloud", { cache: "no-store" });
-      if (!response.ok) throw new Error("HTTP " + response.status);
-      cloudInfo = await response.json();
-      renderCloud();
-    }
-
-    function renderCloud() {
-      if (!cloudInfo) return;
-      const tokenText = cloudInfo.hasApiToken ? "token saved" : "no token";
-      const upload = cloudInfo.upload || {};
-      const configPull = cloudInfo.configPull || {};
-      const bootstrap = cloudInfo.bootstrap || {};
-      const httpText = upload.lastHttpStatus ? `HTTP ${upload.lastHttpStatus}` : "no upload yet";
-      const pullText = configPull.lastHttpStatus ? `config HTTP ${configPull.lastHttpStatus}` : "no config pull yet";
-      $("cloudStatusText").textContent = `${cloudInfo.enabled ? "auto sync on" : "auto sync pending"} / ${tokenText} / ${httpText} / ${pullText}`;
-      const lastSuccess = `Last success: ${bootTimeLabel(upload.lastSuccessMs)}`;
-      const lastAttempt = `last attempt: ${bootTimeLabel(upload.lastAttemptMs)}`;
-      const error = upload.lastError ? ` / ${upload.lastError}` : "";
-      const bootstrapText = bootstrap.lastHttpStatus ? `Bootstrap HTTP ${bootstrap.lastHttpStatus}` : "Bootstrap waiting for WiFi";
-      const pullError = configPull.lastError ? ` / config: ${configPull.lastError}` : "";
-      $("cloudNotice").textContent = cloudInfo.enabled
-        ? `${lastSuccess}; ${lastAttempt}${error}${pullError}`
-        : `${bootstrapText}. The receiver bootstraps cloud upload and config pull automatically after WiFi setup.`;
-    }
-
     // The receiver needs the time for its quiet hours; with no cloud, this phone is its clock.
     async function sendTime() {
       await fetch("/clock", {
@@ -1462,9 +1157,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
 
     async function loadSound() {
       await sendTime();
-      const response = await fetch("/sound", { cache: "no-store" });
-      if (!response.ok) throw new Error("HTTP " + response.status);
-      soundInfo = await response.json();
+      soundInfo = await getJson("/sound");
       renderSound();
     }
 
@@ -1482,74 +1175,58 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       };
       fill("soundStartupInput", soundInfo.startupOptions, soundInfo.startupSound);
       fill("soundWaterInput", soundInfo.waterOptions, soundInfo.waterSound);
+      showSoundStatus();
+    }
+
+    function showSoundStatus() {
+      $("soundStatusText").textContent = $("soundEnabledInput").checked
+        ? "On, volume " + $("soundVolumeInput").value + "%" : "Off";
     }
 
     // Volume saves on release and plays the chime at the new level; the button replays it.
     async function postSound(body, okText) {
-      const response = await fetch("/sound", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body)
-      });
-      if (!response.ok) {
-        $("soundNotice").textContent = "Save failed: " + (await parseErrorText(response));
-        return;
+      try {
+        const reply = await postJson("/sound", body);
+        if (reply.played === false) okText = okText.startsWith("Playing") ? "Not played" : okText.replace(/\.$/, "");
+        $("soundNotice").textContent = reply.played === false ? okText + ": the receiver is silent from 8 pm to 10 am." : okText;
+        showSoundStatus();
+      } catch (error) {
+        $("soundNotice").textContent = "Not saved. " + error.message;
       }
-      const reply = await response.json().catch(() => ({}));
-      if (reply.played === false) okText = okText.startsWith("Playing") ? "Not played" : okText.replace(/\.$/, "");
-      $("soundNotice").textContent = reply.played === false ? okText + ": the receiver is silent from 8 pm to 10 am." : okText;
     }
 
-    // Saves immediately on toggle, same pattern as wifiLocalOnlyInput's checkbox - no
-    // separate save button for a single on/off setting.
+    // Saves immediately on toggle - no separate save button for a single on/off setting.
     async function saveSound() {
       const enabled = $("soundEnabledInput").checked;
-      const response = await fetch("/sound", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ enabled })
-      });
-      if (!response.ok) {
+      try {
+        await postJson("/sound", { enabled });
+        $("soundNotice").textContent = enabled ? "Sounds are on." : "Sounds are off.";
+      } catch (error) {
         $("soundEnabledInput").checked = !enabled;
-        $("soundNotice").textContent = "Save failed: " + (await parseErrorText(response));
-        return;
+        $("soundNotice").textContent = "Not saved. " + error.message;
       }
-      $("soundNotice").textContent = enabled ? "Alert sounds on." : "Alert sounds muted.";
+      showSoundStatus();
     }
 
-    // Non-fatal on purpose: a missing orientation reading must not stop the rest of the page
-    // (WiFi setup in particular) from loading.
+    function showOrientation(flipped) {
+      $("displayFlippedInput").checked = flipped;
+      $("orientationStatusText").textContent = flipped ? "Upside down" : "Normal way up";
+    }
+
     async function loadOrientation() {
-      try {
-        const response = await fetch("/orientation", { cache: "no-store" });
-        if (!response.ok) throw new Error("HTTP " + response.status);
-        const info = await response.json();
-        $("displayFlippedInput").checked = Boolean(info.flipped);
-      } catch (error) {
-        $("orientationNotice").textContent = "Could not read orientation: " + (error.message || String(error));
-      }
+      showOrientation(Boolean((await getJson("/orientation")).flipped));
     }
 
     async function saveOrientation() {
       const flipped = $("displayFlippedInput").checked;
-      const response = await fetch("/orientation", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ flipped })
-      });
-      if (!response.ok) {
-        $("displayFlippedInput").checked = !flipped;
-        $("orientationNotice").textContent = "Save failed: " + (await parseErrorText(response));
-        return;
+      try {
+        await postJson("/orientation", { flipped });
+        showOrientation(flipped);
+        $("orientationNotice").textContent = "Saved.";
+      } catch (error) {
+        showOrientation(!flipped);
+        $("orientationNotice").textContent = "Not saved. " + error.message;
       }
-      $("orientationNotice").textContent = flipped ? "Screen flipped." : "Screen in normal orientation.";
-    }
-
-    function renderConfigMeta() {
-      const meta = config?._meta || {};
-      const version = meta.version == null ? "--" : meta.version;
-      const source = meta.updatedBy || "unknown";
-      $("configVersionText").textContent = `Config v${version} / ${source}`;
     }
 
     async function copyText(value, notice) {
@@ -1578,17 +1255,18 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       }
     }
 
-    // Shared by every save/mutate action's error path (saveWifi/forgetWifi/saveConfig)
-    // so a non-OK response (most commonly the admin session's 401 JSON body, e.g.
-    // {"error":"admin session expired - power-cycle to reconfigure"}) always renders as
-    // its readable "error" field instead of the raw JSON text landing in the UI verbatim.
+    // Shared by every save's error path so a non-OK response always reads as a sentence instead of
+    // the raw JSON landing in the UI verbatim. The most common one is the receiver's edit window
+    // (isAdminActionAllowed() in the sketch).
     async function parseErrorText(response) {
       const bodyText = await response.text();
+      let message = bodyText;
       try {
-        return JSON.parse(bodyText).error || bodyText;
-      } catch (parseErr) {
-        return bodyText; // not JSON - fall back to the raw response text
-      }
+        message = JSON.parse(bodyText).error || bodyText;
+      } catch (parseErr) { /* not JSON - keep the raw response text */ }
+      return /admin session expired/.test(message)
+        ? "The receiver accepts changes for 15 minutes after it starts, and for 15 minutes after each save. Unplug it, plug it back in, then try again."
+        : message || "HTTP " + response.status;
     }
 
     async function saveWifi() {
@@ -1596,34 +1274,31 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       const password = $("wifiPasswordInput").value;
       const localOnly = $("wifiLocalOnlyInput").checked;
       if (!localOnly && !ssid) {
-        $("wifiNotice").textContent = "Network name is required.";
+        $("wifiNotice").textContent = "Enter the network name first.";
         return;
       }
-      $("wifiNotice").textContent = localOnly ? "Saving local-only mode. Receiver will reboot..." : "Saving WiFi. Receiver will reboot...";
-      const response = await fetch("/wifi", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ssid, password, localOnly })
-      });
-      if (!response.ok) {
-        $("wifiNotice").textContent = "Save failed: " + (await parseErrorText(response));
-        return;
+      $("wifiNotice").textContent = "Saving...";
+      try {
+        await postJson("/wifi", { ssid, password, localOnly });
+        $("wifiPasswordInput").value = "";
+        $("wifiNotice").textContent = localOnly
+          ? `Saved. The receiver is restarting. Join ${setupSsidName()} to reach it.`
+          : "Saved. The receiver is restarting. Put this phone back on your home WiFi and watch the receiver's screen for your plants.";
+      } catch (error) {
+        $("wifiNotice").textContent = "Not saved. " + error.message;
       }
-      $("wifiPasswordInput").value = "";
-      $("wifiNotice").textContent = localOnly
-        ? `Saved. The receiver is rebooting and will keep using ${setupSsidName()} for local editing.`
-        : "Saved. The receiver is rebooting. Reconnect your phone to home WiFi and watch the receiver screen for the plant dashboard.";
     }
 
     async function forgetWifi() {
-      $("wifiNotice").textContent = "Forgetting WiFi. Receiver will reboot into setup mode...";
-      const response = await fetch("/wifi", { method: "DELETE" });
-      if (!response.ok) {
-        $("wifiNotice").textContent = "Forget failed: " + (await parseErrorText(response));
-        return;
+      if (!confirm("Forget the home WiFi? The receiver restarts and stops uploading until you set up WiFi again.")) return;
+      $("wifiNotice").textContent = "Forgetting...";
+      try {
+        await postJson("/wifi", undefined, "DELETE");
+        $("wifiPasswordInput").value = "";
+        $("wifiNotice").textContent = `Forgotten. The receiver is restarting. Join ${setupSsidName()} to set up WiFi again.`;
+      } catch (error) {
+        $("wifiNotice").textContent = "Not changed. " + error.message;
       }
-      $("wifiPasswordInput").value = "";
-      $("wifiNotice").textContent = `Forgotten. After reboot, connect your phone to ${setupSsidName()} to set up WiFi again.`;
     }
 
     // Calendar-day phrasing for autoCal.lastWateredAtMs - informational only (see
@@ -1656,173 +1331,233 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       return Number.isFinite(days) && days > 0 ? Math.max(1, Math.min(60, Math.round(days))) : null;
     }
 
-    // "water in 4d" / "water in 5h" from the last detected watering; null when it is not known.
-    function waterTimerLeftText(days, autoCal) {
+    // Hours to the next watering for a card on the timer, from the last detected watering; null when
+    // that is not known or the time is up.
+    function waterTimerHoursLeft(days, autoCal) {
       let sinceH = null;
       if (autoCal.lastWateredAtMs != null && autoCal.lastWateredAtMs > 0) sinceH = (Date.now() - autoCal.lastWateredAtMs) / 3600000;
       else if (autoCal.daysSinceLastWatering != null && autoCal.daysSinceLastWatering >= 0) sinceH = autoCal.daysSinceLastWatering * 24;
       if (sinceH == null) return null;
       const left = days * 24 - sinceH;
-      if (!(left > 0)) return null;
-      return left < 24 ? "Water in " + Math.max(1, Math.ceil(left)) + "h" : "Water in " + Math.round(left / 24) + "d";
+      return left > 0 ? left : null;
     }
+
+    const plural = (n, word) => n + " " + word + (n === 1 ? "" : "s");
+
+    // "just now", "10 min", "3 h", "2 days"
+    function formatAge(ms) {
+      const minutes = Math.max(0, Number(ms)) / 60000;
+      if (minutes < 1) return "just now";
+      if (minutes < 60) return Math.floor(minutes) + " min";
+      if (minutes < 48 * 60) return Math.floor(minutes / 60) + " h";
+      return Math.floor(minutes / 1440) + " days";
+    }
+    const agoText = (ms) => formatAge(ms) + (Number(ms) < 60000 ? "" : " ago");
+
+    // What one card says. The states and their order are the physical display's (formatMoistureText() in the
+    // sketch), so the two never disagree about a plant.
+    function plantState(card) {
+      const reading = readings[card.sensor] || {};
+      const autoCal = reading.autoCal || null;
+      const autoEnabled = Boolean(card.moisture?.auto);
+      // Not learned yet? No percent, colour or advice: a manual range is not this pot's. With automatic learning off,
+      // the card's own dry and wet readings are the range.
+      const autoReady = Boolean(autoEnabled && autoCal && autoCal.ready);
+      const learning = autoEnabled && !autoReady;
+      const dry = autoReady ? autoCal.dryBound : Number(card.moisture?.dry ?? card.dry ?? 120);
+      const wet = autoReady ? autoCal.wetBound : Number(card.moisture?.wet ?? card.wet ?? 175);
+      // The receiver decides what is too old to act on (moistureStale(), which ignores failed measurements).
+      const stale = reading.moistureStale === true;
+      const percent = stale || learning ? null : pct(reading.moisture, dry, wet);
+      const region = autoReady && autoCal.region === true;
+      const waterNow = region && percent != null && percent < MOISTURE_WATER_LINE_PCT;
+      const timerDays = waterDaysFor(card);
+      const state = { value: "", word: true, caption: "", notes: [], percent, waterNow, stale, bar: null, region, tone: moistureFillClass(percent) };
+
+      if (reading.moisture == null) {
+        state.value = "Waiting";
+        state.notes.push("No reading since the receiver started. Probes report about every 10 minutes.");
+      } else if (stale) {
+        state.value = "No reading";
+        state.notes.push(reading.sensorFault ? "The probe reports a sensor fault"
+          : reading.moistureAgeMs - reading.ageMs > 60000 ? "Last good reading " + agoText(reading.moistureAgeMs)
+          : "The probe is out of range or its battery is empty");
+      } else if (autoEnabled && !autoReady && autoCal?.outOfSoil === true) {
+        state.value = "Not in soil";
+        state.notes.push("Put the probe in the pot to start");
+      } else if (autoEnabled && !autoReady && autoCal?.uncertain === true) {
+        state.value = "Uncertain";
+        state.notes.push("Clears by itself about 10 minutes after a restart, or at the next watering.");
+      } else if (learning) {
+        state.value = "Learning";
+        state.notes.push("Getting to know this pot. Water it soon after the probe goes in.");
+      } else {
+        const wateredNote = autoReady ? wateredAgoText(autoCal.lastWateredAtMs) : null;
+        const hoursLeft = timerDays && region && !waterNow ? waterTimerHoursLeft(timerDays, autoCal) : null;
+        // MSV4: the bar is water left itself, 0 to 100, with the reminder where the card's own setting puts it. When the
+        // reminder is on, the learned bounds carry only its state, so the number comes from the receiver's estimate.
+        const line = Number(reading.moistureScale) === 4 && region ? Number(autoCal.waterLeftLine) || null : null;
+        const measured = Number(autoCal?.receiverSlope?.waterLeft ?? NaN);
+        const left = !waterNow ? percent : Number.isFinite(measured) ? Math.max(0, Math.min(100, Math.round(measured))) : null;
+        if (hoursLeft != null) {
+          state.value = hoursLeft < 24 ? plural(Math.max(1, Math.ceil(hoursLeft)), "hour") : plural(Math.round(hoursLeft / 24), "day");
+          state.caption = "until watering";
+          state.bar = { width: 100 * hoursLeft / (timerDays * 24) };
+        } else if (waterNow) {
+          state.value = "Water now";
+          if (line && left != null) state.caption = left + "% left";
+          if (autoCal.soonerThanUsual === true) state.notes.push("Sooner than usual");
+        } else if (autoReady && percent != null) {
+          state.value = percent + "%";
+          state.word = false;
+          state.caption = Number(reading.moistureScale) === 4 ? "water left" : "moisture";
+        } else {
+          state.value = String(reading.moisture);
+          state.word = false;
+          state.caption = "moisture reading";
+        }
+        if (line) state.bar = { width: left ?? 0, line };
+        if (wateredNote) state.notes.push(wateredNote);
+        if (timerDays) state.notes.push("Timer: every " + plural(timerDays, "day"));
+        else if (line && !waterNow) state.notes.push("Reminder at " + line + "%");
+        if (autoReady && autoCal.dryBoundTrendingLower) state.notes.push("Its driest readings keep getting lower. Worth a look.");
+      }
+      // Nothing to draw: no reading, still learning, or a timer that has run out.
+      if (!state.bar && (percent == null || Number(reading.moistureScale) === 4)) state.bar = { width: autoReady || percent == null ? 0 : percent };
+      // An older probe's bar keeps the physical display's layout: a strip below the watering line for "drier than
+      // the line", because its percent counts down past zero.
+      if (!state.bar) state.bar = { width: barPercent(percent), line: MOISTURE_BAR_NEGATIVE_WIDTH_PCT, range: region };
+      state.steady = autoCal?.soonerThanUsual === true;
+      return state;
+    }
+
+    function moistureBar(state) {
+      const { width, line, range } = state.bar;
+      const rangeLow = barPercent(MOISTURE_DANGER_PCT);
+      return `<div class="bar"><div class="fill ${state.tone}${state.steady ? " steady" : ""}" style="width:${width.toFixed(1)}%"></div>` +
+        (line == null ? "" : `<div class="water-line" style="left:${line}%"></div>`) + "</div>" +
+        (range ? `<div class="water-now-range"><span style="left:${rangeLow}%;width:${barPercent(MOISTURE_WATER_LINE_PCT) - rangeLow}%"></span></div>` : "");
+    }
+
+    const cardName = (card) => card.plant || card.label || "Probe " + card.sensor;
 
     function renderStatus() {
       if (!config) return;
-      $("statusGrid").innerHTML = config.cards.map((card) => {
-        const reading = readings[card.sensor] || {};
-        const autoCal = reading.autoCal || null;
-        const autoEnabled = Boolean(card.moisture?.auto);
-        const temperatureCompensation = ["off", "learning", "active"].includes(
-          card.moisture?.temperatureCompensation)
-          ? card.moisture.temperatureCompensation
-          : "learning";
-        const battPct = reading.batteryPercent == null ? null : Number(reading.batteryPercent);
-
-        // Not enough history yet (see msv2_read_sensor_auto_calibration's ready gate)?
-        // Fall back to the manually-configured/preset range as a working estimate -
-        // unlike the old stale-scale bug, this range is on the CURRENT sensing scale
-        // (set by the user, or a preset, after today's calibration fixes), so it's a
-        // reasonable number to show rather than nothing. Once ready, the learned range
-        // takes over automatically.
-        const autoReady = Boolean(autoEnabled && autoCal && autoCal.ready);
-        const learning = autoEnabled && !autoReady;
-        const dry = autoReady ? autoCal.dryBound : Number(card.moisture?.dry ?? card.dry ?? 120);
-        const wet = autoReady ? autoCal.wetBound : Number(card.moisture?.wet ?? card.wet ?? 175);
-        // Once calibrated, show percent instead of the raw sensor value as a visual
-        // "calibration done" signal (mirrors the physical display - see
-        // docs/STATUS_HANDOFF.md's redesign item 5). moistPct is already signed (pct() is
-        // unclamped below zero) - metric()/barPercent() handle turning it into bar width.
-        // No percent, colour or advice from a reading too old to act on, as on the physical display:
-        // the receiver decides (moistureStale(), which ignores failed measurements); older firmware
-        // does not send it.
-        const moistureStale = reading.moistureStale === true;
-        // Not learned yet, or disturbed after learning (autoCal.uncertain): no percent, colour or
-        // advice, as on the physical display; a manual range is not this pot's.
-        const uncertain = autoEnabled && !autoReady && autoCal?.uncertain === true;
-        const outOfSoil = autoEnabled && !autoReady && autoCal?.outOfSoil === true;
-        const moistPct = moistureStale || learning ? null : pct(reading.moisture, dry, wet);
-        // A region-calibrated sensor (autoCal.region, the cloud's water-now region) says so below
-        // its watering line, as the physical display does (formatMoistureText() in the sketch).
-        const waterNow = autoReady && autoCal.region === true && moistPct != null && moistPct < MOISTURE_WATER_LINE_PCT;
-        // 2026-12-17: a card on the watering timer (moisture.waterDays) shows the time left to its next
-        // watering, from the last detected watering, as the physical display does (formatWaterTimer()).
-        const timerDays = waterDaysFor(card);
-        const timerLeft = timerDays && autoReady && autoCal.region === true && !waterNow ? waterTimerLeftText(timerDays, autoCal) : null;
-        const moistValueText = reading.moisture == null ? "--" : moistureStale ? "No recent reading" :
-          outOfSoil ? "Not in soil" : uncertain ? "Timing uncertain" : learning ? "Learning" : waterNow ? "Water now" :
-          timerLeft ? timerLeft : (autoReady && moistPct != null ? moistPct + "%" : String(reading.moisture));
-        const metricName = timerDays ? `Watering timer (every ${timerDays} d)` : learning && !outOfSoil ? "Moisture (learning)" : "Moisture";
-        const moistureMetric = metric(metricName, moistValueText, moistPct, false, true, autoReady && autoCal.region === true);
-        const wateredNote = autoReady ? (waterNow && autoCal.soonerThanUsual === true
-          ? "sooner than usual: " : "") + (wateredAgoText(autoCal.lastWateredAtMs) || "") || null : null;
-        const trendNote = autoReady && autoCal.dryBoundTrendingLower;
-        const tempCompState = reading.temperatureCompensation || null;
-        const tempCompNote = tempCompState && temperatureCompensation !== "off"
-          ? `Temperature correction: ${tempCompState.effectiveMode || "learning"} / ${Number(tempCompState.confidencePercent || 0)}% confidence / k=${Number(tempCompState.gainPerC || 0).toFixed(5)} / epoch ${Number(tempCompState.epoch || 0)}`
-          : null;
-
+      const states = config.cards.map((card) => ({ card, state: plantState(card), reading: readings[card.sensor] || {} }));
+      setHtml($("statusGrid"), states.map(({ card, state, reading }) => {
+        const battery = reading.batteryPercent == null ? null : Number(reading.batteryPercent);
+        const batteryClass = batteryFillClass(battery);
+        const alert = state.waterNow ? state.tone : "";
+        const notes = state.notes.join(" · ");
         return `
-          <article class="card">
+          <article class="card ${alert}">
             <div class="card-head">
-              <div>
-                <div class="name">${escapeHtml(card.plant || card.label || ("Probe " + card.sensor))}</div>
-                <div class="meta">Probe ${escapeHtml(card.sensor ?? "-")}${reading.rssi ? " / " + escapeHtml(reading.rssi) + " dBm" : ""}${wateredNote ? " · " + escapeHtml(wateredNote) : ""}</div>
-              </div>
-              <div class="art">${artPreview(card.art || "sprout_pot")}<span>${escapeHtml(labelFor(artOptions, card.art || "sprout_pot"))}</span></div>
+              <button type="button" class="name" data-sensor="${escapeAttr(card.sensor ?? "")}"><span>${escapeHtml(cardName(card))}</span></button>
+              <div class="meta">${reading.ageMs == null ? "Probe " + escapeHtml(card.sensor ?? "-") : escapeHtml(agoText(reading.ageMs))}</div>
+              <div class="level"><strong class="${state.word ? "word" : ""}">${escapeHtml(state.value)}</strong>${state.caption ? `<span>${escapeHtml(state.caption)}</span>` : ""}</div>
+              ${artPreview(card.art || "sprout_pot", "art")}
             </div>
-            ${moistureMetric}
-            ${tempCompNote ? `<div class="notice">${escapeHtml(tempCompNote)}</div>` : ""}
-            ${trendNote ? '<div class="notice warn">Dry range has been trending lower - may be worth a manual check.</div>' : ""}
-            ${metric("Battery", battPct == null ? "--%" : battPct + "%", battPct)}
+            ${moistureBar(state)}
+            ${notes ? `<div class="notice">${escapeHtml(notes.charAt(0).toUpperCase() + notes.slice(1))}</div>` : ""}
+            <div class="card-foot">
+              <span class="battery"><i class="${batteryClass}" style="width:${battery ?? 0}%"></i></span>
+              <span class="${batteryClass === "danger" ? "low" : ""}">${battery == null ? "Battery unknown" : batteryClass === "danger" ? "Battery low, " + battery + "%" : "Battery " + battery + "%"}</span>
+            </div>
           </article>
         `;
-      }).join("");
-    }
+      }).join(""));
 
-    function metric(name, value, percent, forceDanger, isMoisture = false, markRange = false) {
-      const fill = forceDanger ? "danger" : (isMoisture ? moistureFillClass(percent) : batteryFillClass(percent));
-      // Moisture's percent is signed/unclamped-below-zero (see pct()'s comment) - the bar
-      // itself can't render negative width, so route it through barPercent() first. Battery
-      // has no such extension, so its already-0-100 percent is used directly.
-      const width = percent == null ? 0 : (isMoisture ? barPercent(percent) : percent);
-      // The marker sits at a fixed visual position (MOISTURE_BAR_NEGATIVE_WIDTH_PCT of the
-      // bar's width) - the same position barPercent(0) computes - not at MOISTURE_WATER_LINE_PCT
-      // itself, which is now the alert-threshold VALUE (0), not a bar position.
-      const waterLine = isMoisture ? `<div class="water-line" style="left:${MOISTURE_BAR_NEGATIVE_WIDTH_PCT}%"></div>` : "";
-      const rangeLow = barPercent(MOISTURE_DANGER_PCT);
-      const waterNowRange = markRange ? `<div class="water-now-range"><span style="left:${rangeLow}%;width:${barPercent(MOISTURE_WATER_LINE_PCT) - rangeLow}%"></span></div>` : "";
-      return `
-        <div class="metric">
-          <div class="metric-row"><span>${name}</span><strong>${escapeHtml(value)}</strong></div>
-          <div class="bar"><div class="fill ${fill}" style="width:${width}%"></div>${waterLine}</div>${waterNowRange}
-        </div>
-      `;
+      const named = (list) => list.map(({ card }) => cardName(card)).join(", ");
+      const thirsty = states.filter(({ state }) => state.waterNow);
+      const silent = states.filter(({ state }) => state.stale);
+      const heard = states.some(({ reading }) => reading.moisture != null);
+      const known = states.some(({ state }) => state.percent != null);
+      const summary = $("statusSummary");
+      summary.classList.toggle("warn", thirsty.length > 0);
+      setHtml(summary, !states.length ? "No plants yet<small>Add one in Setup.</small>"
+        : (thirsty.length ? "Water now: " + escapeHtml(named(thirsty))
+          : known ? "Nothing needs water right now" : heard ? "No watering advice yet" : "Waiting for the probes") +
+          (silent.length ? `<small>No recent reading from ${escapeHtml(named(silent))}</small>` : ""));
     }
 
     function renderDiagnostics() {
       if (!config) return;
-      const seen = new Set();
-      const rows = [];
-      config.cards.forEach((card) => {
-        if (card.sensor) {
-          seen.add(Number(card.sensor));
-          rows.push(diagnosticCard(card, readings[card.sensor] || {}));
-        }
-      });
+      const cards = config.cards.filter((card) => card.sensor);
+      const seen = new Set(cards.map((card) => Number(card.sensor)));
       Object.values(readings).forEach((reading) => {
-        if (!seen.has(Number(reading.sensor))) {
-          rows.push(diagnosticCard({ sensor: reading.sensor, plant: "Unassigned" }, reading));
-        }
+        if (!seen.has(Number(reading.sensor))) cards.push({ sensor: reading.sensor, plant: "Not on a card" });
       });
-      $("diagnosticsList").innerHTML = rows.length ? rows.join("") : `<div class="notice">No probe readings yet.</div>`;
+      setHtml($("diagnosticsList"), cards.map((card) => diagnosticCard(card, readings[card.sensor])).join("") ||
+        `<p class="notice">No probes heard yet.</p>`);
     }
 
     function diagnosticCard(card, reading) {
-      const rssi = Number(reading.rssi);
-      const quality = signalQuality(rssi);
-      const received = Number(reading.received ?? 0);
-      const missed = Number(reading.missedTotal ?? 0);
-      const expected = received + missed;
-      const loss = expected > 0 ? (missed * 100 / expected).toFixed(2) + "%" : "--";
-      return `
-        <article class="diag-card">
+      const head = (quality) => `
           <div class="diag-head">
-            <div class="diag-title">${escapeHtml(card.plant || ("Probe " + card.sensor))}</div>
+            <div class="diag-title">${escapeHtml(cardName(card))}<small>Probe ${escapeHtml(card.sensor)}</small></div>
             <span class="pill ${quality.className}">${quality.label}</span>
-          </div>
+          </div>`;
+      if (!reading) return `<article class="panel">${head({ label: "Not heard yet", className: "" })}</article>`;
+      const missed = Number(reading.missedTotal ?? 0);
+      const mv = Number(reading.raw?.batteryMv);
+      const quality = reading.sensorFault ? { label: "Sensor fault", className: "bad" }
+        : reading.moistureStale ? { label: "Silent", className: "bad" } : signalQuality(Number(reading.rssi));
+      // Heard, but its last good measurement is older than its last packet: it is repeating or failing.
+      const repeat = reading.measurementAgeMs != null && (reading.measurementAgeAtLeast || reading.measurementAgeMs - reading.ageMs > 60000)
+        ? `<p class="notice" style="margin-top:8px">Last new measurement ${reading.measurementAgeAtLeast ? "over " : ""}${escapeHtml(agoText(reading.measurementAgeMs))}</p>` : "";
+      return `
+        <article class="panel">${head(quality)}
           <div class="diag-grid">
-            ${diagCell("Probe", card.sensor || "--")}
-            ${diagCell("RSSI", Number.isFinite(rssi) ? rssi + " dBm" : "--")}
-            ${diagCell("Age", reading.ageMs == null ? "--" : formatAge(reading.ageMs))}
-            ${reading.measurementAgeMs == null ? "" : diagCell("Measured", (reading.measurementAgeAtLeast ? "over " : "") + formatAge(reading.measurementAgeMs))}
-            ${diagCell("Wake", reading.wake ?? "--")}
-            ${diagCell("Received", reading.received ?? "--")}
-            ${diagCell("Missed", reading.missedTotal ?? "--")}
-            ${diagCell("Loss", loss)}
-            ${diagCell("Battery", reading.batteryPercent == null ? "--" : reading.batteryPercent + "%")}
-          </div>
+            ${diagCell("Signal", reading.rssi == null ? "--" : reading.rssi + " dBm")}
+            ${diagCell("Last heard", formatAge(reading.ageMs))}
+            ${diagCell("Battery", mv > 0 ? (mv / 1000).toFixed(2) + " V" : reading.batteryPercent == null ? "--" : reading.batteryPercent + "%")}
+            ${diagCell("Missed", missed + " of " + (Number(reading.received ?? 0) + missed))}
+          </div>${repeat}
         </article>
       `;
     }
 
     function diagCell(label, value) {
-      return `<div class="diag-cell"><div class="diag-label">${label}</div><div class="diag-value">${escapeHtml(value)}</div></div>`;
+      return `<div><div class="diag-value">${escapeHtml(value)}</div><div class="diag-label">${label}</div></div>`;
     }
 
     function signalQuality(rssi) {
-      if (!Number.isFinite(rssi)) return { label: "No Data", className: "" };
+      if (!Number.isFinite(rssi)) return { label: "No data", className: "" };
       if (rssi >= -75) return { label: "Strong", className: "good" };
       if (rssi >= -90) return { label: "Usable", className: "warn" };
       return { label: "Weak", className: "bad" };
     }
 
-    function formatAge(ms) {
-      const seconds = Math.max(0, Math.round(Number(ms) / 1000));
-      if (seconds < 60) return seconds + "s";
-      const minutes = Math.floor(seconds / 60);
-      const rem = seconds % 60;
-      return minutes + "m " + rem + "s";
+    // The receiver's own state, read when Diagnostics opens. /bench-data is the one small answer that carries the
+    // receiver's clock (nowMs), which turns the cloud's "milliseconds after boot" times into ages.
+    async function loadReceiver() {
+      const read = async (path) => { try { return await getJson(path); } catch (error) { return {}; } };
+      const device = await read("/device");
+      const cloud = await read("/cloud");
+      const wifi = await read("/wifi");
+      const clock = await read("/bench-data");
+      const upload = cloud.upload || {};
+      const sinceBoot = (ms) => (Number(clock.nowMs) - Number(ms) + 4294967296) % 4294967296;   // millis() wraps at 2^32
+      const uploaded = Number(upload.lastSuccessMs) > 0 && Number.isFinite(clock.nowMs) ? sinceBoot(upload.lastSuccessMs) : null;
+      const health = device.health || {};
+      const meta = config?._meta || {};
+      const kb = (bytes) => Math.round(Number(bytes) / 1024) + " KB";
+      const facts = [
+        ["Software", (device.build || "--").replace(/^Treebeard runtime build /, "")],
+        ["WiFi", wifi.connectedSsid ? `${wifi.connectedSsid}, ${wifi.rssi} dBm` : "Not connected"],
+        ["Address", wifi.ip ? "http://" + wifi.ip : "--"],
+        ["Cloud", !cloud.enabled ? "Not set up yet" : uploaded == null ? "No upload yet" : "Last upload " + agoText(uploaded)],
+        ["Waiting to upload", plural(Number(upload.historyQueue?.queued ?? 0), "reading")],
+        ["Free memory", health.freeHeapNowBytes ? `${kb(health.freeHeapNowBytes)}, lowest ${kb(health.minFreeHeapEverBytes)}` : "--"],
+        ["Last restart", health.resetReason || "--"],
+        ["Settings", `Version ${meta.version ?? "--"}, from ${meta.updatedBy === "receiver-local" ? "this page" : meta.updatedBy || "unknown"}`],
+      ];
+      setHtml($("receiverFacts"), facts.map(([name, value]) => `<dt>${name}</dt><dd>${escapeHtml(value)}</dd>`).join(""));
+      $("cloudNotice").textContent = [
+        cloud.enabled === false ? "Cloud upload sets itself up once the receiver is on home WiFi." : "",
+        upload.lastError ? "Last upload problem: " + upload.lastError + "." : "",
+        cloud.configPull?.lastError ? "Last settings check: " + cloud.configPull.lastError + "." : "",
+      ].filter(Boolean).join(" ");
     }
 
     function niceHistoryStep(rough) {
@@ -1834,32 +1569,55 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
 
     function formatHistoryValue(v, unit) {
       if (v == null) return "--";
-      const rounded = Math.round(v * 10) / 10;
-      return unit === "%" ? rounded.toFixed(0) + "%" : rounded.toLocaleString() + " " + unit;
+      if (unit === "%") return Math.round(v) + "%";
+      return (Math.abs(v) >= 1000 ? Math.round(v) : Math.round(v * 10) / 10).toLocaleString() + (unit ? " " + unit : "");
     }
 
-    const ONE_DAY_MS = 24 * 60 * 60 * 1000;
-
-    // Time-only x-axis labels ("6:11 PM") are fine for the 6h/24h ranges but meaningless
-    // once a range spans multiple days - the same time-of-day appears many times with no
-    // way to tell which day it was. Add date context once the visible window is wide enough
-    // that it matters, and drop to date-only once time-of-day precision isn't useful anymore.
-    function formatHistoryTick(t, spanMs) {
-      const date = new Date(t);
-      if (spanMs > 10 * ONE_DAY_MS) {
-        return date.toLocaleDateString([], { month: "numeric", day: "numeric" });
-      }
-      if (spanMs > 1.5 * ONE_DAY_MS) {
-        return (
-          date.toLocaleDateString([], { weekday: "short" }) +
-          " " +
-          date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
-        );
-      }
-      return date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    // A y-axis label: whole numbers when the grid step is 1 or more, otherwise as many decimals as the step needs, so
+    // a chart spanning less than a few units does not label every line with the same rounded number.
+    function formatHistoryAxis(v, step, unit) {
+      if (Math.abs(v) < step / 1000) v = 0;   // never "-0"
+      if (step >= 1000 && v) return (v / 1000).toLocaleString() + "k";
+      const decimals = step >= 1 ? 0 : Math.min(4, Math.ceil(-Math.log10(step) - 1e-9));
+      return v.toLocaleString([], { minimumFractionDigits: decimals, maximumFractionDigits: decimals }) + (unit === "%" ? "%" : "");
     }
 
-    // Battery History defaults to the familiar derived percentage, but MSV3 rows retain the
+    function formatHistoryTime(t) {
+      return new Date(t).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+    }
+
+    // Tick times on whole local hours, midnights or months, so a tick is the same round moment on every chart. A range of
+    // several days is labelled by date: "6:11 PM" alone does not say which day it was.
+    function historyTicks(from, until, maxTicks) {
+      const span = until - from, DAY = 86400000;
+      const ticks = [];
+      const collect = (start, advance, label) => {
+        for (const d = start; d.getTime() <= until; advance(d)) {
+          if (d.getTime() >= from) ticks.push({ t: d.getTime(), label: label(d) });
+        }
+      };
+      const midnight = new Date(from);
+      midnight.setHours(0, 0, 0, 0);
+      const date = (d) => d.toLocaleDateString([], { month: "short", day: "numeric" });
+      const minutes = [5, 10, 15, 30, 60, 120, 180, 360, 720].find((m) => span / (m * 60000) <= maxTicks);
+      if (minutes) {
+        collect(midnight, (d) => d.setMinutes(d.getMinutes() + minutes), (d) => d.getHours() + d.getMinutes() === 0 ? date(d)
+          : d.toLocaleTimeString([], minutes < 60 ? { hour: "numeric", minute: "2-digit" } : { hour: "numeric" }));
+        return ticks;
+      }
+      const days = [1, 2, 3, 4, 7, 10, 14].find((n) => span / (n * DAY) <= maxTicks);
+      if (days) {
+        if (midnight.getTime() < from) midnight.setDate(midnight.getDate() + 1);
+        collect(midnight, (d) => d.setDate(d.getDate() + days), date);
+        return ticks;
+      }
+      const months = [1, 2, 3, 6, 12].find((n) => span / (n * 30 * DAY) <= maxTicks) || 12;
+      midnight.setDate(1);
+      collect(midnight, (d) => d.setMonth(d.getMonth() + months), (d) => d.toLocaleDateString([], d.getMonth() === 0 ? { month: "short", year: "numeric" } : { month: "short" }));
+      return ticks;
+    }
+
+    // Battery History defaults to the familiar derived percentage, but MSV3 and MSV4 rows retain the
     // probe's direct ADC millivolts too. Remember the choice so repeated charger checks open in the same unit.
     const BATTERY_HISTORY_UNIT_STORAGE_KEY = "msv2.historyBatteryUnit.v1";
     let batteryHistoryUnit = "percent";
@@ -1959,21 +1717,14 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     }
 
     // bare_tank_fdc_counts on an MSV4 row: bits 0-15 Cm in 0.1 pF, bits 16-23 Cp in 0.1 pF,
-    // bits 24-31 fit RMS residual in 1e-4 of drive, bits 32-47 Cd in 0.01 pF. Cp and Cd are each
-    // 0 when the probe's firmware did not send them (Cp until application 262150, Cd from 262152).
-    // Division, not bit operators: the word exceeds JavaScript's 32-bit signed range.
+    // bits 24-31 fit RMS residual in 1e-4 of drive, bits 32-47 Cd in 0.01 pF (0 when the probe's firmware did not
+    // send it, before application 262152). Division, not bit operators: the word exceeds JavaScript's 32-bit range.
     function msv4Diagnostics(row) {
       if (!isMsv4Row(row) || row.bare_tank_fdc_counts == null) return null;
       const word = Number(row.bare_tank_fdc_counts);
       if (!Number.isInteger(word) || word < 0 || word > 0xFFFFFFFFFFFF) return null;
-      const cpDeciPf = Math.floor(word / 65536) % 256;
       const cdCentiPf = Math.floor(word / 4294967296) % 65536;
-      return {
-        cmPf: (word % 65536) / 10,
-        cpPf: cpDeciPf ? cpDeciPf / 10 : null,
-        residualPercent: (Math.floor(word / 16777216) % 256) / 100,
-        cdPf: cdCentiPf ? cdCentiPf / 100 : null,
-      };
+      return { cmPf: (word % 65536) / 10, cdPf: cdCentiPf ? cdCentiPf / 100 : null };
     }
 
     // True when the probe reported its ceiling: nothing was conducting between the plates
@@ -2007,116 +1758,6 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       return rsoil * factor;
     }
 
-    // EXPERIMENTAL moisture reading (2026-10-10): the capacitance the soil couples to the blade,
-    // Cm + Cd minus the same probe's Cd in air, in pF. Zero in air. Unlike the moisture number it
-    // is not made from the soil's resistance, which follows temperature. Not yet tested against
-    // a watering: MSV4/docs/MSV4_EXPERIMENTAL_MOISTURE_2026-10-10.md.
-    // Cd is the node capacitance minus the Cp that boot runs on, so an air value belongs to one
-    // boot of one probe, and every boot gets its own entry: a reading from a boot with no entry
-    // gets no value. The same table is AIR_BASELINES in
-    // MSV4/scripts/msv4_experimental_moisture.py; verify_msv4_history_decode.mjs compares them.
-    const MSV4_AIR_BASELINES = [
-      { sensor: 10, boot: "2026-10-08T21:47:10-07:00", cdAirPf: 13.72, cpPf: 8.69, rsOhm: 1000 },
-      { sensor: 10, boot: "2026-10-08T22:07:55-07:00", cdAirPf: 13.72, cpPf: 8.69, rsOhm: 1000 },
-      { sensor: 10, boot: "2026-10-11T11:52:48-07:00", cdAirPf: 13.72, cpPf: 8.69, rsOhm: 1000 },
-      { sensor: 10, boot: "2026-10-11T13:03:43-07:00", cdAirPf: 13.72, cpPf: 8.69, rsOhm: 1000 },
-      { sensor: 10, boot: "2026-10-11T20:39:37-07:00", cdAirPf: 13.72, cpPf: 8.69, rsOhm: 1000 },
-      { sensor: 11, boot: "2026-10-13T22:47:17-07:00", cdAirPf: 13.52, cpPf: 8.74, rsOhm: 3300 },
-      { sensor: 11, boot: "2026-10-14T11:38:16-07:00", cdAirPf: 13.52, cpPf: 8.74, rsOhm: 3300 },
-      { sensor: 11, boot: "2026-10-14T23:28:49-07:00", cdAirPf: 13.74, cpPf: 8.74, rsOhm: 3300 },
-      { sensor: 11, boot: "2026-10-15T17:35:51-07:00", cdAirPf: 13.74, cpPf: 8.74, rsOhm: 3300 },
-      { sensor: 11, boot: "2026-10-15T20:16:38-07:00", cdAirPf: 13.74, cpPf: 8.74, rsOhm: 3300 },
-      // Board 5 at the final R15 5.6 kohm, a 10-minute build (one wake per reading); Cp not read.
-      { sensor: 14, boot: "2026-12-04T15:06:51-08:00", cdAirPf: 23.97, cpPf: null, rsOhm: 5600, wakePeriodMs: 600000 },
-      // Boards 1-3, sealed, at 5.6 kohm on the 10-minute build: overnight in air on the desk, 2026-12-12/13.
-      { sensor: 10, boot: "2026-12-12T22:20:04-08:00", cdAirPf: 15.20, cpPf: 8.99, rsOhm: 5600, wakePeriodMs: 600000 },
-      { sensor: 11, boot: "2026-12-12T21:40:41-08:00", cdAirPf: 15.13, cpPf: 8.92, rsOhm: 5600, wakePeriodMs: 600000 },
-      { sensor: 12, boot: "2026-12-12T22:04:31-08:00", cdAirPf: 15.22, cpPf: 8.86, rsOhm: 5600, wakePeriodMs: 600000 },
-    ];
-    // rsOhm is R15 for that boot: board 1's 1 kohm and board 2's 3.3 kohm periods; every board has
-    // had 5.6 kohm since 2026-11-21 (the final configuration), MSV4_FITTED_RS_OHM below.
-    // Which boot a reading belongs to comes from the reading: the probe counts one wake a minute
-    // from 1 at boot, so its boot began (wake - 1) minutes earlier. An entry is that boot's when
-    // it starts within two minutes of that, plus 0.2 % of the time since (the probe's clock is
-    // an RC oscillator).
-    const MSV4_WAKE_PERIOD_MS = 60000;
-    const MSV4_BOOT_MATCH_MS = 120000;
-    const MSV4_BOOT_MATCH_PER_UPTIME = 0.002;
-
-    // The entry for the boot this row was taken on, or null.
-    function msv4BootEntry(row, sensor) {
-      const wake = Number(row?.wake);
-      if (row == null || row.received_at == null || !Number.isInteger(wake) || wake < 1) return null;
-      const receivedMs = new Date(row.received_at).getTime();
-      let baseline = null;
-      let nearestMs = Infinity;
-      for (const entry of MSV4_AIR_BASELINES) {
-        // A 10-minute build counts one wake per reading, so its boot lies further back.
-        const uptimeMs = (wake - 1) * (entry.wakePeriodMs ?? MSV4_WAKE_PERIOD_MS);
-        const slackMs = MSV4_BOOT_MATCH_MS + MSV4_BOOT_MATCH_PER_UPTIME * uptimeMs;
-        const offMs = Math.abs(Date.parse(entry.boot) - (receivedMs - uptimeMs));
-        if (entry.sensor === Number(sensor) && offMs <= slackMs && offMs < nearestMs) {
-          baseline = entry;
-          nearestMs = offMs;
-        }
-      }
-      return baseline;
-    }
-
-    function msv4SoilCoupledPf(row, sensor) {
-      const fitted = msv4Diagnostics(row);
-      const baseline = msv4BootEntry(row, sensor);
-      if (fitted == null || fitted.cdPf == null || baseline == null) return null;
-      // An open reading has no Cm. Negative values are kept: below the air value is information.
-      const cmPf = msv4IsOpen(row) ? 0 : fitted.cmPf;
-      return Math.round((cmPf + fitted.cdPf - baseline.cdAirPf) * 100) / 100;
-    }
-
-    // The fit residual as a share of what the electrodes add to the sweep (2026-10-10). The
-    // probe sends its residual as a share of the DRIVE; a wetter medium loads the node harder, so
-    // the response being fitted is larger and the same proportional misfit is a larger number.
-    // This divides by the size of that response: the rms, over the sweep's eight frequencies, of
-    // the fitted transfer minus the transfer with the electrodes switched out (Cp alone).
-    // Rs is the boot's R15 (the probe sketch's SPEC_RS, default MSV4_FITTED_RS_OHM); the clock and
-    // divisors are its FE_CLOCK_HZ and SPEC_N; relative_residual_percent() in
-    // MSV4/scripts/msv4_experimental_moisture.py is the same sum.
-    const MSV4_FITTED_RS_OHM = 5600;
-    const MSV4_SWEEP_CLOCK_HZ = 16000000;
-    const MSV4_SWEEP_DIVISORS = [64, 48, 32, 24, 16, 12, 8, 6];
-    // Of the drive: below this the electrodes add nothing to take a share of.
-    const MSV4_SIGNAL_FLOOR = 0.001;
-
-    function msv4RelativeResidualPercent(row, sensor) {
-      const fitted = msv4Diagnostics(row);
-      const baseline = msv4BootEntry(row, sensor);
-      if (fitted == null || fitted.cdPf == null || baseline == null || baseline.cpPf == null) return null;
-      const rsoil = msv4IsOpen(row) ? null : msv4RsoilOhm(row);
-      const rs = baseline.rsOhm ?? MSV4_FITTED_RS_OHM;
-      const cpF = baseline.cpPf * 1e-12;
-      let total = 0;
-      for (const divisor of MSV4_SWEEP_DIVISORS) {
-        const w = 2 * Math.PI * MSV4_SWEEP_CLOCK_HZ / divisor;
-        let g = 0;
-        let b = w * (fitted.cdPf * 1e-12 + cpF);
-        if (rsoil != null && fitted.cmPf > 0) {
-          const x = 1 / (w * fitted.cmPf * 1e-12);   // the branch is rsoil - jx
-          g = rsoil / (rsoil * rsoil + x * x);
-          b += x / (rsoil * rsoil + x * x);
-        }
-        // H = 1 / (dr + j di), with the electrodes; 1 / (1 + j d0) without.
-        const dr = 1 + rs * g;
-        const di = rs * b;
-        const d0 = rs * w * cpF;
-        const m = dr * dr + di * di;
-        const m0 = 1 + d0 * d0;
-        const re = dr / m - 1 / m0;
-        const im = -di / m + d0 / m0;
-        total += re * re + im * im;
-      }
-      const signal = Math.sqrt(total / MSV4_SWEEP_DIVISORS.length);
-      return signal > MSV4_SIGNAL_FLOOR ? Math.round(fitted.residualPercent / signal * 100) / 100 : null;
-    }
-
     // Battery percent, one point per reading, from that reading's own voltage. 2026-12-24 (maintainer: "remove the
     // smoothed curves in the history tab"): nothing in History is averaged across readings. Rows with no stored voltage
     // (before migration 032, or a probe on the old packet format) show the percent the receiver stored.
@@ -2145,7 +1786,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     // Rows from the most recent loadHistory() fetch, cached so the battery %/mV switch redraws with no refetch.
     let lastHistoryRows = [];
     // The probe those rows belong to. The selector can already show another one while its rows
-    // are still loading, and the experimental MSV4 reading needs the probe's own air value.
+    // are still loading, and the reminder line belongs to the probe the rows came from.
     let lastHistorySensor = null;
     // 2026-12-24 (maintainer: "the x axis does not line up on all the plots"): the one time axis every History chart
     // draws on, so the same moment sits at the same place on all of them. loadHistoryInner() sets it with the rows.
@@ -2180,12 +1821,12 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       const line = reminderLineFor(lastHistorySensor);
       $("historyReminderHelp").textContent = line == null
         ? "This plant is on a watering timer. Its reminder counts days since watering, not water left."
-        : "The receiver reminds you at " + line + "% water left or less. The reminder stays on until watering. The history estimate can differ slightly because it uses uploaded readings.";
-      const detail = (p) => (p.steps || []).map(k => "step: " + (WATER_LEFT_STEP_TEXT[k] || k)).join(" · ");
-      renderHistoryChart("historyWaterLeftChart", "historyWaterLeftTooltip", "historyWaterLeftLatest", points, "#257de0", "%", {
-        maxGapMs: 3600000, detail, markers, unclamped: true, dayTicks: true,
+        : "The dashed line is the reminder. The receiver says WATER NOW at " + line + "% or less, and keeps saying it until watering. This chart can differ slightly from the card because it uses uploaded readings.";
+      const detail = (p) => (p.steps || []).map(k => WATER_LEFT_STEP_TEXT[k] || k).join(" · ");
+      renderHistoryChart("WaterLeft", points, HISTORY_COLORS.water, "%", {
+        maxGapMs: 3600000, detail, markers, tank: true, tall: true, dayTicks: true,
         refLines: line == null ? [] : [{ v: line, label: "Reminder " + line + "%" }],
-        emptyText: series == null ? "Water-left history unavailable." : "No estimate yet. A new probe needs at least 12 hours in soil.",
+        emptyText: series == null ? "Water left is unavailable right now." : "No estimate yet. A new probe needs at least 12 hours in soil.",
       });
     }
 
@@ -2197,10 +1838,6 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       if (!isMsv4) return;
       const points = (series || []).filter(p => p.t >= from && p.t <= until && p.ratio != null)
         .map(p => ({ ...p, v: 100 * p.ratio }));
-      const detail = (p) => [
-        p.left == null ? null : "water left " + Math.round(p.left) + " %",
-        "Drying speed is informational",
-      ].filter(Boolean).join(" · ");
       // 2026-12-17 (maintainer): the break after each watering is the settling period. The rule has no drying speed
       // until it has two days to compare: its first point is 48 h after the watering (drying-history.ts). Shade
       // each cycle mark up to its first plotted point, or 48 h, whichever comes first.
@@ -2213,162 +1850,61 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       }).filter(b => b.to > b.from);
       const lastMark = marks.length ? marks[marks.length - 1] : null;
       const settlingNow = lastMark && !points.some(p => p.t > lastMark.t) && until - lastMark.t < settleMs;
-      const settleEnd = settlingNow ? new Date(lastMark.t + settleMs).toLocaleString([], {
-        weekday: "short", hour: "numeric", minute: "2-digit" }) : "";
-      renderHistoryChart("historyDryingChart", "historyDryingTooltip", "historyDryingLatest", points, "#a78bfa", "%", {
-        maxGapMs: 3600000, detail, markers, unclamped: true, bands,
-        emptyText: series == null ? "Drying-speed history unavailable."
+      renderHistoryChart("Drying", points, HISTORY_COLORS.drying, "%", {
+        maxGapMs: 3600000, markers, tank: true, tall: true, bands,
+        emptyText: series == null ? "Drying speed is unavailable right now."
           : settlingNow ? "Learning how fast the soil dries."
           : "No speed recorded here. The first takes about 2 days after a watering.",
       });
       $("historyDryingSignal").textContent = settlingNow
-        ? "Drying speed expected " + settleEnd + "."
-        : points.length ? detail(points[points.length - 1]) : "";
+        ? "Next drying speed: " + new Date(lastMark.t + settleMs).toLocaleString([], { weekday: "long", hour: "numeric", minute: "2-digit" }) + "."
+        : "";
+      $("historyDryingSignal").classList.toggle("hidden", !settlingNow);
     }
 
-    // FDC2214 DATA is proportional to 1/sqrt(L*C)/fref. Connected and bare readings in one
-    // packet use the same FDC, reference clock, inductor and close-in-time thermal state, so
-    // (Dbare/Dconnected)^2 estimates Cconnected/Cbare. Subtracting one reports the connected
-    // electrode/soil contribution relative to the bare tank. Keeping this dimensionless avoids
-    // a window-dependent baseline and preserves the exact sign: larger means more capacitance
-    // and therefore wetter. This is reference normalization, not calibrated soil-water percent.
-    function msv3ReferenceExcessPercent(row) {
-      if (!row) return null;
-      // An MSV4 row (moisture_scale 4) holds a resistance and a packed diagnostics word in these
-      // two columns. Written out rather than calling isMsv4Row(): this function is evaluated on
-      // its own by verify_msv3_reference_compensation.mjs and must not need the rest of the page.
-      if (Number(row.moisture_scale) === 4) return null;
-      const connected = Number(row.raw_fdc_counts);
-      const bare = Number(row.bare_tank_fdc_counts);
-      const maxFdcCount = 0x0FFFFFFF;
-      if (!Number.isInteger(connected) || connected <= 0 || connected > maxFdcCount) return null;
-      if (!Number.isInteger(bare) || bare <= 0 || bare > maxFdcCount) return null;
-      const ratio = bare / connected;
-      const excessPercent = (ratio * ratio - 1) * 100;
-      return Number.isFinite(excessPercent) ? excessPercent : null;
-    }
-
-    function msv3TemperatureCompensatedExcessPercent(row) {
-      if (!row || row.temperature_compensated_log_ratio_ppm == null) return null;
-      const ppm = Number(row.temperature_compensated_log_ratio_ppm);
-      if (!Number.isInteger(ppm) || ppm < 0 || ppm > 655340) return null;
-      const excessPercent = Math.expm1(ppm / 1000000) * 100;
-      return Number.isFinite(excessPercent) ? excessPercent : null;
-    }
-
-    const TEMPERATURE_COMPENSATION_MAX_CONNECTED_STEP_FRACTION = 0.03;
-    const TEMPERATURE_COMPENSATION_MAX_BARE_STEP_FRACTION = 0.0035;
-
-    // The probe's wake counter is 3 bytes on the wire (see the sketch's advertising layout), so
-    // it wraps at 2^24. At the ~70 s advertise cadence that is roughly 37 years away, but the
-    // wrap still has to be distinguished from a restart or the chart would split once, wrongly,
-    // at a moment nobody would ever debug.
-    const WAKE_COUNTER_MODULUS = 16777216;
-
-    // Are these two history rows CONSECUTIVE probe wakes?
-    //
-    // This question is the whole fix. The receiver detects an epoch boundary by comparing each
-    // observation against the one immediately before it, using per-sample thresholds (3% of the
-    // connected count, 0.35% of the bare reference). The client used to apply those same
-    // per-sample thresholds to whatever rows it happened to be holding -- and for any range long
-    // enough to engage server-side sampling, those rows are K observations apart.
-    //
-    // Measured with an oracle running both algorithms over the same 600-wake trace, with an
-    // ordinary gradual watering at 0.8% per wake (below this repo's own measured per-watering
-    // step, and far below the 3% threshold, so the receiver correctly saw ONE epoch):
-    //     sampleEvery=1  -> client agreed, 600 of 600 points plotted
-    //     sampleEvery=5  -> false split, 1 of 120 points plotted
-    //     sampleEvery=10 -> false split, 1 of 60 points plotted
-    // Because the loop below keeps only the LAST boundary and slices from it, a single spurious
-    // step anywhere near the end of the window collapses the entire chart to a handful of points.
-    // That is a real, intermittent, range-dependent disappearance of the compensated chart.
-    //
-    // Gating on sampleEvery === 1 would not be enough: an unsampled window can still be missing
-    // rows (an upload gap, a dropped advertisement, a row whose compensated value was invalid).
-    // Adjacency has to be PROVEN, and `wake` proves it -- the same counter the receiver itself
-    // uses. Modular arithmetic so a wrap reads as adjacent rather than as a 16-million-wake gap.
-    function consecutiveWakes(previous, current) {
-      const a = Number(previous?.wake);
-      const b = Number(current?.wake);
-      if (!Number.isFinite(a) || !Number.isFinite(b)) return false;
-      return ((b - a) % WAKE_COUNTER_MODULUS + WAKE_COUNTER_MODULUS) % WAKE_COUNTER_MODULUS === 1;
-    }
-
-    // The receiver resets its compensation epoch on `wake < previous.wake` -- a probe restart,
-    // which re-seeds gainPerC, referenceTempC and the slow moisture baseline from defaults. That
-    // happens on every OTA, every watchdog reset, and every boot-guard DFU escape, and the client
-    // never used to notice: the counts either side of a restart are nearly identical (same soil,
-    // same electrode), so both step tests pass and two different models were charted as one epoch.
-    // Mirrors the receiver EXACTLY -- `wake < previous.wake`, with no special case for the 2^24
-    // counter wrap. The receiver has no wrap exclusion either, so at a wrap it does reset the
-    // compensation epoch; excluding the wrap here to be "more correct" would make the chart
-    // disagree with the model that actually produced the numbers. Equivalence with the receiver
-    // is the property worth having, and a spurious epoch reset ~37 years in is harmless anyway.
-    function probeRestarted(previous, current) {
-      const a = Number(previous?.wake);
-      const b = Number(current?.wake);
-      if (!Number.isFinite(a) || !Number.isFinite(b)) return false;
-      return b < a;
-    }
-
-    function latestTemperatureCompensationEpochRows(rows) {
-      const candidates = rows.filter((row) =>
-        msv3TemperatureCompensatedExcessPercent(row) != null);
-      let epochStart = 0;
-      for (let index = 1; index < candidates.length; index++) {
-        const previous = candidates[index - 1];
-        const current = candidates[index];
-        const versionChanged = Number(previous.temperature_compensation_model_version) !==
-          Number(current.temperature_compensation_model_version);
-
-        // Only meaningful between consecutive wakes; see consecutiveWakes() above.
-        let steppedApart = false;
-        if (consecutiveWakes(previous, current)) {
-          const connectedStep = Number(previous.raw_fdc_counts) > 0 && Number(current.raw_fdc_counts) > 0
-            ? Math.abs(Number(current.raw_fdc_counts) / Number(previous.raw_fdc_counts) - 1)
-            : 0;
-          const bareStep = Number(previous.bare_tank_fdc_counts) > 0 && Number(current.bare_tank_fdc_counts) > 0
-            ? Math.abs(Number(current.bare_tank_fdc_counts) / Number(previous.bare_tank_fdc_counts) - 1)
-            : 0;
-          steppedApart =
-            connectedStep > TEMPERATURE_COMPENSATION_MAX_CONNECTED_STEP_FRACTION ||
-            bareStep > TEMPERATURE_COMPENSATION_MAX_BARE_STEP_FRACTION;
-        }
-
-        if (versionChanged || steppedApart || probeRestarted(previous, current)) {
-          epochStart = index;
-        }
-      }
-      return candidates.slice(epochStart);
-    }
-
-    // 2026-12-15: the History groups (Metrics / Raw signals / Device). A group with no visible chart for this probe
-    // is hidden; each group's open/closed state is remembered in this browser.
-    const HISTORY_GROUPS = ["historyGroupMetrics", "historyGroupRaw", "historyGroupDevice"];
+    // 2026-12-15: the History groups. A group with no visible chart for this probe is hidden; each group's open/closed
+    // state is remembered in this browser.
+    const HISTORY_GROUPS = ["historyGroupCorrection", "historyGroupDevice", "historyGroupRaw"];
     function updateHistoryGroups() {
       for (const id of HISTORY_GROUPS) {
-        const group = $(id);
-        if (!group) continue;
-        const shown = [...group.querySelectorAll(":scope > section.chart-card")].some((sec) => !sec.classList.contains("hidden"));
-        group.classList.toggle("hidden", !shown);
+        $(id).classList.toggle("hidden", !$(id).querySelector(":scope > section:not(.hidden)"));
       }
     }
     for (const id of HISTORY_GROUPS) {
       const group = $(id);
-      if (!group) continue;
       const saved = localStorage.getItem("historyGroupOpen:" + id);
       if (saved !== null) group.open = saved === "1";
       group.addEventListener("toggle", () => localStorage.setItem("historyGroupOpen:" + id, group.open ? "1" : "0"));
     }
-    // Every chart shows or hides itself by its "hidden" class, from many places; watch for that instead of calling
-    // updateHistoryGroups() from each. A toggle that changes nothing writes no attribute, so this cannot loop.
-    new MutationObserver(updateHistoryGroups).observe($("historyView"), { subtree: true, attributes: true, attributeFilter: ["class"] });
     updateHistoryGroups();
 
+    // Colour follows the quantity. The first four pass the colour-blind and contrast checks as a set on --panel; raw and
+    // health signals share one neutral, since each sits alone in its own titled chart, or beside the corrected line.
+    const HISTORY_COLORS = { water: "#3987e5", drying: "#d55181", temperature: "#c98500", battery: "#199e70", raw: "#7f9bb3", corrected: "#b06fe0" };
+
+    // One chart per quantity, each built from whole rows so nothing is paired across rows. A chart with no readings for
+    // this probe is hidden, unless it has something to say about why (emptyText).
+    function showHistoryChart(name, points, color, unit, options = {}) {
+      $("history" + name + "Section").classList.toggle("hidden", !points.length && !options.emptyText);
+      renderHistoryChart(name, points, color, unit, options);
+    }
+
     function renderHistoryFromCache() {
+      const isMsv4 = lastHistoryRows.some(isMsv4Row);
+      const historySeries = (valueOf, secondOf) => lastHistoryRows
+        .map((r) => ({ t: new Date(r.received_at).getTime(), v: valueOf(r), v2: secondOf?.(r) }))
+        .filter((point) => point.v != null && Number.isFinite(point.v));
+
       const moisturePoints = lastHistoryRows
         .filter((r) => r.moisture != null)
         .map((r) => ({ t: new Date(r.received_at).getTime(), v: r.moisture }));
+      // An MSV4 probe's soil moisture is the water-left chart; its stored moisture number is not drawn.
+      showHistoryChart("Moisture", isMsv4 ? [] : moisturePoints, HISTORY_COLORS.water, "", { tall: true });
+
+      // board_temp_quarter_c is the blade-tip thermistor on MSV4 and the chip at the board end on MSV3; MSV2 has none.
+      $("historyTempTitle").textContent = isMsv4 ? "Soil temperature" : "Board temperature";
+      showHistoryChart("Temp", historySeries((r) => (r.board_temp_quarter_c == null ? null : r.board_temp_quarter_c / 4)),
+        HISTORY_COLORS.temperature, "°C");
 
       const batteryRows = lastHistoryRows.map((r) => ({
         t: new Date(r.received_at).getTime(),
@@ -2381,299 +1917,157 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       }));
       const batteryPercentPoints = batteryPercentSeries(batteryRows);
       const batteryMillivoltPoints = rawBatteryMillivoltSeries(batteryRows);
-      const effectiveBatteryUnit = writeBatteryHistoryUnitButtons(batteryMillivoltPoints.length > 0);
-      const batteryPoints = effectiveBatteryUnit === "mv" ? batteryMillivoltPoints : batteryPercentPoints;
+      const inMillivolts = writeBatteryHistoryUnitButtons(batteryMillivoltPoints.length > 0) === "mv";
+      // Percent on a fixed 0-100 axis: stretched to fit, a 5-point measurement wobble looks like a failing battery.
+      showHistoryChart("Battery", inMillivolts ? batteryMillivoltPoints : batteryPercentPoints, HISTORY_COLORS.battery,
+        inMillivolts ? "mV" : "%", { tank: !inMillivolts });
+      showHistoryChart("Rssi", historySeries((r) => (r.rssi == null ? null : Number(r.rssi))), HISTORY_COLORS.raw, "dBm");
+      showHistoryChart("Msv4DieTemp", historySeries(msv4DieTempC), HISTORY_COLORS.raw, "°C");
 
-      renderHistoryChart("historyMoistureChart", "historyMoistureTooltip", "historyMoistureLatest", moisturePoints, "#3987e5", "");
-      renderHistoryChart(
-        "historyBatteryChart",
-        "historyBatteryTooltip",
-        "historyBatteryLatest",
-        batteryPoints,
-        "#199e70",
-        effectiveBatteryUnit === "mv" ? "mV" : "%",
-      );
-
-      // board_temp_quarter_c is nullable (MSV3-only, quarter-degree C) - only show the card
-      // once the selected probe actually has at least one reading, so every MSV2 probe and
-      // any MSV3 probe still on pre-diagnostics firmware doesn't get a permanent empty chart.
-      const tempPoints = lastHistoryRows
-        .filter((r) => r.board_temp_quarter_c != null)
-        .map((r) => ({ t: new Date(r.received_at).getTime(), v: r.board_temp_quarter_c / 4 }));
-      $("historyTempSection").classList.toggle("hidden", tempPoints.length === 0);
-      // The same column is the nRF die on MSV3 and the blade-tip NTC on MSV4.
-      const historyIsMsv4 = lastHistoryRows.some(isMsv4Row);
-      $("historyTempTitle").textContent = historyIsMsv4
-        ? "Blade-tip thermistor temperature (in the soil)"
-        : "Board (die) temperature";
-      if (tempPoints.length) {
-        renderHistoryChart("historyTempChart", "historyTempTooltip", "historyTempLatest", tempPoints, "#e5723f", "°C");
-      }
-
-      const rawFdcPoints = lastHistoryRows
-        .filter((r) => r.raw_fdc_counts != null && !isMsv4Row(r))
-        .map((r) => ({ t: new Date(r.received_at).getTime(), v: r.raw_fdc_counts }));
-      $("historyRawFdcSection").classList.toggle("hidden", rawFdcPoints.length === 0);
-      if (rawFdcPoints.length) {
-        renderHistoryChart("historyRawFdcChart", "historyRawFdcTooltip", "historyRawFdcLatest", rawFdcPoints, "#9b6bd6", "");
-      }
-
-      // One card per MSV4 quantity, each built from whole rows so nothing is paired across rows.
-      const historySeries = (valueOf) => lastHistoryRows
-        .map((r) => ({ t: new Date(r.received_at).getTime(), v: valueOf(r) }))
-        .filter((point) => point.v != null && Number.isFinite(point.v));
-      const renderOptionalHistoryCard = (name, points, color, unit) => {
-        $(`history${name}Section`).classList.toggle("hidden", points.length === 0);
-        if (points.length) {
-          renderHistoryChart(`history${name}Chart`, `history${name}Tooltip`, `history${name}Latest`, points, color, unit);
-        }
-      };
-      renderOptionalHistoryCard(
-        "Msv4Coupled", historySeries((r) => msv4SoilCoupledPf(r, lastHistorySensor)), "#d95926", "pF");
-      renderOptionalHistoryCard("Msv4DieTemp", historySeries(msv4DieTempC), "#e0a23f", "°C");
-      renderOptionalHistoryCard("Msv4Cd", historySeries((r) => msv4Diagnostics(r)?.cdPf), "#5fb878", "pF");
-      // Resistance and Cm exist only while something conducts. An open reading keeps the card on
-      // screen and says so, instead of drawing the ceiling as if it had been measured.
+      // Resistance and Cm exist only while something conducts. An open reading keeps the chart on screen and says so,
+      // instead of drawing the ceiling as if it had been measured.
       const msv4Rows = lastHistoryRows.filter(isMsv4Row);
-      const latestMsv4Row = msv4Rows[msv4Rows.length - 1];
-      const rsoilPoints = historySeries((r) => (msv4IsOpen(r) ? null : msv4RsoilOhm(r)));
-      $("historyMsv4RsoilSection").classList.toggle("hidden", msv4Rows.length === 0);
-      if (msv4Rows.length) {
-        renderHistoryChart(
-          "historyMsv4RsoilChart", "historyMsv4RsoilTooltip", "historyMsv4RsoilLatest", rsoilPoints, "#9b6bd6", "Ω",
-          { emptyText: "Open circuit for this whole period: there is no resistance to plot." });
-        if (msv4IsOpen(latestMsv4Row)) {
-          $("historyMsv4RsoilLatest").textContent =
-            `latest: OPEN, nothing conducting (blade in air or not touching soil) · ${new Date(latestMsv4Row.received_at).toLocaleString()}`;
-        }
-      }
-      renderOptionalHistoryCard("Msv4Rsoil25", historySeries(msv4Rsoil25Ohm), "#3987e5", "Ω at 25 °C");
-      renderOptionalHistoryCard(
-        "Msv4Cm", historySeries((r) => (msv4IsOpen(r) ? null : msv4Diagnostics(r)?.cmPf)), "#3fb8c9", "pF");
-      renderOptionalHistoryCard(
-        "Msv4RelativeResidual", historySeries((r) => msv4RelativeResidualPercent(r, lastHistorySensor)),
-        "#d5a63c", "% of signal");
-      renderOptionalHistoryCard("Msv4Cp", historySeries((r) => msv4Diagnostics(r)?.cpPf), "#8a94a6", "pF");
-      renderOptionalHistoryCard(
-        "Rssi", historySeries((r) => (r.rssi == null ? null : Number(r.rssi))), "#c77dba", "dBm");
-
-      const bareTankPoints = lastHistoryRows
-        .filter((r) => r.bare_tank_fdc_counts != null && !isMsv4Row(r))
-        .map((r) => ({ t: new Date(r.received_at).getTime(), v: r.bare_tank_fdc_counts }));
-      $("historyBareTankSection").classList.toggle("hidden", bareTankPoints.length === 0);
-      if (bareTankPoints.length) {
-        renderHistoryChart("historyBareTankChart", "historyBareTankTooltip", "historyBareTankLatest", bareTankPoints, "#3fb8c9", "");
-      }
-
-      // Compute before any chart downsampling from the two fields in each retained
-      // history row. The server's sampled-history path keeps whole rows, so pairing survives.
-      const fdcReferencePoints = lastHistoryRows
-        .map((r) => ({
-          t: new Date(r.received_at).getTime(),
-          v: msv3ReferenceExcessPercent(r),
-        }))
-        .filter((point) => point.v != null);
-      $("historyFdcReferenceSection").classList.toggle("hidden", fdcReferencePoints.length === 0);
-      if (fdcReferencePoints.length) {
-        renderHistoryChart(
-          "historyFdcReferenceChart",
-          "historyFdcReferenceTooltip",
-          "historyFdcReferenceLatest",
-          fdcReferencePoints,
-          "#d5a63c",
-          "% capacitance above bare",
-        );
-      }
-
-      // Never draw one trend through an immersion/reinsertion, receiver model upgrade, or
-      // other physical/configuration step. Corrected and raw bare-normalized samples share one
-      // axis so the actual reduction can be judged without independent chart auto-scaling.
-      const temperatureCompensatedRows = latestTemperatureCompensationEpochRows(lastHistoryRows);
-      const temperatureCompensatedPoints = temperatureCompensatedRows
-        .map((r) => ({
-          t: new Date(r.received_at).getTime(),
-          v: msv3TemperatureCompensatedExcessPercent(r),
-          raw: msv3ReferenceExcessPercent(r),
-        }))
-        .filter((point) => point.v != null);
-      $("historyTemperatureCompensatedSection").classList.toggle(
-        "hidden", temperatureCompensatedPoints.length === 0);
-      if (temperatureCompensatedPoints.length) {
-        const versions = new Set(temperatureCompensatedRows
-          .map((r) => Number(r.temperature_compensation_model_version))
-          .filter(Number.isInteger));
-        renderHistoryChart(
-          "historyTemperatureCompensatedChart",
-          "historyTemperatureCompensatedTooltip",
-          "historyTemperatureCompensatedLatest",
-          temperatureCompensatedPoints,
-          "#20c997",
-          `% capacitance above bare${versions.size === 1 ? ` (model v${[...versions][0]})` : ""}`,
-          {
-            primaryLabel: "corrected sample",
-            rawLabel: "bare-normalized",
-          },
-        );
-      }
+      const openNow = msv4Rows.length > 0 && msv4IsOpen(msv4Rows[msv4Rows.length - 1]);
+      showHistoryChart("Msv4Rsoil", historySeries((r) => (msv4IsOpen(r) ? null : msv4RsoilOhm(r)), msv4Rsoil25Ohm), HISTORY_COLORS.raw, "Ω",
+        isMsv4 ? { tall: true, label: "Measured", second: { label: "Corrected to 25 °C", color: HISTORY_COLORS.corrected },
+          emptyText: "Open circuit the whole time: the blade was not touching soil.", latestText: openNow ? "Open" : "" } : {});
+      showHistoryChart("Msv4Cd", historySeries((r) => msv4Diagnostics(r)?.cdPf), HISTORY_COLORS.raw, "pF");
+      showHistoryChart("Msv4Cm", historySeries((r) => (msv4IsOpen(r) ? null : msv4Diagnostics(r)?.cmPf)), HISTORY_COLORS.raw, "pF");
+      updateHistoryGroups();
     }
 
-    function renderHistoryChart(svgId, tooltipId, latestId, points, color, unit, chartOptions = {}) {
-      const svg = $(svgId);
-      const tooltip = $(tooltipId);
-      const latestEl = $(latestId);
-      svg.innerHTML = "";
+    // ---- The one chart renderer ----
+    // Each chart is drawn at its real width in pixels and redrawn when that changes, so text is never scaled down on a
+    // phone. All of them share historyTimeRange and the same left margin, so the same moment sits at the same place on
+    // each, and pointing at one marks that moment on all of them.
+    const historyCharts = new Map();
+    const SVG_NS = "http://www.w3.org/2000/svg";
 
+    function svgNode(parent, tag, attributes, text) {
+      const node = document.createElementNS(SVG_NS, tag);
+      for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, value);
+      if (text != null) node.textContent = text;
+      parent.appendChild(node);
+      return node;
+    }
+
+    function renderHistoryChart(name, points, color, unit, options = {}) {
+      historyCharts.set(name, { name, points, color, unit, options });
+      drawHistoryChart(name);
+    }
+
+    function writeHistoryReadout(name, value, time) {
+      const strong = document.createElement("b"), small = document.createElement("span");
+      strong.textContent = value;
+      small.textContent = time;
+      $("history" + name + "Latest").replaceChildren(...(value ? [strong] : []), ...(time ? [small] : []));
+    }
+
+    // The key of a chart with a second line (options.second, drawn from each point's v2). It carries the two values too.
+    function writeHistoryLegend(name, lines, values) {
+      $("history" + name + "Legend").replaceChildren(...lines.map((line, i) => {
+        const item = document.createElement("span"), key = document.createElement("i"), value = document.createElement("b");
+        key.style.background = line.color;
+        value.textContent = values[i] || "";
+        item.append(key, line.label + " ", value);
+        return item;
+      }));
+    }
+
+    function drawHistoryChart(name) {
+      const chart = historyCharts.get(name);
+      const { points, color, unit, options } = chart;
+      const svg = $("history" + name + "Chart");
+      const wrap = svg.parentElement;
+      const tooltip = $("history" + name + "Tooltip");
+      const width = Math.round(wrap.clientWidth);
+      chart.width = width;
+      chart.show = chart.clear = null;
+      if (!width) return;   // hidden, or in a closed group: the resize observer draws it when it appears
+      svg.replaceChildren();
+      tooltip.style.opacity = 0;
+      wrap.querySelector(".chart-empty")?.remove();
+      svg.classList.toggle("hidden", !points.length);
       if (!points.length) {
-        svg.setAttribute("viewBox", "0 0 800 60");
-        const t = document.createElementNS("http://www.w3.org/2000/svg", "text");
-        t.setAttribute("x", 12);
-        t.setAttribute("y", 32);
-        t.setAttribute("class", "chart-axis");
-        t.textContent = chartOptions.emptyText || "No data yet.";
-        svg.appendChild(t);
-        latestEl.textContent = "";
+        const empty = document.createElement("p");
+        empty.className = "chart-empty";
+        empty.textContent = options.emptyText || "No data yet.";
+        wrap.appendChild(empty);
+        writeHistoryReadout(name, "", "");
+        if (options.second) writeHistoryLegend(name, [], []);
         return;
       }
 
       // dayTicks adds a row under the plot for the days-since-watering ticks (see below).
-      const dayRow = chartOptions.dayTicks ? 18 : 0;
-      const width = 800, height = 200 + dayRow, padL = 44, padR = 10, padT = 10, padB = 26 + dayRow;
-      const plotW = width - padL - padR, plotH = height - padT - padB;
+      const dayRow = options.dayTicks ? 18 : 0;
+      const padL = 42, padR = 8, padT = 10, padB = 22 + dayRow;
+      const height = (options.tall ? 200 : 150) + dayRow;
+      const plotW = width - padL - padR, plotH = height - padT - padB, bottom = padT + plotH;
       const tMin = historyTimeRange?.from ?? points[0].t;
       const tMax = historyTimeRange?.until ?? points[points.length - 1].t;
       const tSpan = Math.max(1, tMax - tMin);
 
-      // Optional second line, dashed: points may carry `.raw` next to the plotted value, from the same rows (the
-      // temperature-compensated chart's bare-normalized value).
-      const hasRaw = points.some((p) => p.raw != null);
-      const allValues = points.flatMap((p) => [p.v, p.raw]).filter((v) => v != null);
-      const refLines = chartOptions.refLines || [];
-      let vMin = Math.min(...allValues, ...refLines.map(r => r.v));
-      let vMax = Math.max(...allValues, ...refLines.map(r => r.v));
-      if (vMin === vMax) { vMin -= 1; vMax += 1; }
-      const pad = (vMax - vMin) * 0.1;
-      vMin -= pad;
-      vMax += pad;
-      if (unit === "%" && !chartOptions.unclamped) { vMin = Math.max(0, vMin); vMax = Math.min(100, Math.max(vMax, vMin + 1)); }
-
+      const second = options.second && { ...options.second, points: points.filter((p) => p.v2 != null).map((p) => ({ t: p.t, v: p.v2 })) };
+      const lines = [{ label: options.label, color, points }, ...(second ? [second] : [])];
+      const refLines = options.refLines || [];
+      let vMin = Infinity, vMax = -Infinity;
+      for (const { v } of [...lines.flatMap((line) => line.points), ...refLines]) { vMin = Math.min(vMin, v); vMax = Math.max(vMax, v); }
+      if (options.tank) {   // a level: always from empty to at least full
+        vMin = Math.min(0, vMin);
+        vMax = vMax > 100 ? vMax * 1.04 : 100;
+      } else {
+        const pad = (vMax - vMin) * 0.1 || 1;
+        vMin = vMin >= 0 ? Math.max(0, vMin - pad) : vMin - pad;
+        vMax += pad;
+      }
       const x = (t) => padL + ((t - tMin) / tSpan) * plotW;
       const y = (v) => padT + (1 - (v - vMin) / (vMax - vMin)) * plotH;
+      const text = (attributes, value, fill) => {
+        const node = svgNode(svg, "text", { class: "chart-axis", ...attributes }, value);
+        if (fill) node.style.fill = fill;
+      };
 
       svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
-      const ns = "http://www.w3.org/2000/svg";
+      svg.setAttribute("height", height);
+      const last = points[points.length - 1];
+      const title = svg.closest("section").querySelector(".chart-title span").textContent;
+      let low = Infinity, high = -Infinity;
+      for (const { v } of points) { low = Math.min(low, v); high = Math.max(high, v); }
+      svg.setAttribute("aria-label", `${title}: ${formatHistoryValue(last.v, unit)} on ${formatHistoryTime(last.t)}. ` +
+        `Between ${formatHistoryValue(low, unit)} and ${formatHistoryValue(high, unit)} since ${formatHistoryTime(tMin)}.` +
+        (second ? ` ${second.label}: ${formatHistoryValue(last.v2, unit)}.` : ""));
 
       const yStep = niceHistoryStep((vMax - vMin) / 4);
       for (let v = Math.ceil(vMin / yStep) * yStep; v <= vMax; v += yStep) {
-        const gy = y(v);
-        const line = document.createElementNS(ns, "line");
-        line.setAttribute("x1", padL);
-        line.setAttribute("x2", width - padR);
-        line.setAttribute("y1", gy);
-        line.setAttribute("y2", gy);
-        line.setAttribute("class", "chart-grid");
-        svg.appendChild(line);
-
-        const label = document.createElementNS(ns, "text");
-        label.setAttribute("x", padL - 6);
-        label.setAttribute("y", gy + 3);
-        label.setAttribute("text-anchor", "end");
-        label.setAttribute("class", "chart-axis");
-        // Whole numbers when the grid step is 1 or more; otherwise as many decimals as the step
-        // needs, so a chart spanning less than a few units (temperature, pF, a residual) does not
-        // label every grid line with the same rounded number.
-        const yDecimals = yStep >= 1 ? 0 : Math.min(4, Math.ceil(-Math.log10(yStep) - 1e-9));
-        label.textContent = yDecimals ? v.toFixed(yDecimals) : Math.round(v).toLocaleString();
-        svg.appendChild(label);
+        svgNode(svg, "line", { x1: padL, x2: width - padR, y1: y(v), y2: y(v), class: "chart-grid" });
+        text({ x: padL - 6, y: y(v) + 4, "text-anchor": "end" }, formatHistoryAxis(v, yStep, unit));
       }
-
-      // 2026-12-17: horizontal threshold lines (the reminder line), labelled at the right edge.
-      for (const r of refLines) {
-        const ry = y(r.v);
-        const ref = document.createElementNS(ns, "line");
-        ref.setAttribute("x1", padL);
-        ref.setAttribute("x2", width - padR);
-        ref.setAttribute("y1", ry);
-        ref.setAttribute("y2", ry);
-        ref.setAttribute("stroke", "#ffad39");
-        ref.setAttribute("stroke-width", "1.5");
-        ref.setAttribute("stroke-dasharray", "6,4");
-        svg.appendChild(ref);
-        const refLabel = document.createElementNS(ns, "text");
-        refLabel.setAttribute("x", width - padR - 4);
-        refLabel.setAttribute("y", ry - 5);
-        refLabel.setAttribute("text-anchor", "end");
-        refLabel.setAttribute("class", "chart-axis");
-        refLabel.style.fill = "#ffad39";
-        refLabel.textContent = r.label;
-        svg.appendChild(refLabel);
-      }
-
-      const tickCount = 4;
-      for (let i = 0; i < tickCount; i++) {
-        const t = tMin + (tSpan * i) / (tickCount - 1);
-        const gx = x(t);
-        const label = document.createElementNS(ns, "text");
-        label.setAttribute("x", gx);
-        label.setAttribute("y", height - 6);
-        label.setAttribute("text-anchor", i === 0 ? "start" : i === tickCount - 1 ? "end" : "middle");
-        label.setAttribute("class", "chart-axis");
-        label.textContent = formatHistoryTick(t, tSpan);
-        svg.appendChild(label);
+      for (const tick of historyTicks(tMin, tMax, Math.max(2, Math.floor(plotW / 60)))) {
+        svgNode(svg, "line", { x1: x(tick.t), x2: x(tick.t), y1: padT, y2: bottom, class: "chart-grid" });
+        if (x(tick.t) > 20 && x(tick.t) < width - 20) text({ x: x(tick.t), y: height - 6, "text-anchor": "middle" }, tick.label);
       }
 
       // 2026-12-17 (maintainer: "needs some type of info in the history saying (settling period) ... to explain the
       // break in the plot"): shaded spans with a label under the cycle-mark labels, drawn under the data.
-      for (const b of chartOptions.bands || []) {
-        const b0 = Math.max(b.from, tMin), b1 = Math.min(b.to, tMax);
-        if (b1 <= b0) continue;
-        const band = document.createElementNS(ns, "rect");
-        band.setAttribute("x", x(b0));
-        band.setAttribute("y", padT);
-        band.setAttribute("width", Math.max(1, x(b1) - x(b0)));
-        band.setAttribute("height", plotH);
-        band.setAttribute("fill", "#9aa4b2");
-        band.setAttribute("fill-opacity", "0.12");
-        svg.appendChild(band);
-        if (x(b1) - x(b0) >= 70) {
-          const bandLabel = document.createElementNS(ns, "text");
-          bandLabel.setAttribute("x", (x(b0) + x(b1)) / 2);
-          bandLabel.setAttribute("y", padT + 26);
-          bandLabel.setAttribute("text-anchor", "middle");
-          bandLabel.setAttribute("class", "chart-axis");
-          bandLabel.style.fill = "#9aa4b2";
-          bandLabel.textContent = b.label;
-          svg.appendChild(bandLabel);
-        }
+      for (const b of options.bands || []) {
+        const x0 = x(Math.max(b.from, tMin)), x1 = x(Math.min(b.to, tMax));
+        if (x1 <= x0) continue;
+        svgNode(svg, "rect", { x: x0, y: padT, width: Math.max(1, x1 - x0), height: plotH, fill: "#9aa4b2", "fill-opacity": 0.12 });
+        if (x1 - x0 >= 54) text({ x: (x0 + x1) / 2, y: padT + 28, "text-anchor": "middle" }, b.label);
       }
 
-      // 2026-12-15: vertical cycle marks from the cloud (plant-dashboard cycleMarks): solid green where the slope
-      // rule detected a watering (its clock restarts there), dashed grey where the probe went into soil. Labels
-      // are skipped where they would collide.
+      // 2026-12-15: vertical cycle marks from the cloud (plant-dashboard cycleMarks): solid green where a watering was
+      // detected, dashed grey where the probe went into soil. Labels are skipped where they would collide.
       let lastMarkLabelX = -Infinity;
-      for (const m of chartOptions.markers || []) {
+      for (const m of options.markers || []) {
         if (m.t < tMin || m.t > tMax) continue;
         const mx = x(m.t);
         const watering = m.kind === "watering";
         const markColor = watering ? "#3ddc97" : "#9aa4b2";
-        const mark = document.createElementNS(ns, "line");
-        mark.setAttribute("x1", mx);
-        mark.setAttribute("x2", mx);
-        mark.setAttribute("y1", padT);
-        mark.setAttribute("y2", padT + plotH);
-        mark.setAttribute("stroke", markColor);
-        mark.setAttribute("stroke-width", watering ? "1.5" : "1");
-        if (!watering) mark.setAttribute("stroke-dasharray", "4,4");
-        svg.appendChild(mark);
-        if (mx - lastMarkLabelX > 70) {
-          const nearEnd = mx > width - padR - 70;
-          const label = document.createElementNS(ns, "text");
-          label.setAttribute("x", nearEnd ? mx - 4 : mx + 4);
-          label.setAttribute("y", padT + 10);
-          label.setAttribute("text-anchor", nearEnd ? "end" : "start");
-          label.setAttribute("class", "chart-axis");
-          label.style.fill = markColor;
-          label.textContent = watering ? "watering detected" : "in soil";
-          svg.appendChild(label);
+        svgNode(svg, "line", { x1: mx, x2: mx, y1: padT, y2: bottom, stroke: markColor, "stroke-width": watering ? 1.5 : 1, ...(watering ? {} : { "stroke-dasharray": "4,4" }) });
+        if (mx - lastMarkLabelX > 60) {
+          const nearEnd = mx > width - padR - 60;
+          text({ x: nearEnd ? mx - 4 : mx + 4, y: padT + 11, "text-anchor": nearEnd ? "end" : "start" }, watering ? "watered" : "in soil", markColor);
           lastMarkLabelX = mx;
         }
       }
@@ -2683,15 +2077,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       // mark before the range, so a range that starts mid-cycle still counts from that watering.
       if (dayRow) {
         const dayMs = 86400000;
-        const rowY = padT + plotH;
-        const anchors = (chartOptions.markers || []).filter(m => m.t <= tMax).sort((a, b) => a.t - b.t);
-        const rowLabel = document.createElementNS(ns, "text");
-        rowLabel.setAttribute("x", padL - 6);
-        rowLabel.setAttribute("y", rowY + 15);
-        rowLabel.setAttribute("text-anchor", "end");
-        rowLabel.setAttribute("class", "chart-axis");
-        rowLabel.textContent = anchors.length ? "days" : "";
-        svg.appendChild(rowLabel);
+        const anchors = (options.markers || []).filter(m => m.t <= tMax).sort((a, b) => a.t - b.t);
         let lastDayLabelX = -Infinity;
         let drawn = 0;
         anchors.forEach((a, k) => {
@@ -2699,164 +2085,139 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
           for (let d = 1; a.t + d * dayMs < next && a.t + d * dayMs <= tMax; d++) {
             const t = a.t + d * dayMs;
             if (t < tMin) continue;
-            const dx = x(t);
-            const tick = document.createElementNS(ns, "line");
-            tick.setAttribute("x1", dx);
-            tick.setAttribute("x2", dx);
-            tick.setAttribute("y1", rowY);
-            tick.setAttribute("y2", rowY + 5);
-            tick.setAttribute("stroke", "#3ddc97");
-            tick.setAttribute("stroke-opacity", "0.7");
-            svg.appendChild(tick);
+            svgNode(svg, "line", { x1: x(t), x2: x(t), y1: bottom, y2: bottom + 5, stroke: "#3ddc97", "stroke-opacity": 0.7 });
             drawn++;
-            if (dx - lastDayLabelX >= 24 && dx <= width - padR - 8) {
-              const label = document.createElementNS(ns, "text");
-              label.setAttribute("x", dx);
-              label.setAttribute("y", rowY + 15);
-              label.setAttribute("text-anchor", "middle");
-              label.setAttribute("class", "chart-axis");
-              label.style.fill = "#3ddc97";
-              label.textContent = d + "d";
-              svg.appendChild(label);
-              lastDayLabelX = dx;
+            if (x(t) - lastDayLabelX >= 26 && x(t) <= width - 10) {
+              text({ x: x(t), y: bottom + 16, "text-anchor": "middle" }, d + "d", "#3ddc97");
+              lastDayLabelX = x(t);
             }
           }
         });
         // A range shorter than a day between ticks: say where it sits instead.
-        const last = anchors[anchors.length - 1];
-        if (!drawn && last) {
-          const label = document.createElementNS(ns, "text");
-          label.setAttribute("x", width - padR);
-          label.setAttribute("y", rowY + 15);
-          label.setAttribute("text-anchor", "end");
-          label.setAttribute("class", "chart-axis");
-          label.style.fill = "#3ddc97";
-          label.textContent = ((tMax - last.t) / dayMs).toFixed(1) + " d since " + (last.kind === "watering" ? "watering" : "in soil");
-          svg.appendChild(label);
+        const lastAnchor = anchors[anchors.length - 1];
+        if (!drawn && lastAnchor) {
+          text({ x: width - padR, y: bottom + 16, "text-anchor": "end" },
+            ((tMax - lastAnchor.t) / dayMs).toFixed(1) + " days since " + (lastAnchor.kind === "watering" ? "watering" : "going into soil"), "#3ddc97");
         }
       }
 
-      const RAW_COLOR = "#f5a742";
-      if (hasRaw) {
-        // Drawn before the primary path, so it sits behind it where they overlap.
-        const rawPoints = points.filter((p) => p.raw != null);
-        const rawPath = document.createElementNS(ns, "path");
-        rawPath.setAttribute("d", rawPoints.map((p, i) => `${i === 0 ? "M" : "L"}${x(p.t).toFixed(1)},${y(p.raw).toFixed(1)}`).join(" "));
-        rawPath.setAttribute("fill", "none");
-        rawPath.setAttribute("stroke", RAW_COLOR);
-        rawPath.setAttribute("stroke-width", "1.5");
-        rawPath.setAttribute("stroke-dasharray", "3,3");
-        rawPath.setAttribute("stroke-linejoin", "round");
-        rawPath.setAttribute("stroke-linecap", "round");
-        rawPath.setAttribute("opacity", "0.85");
-        svg.appendChild(rawPath);
+      // Every reading is drawn and none is averaged. The line breaks where readings are missing (three hours, or six
+      // times the usual spacing), so an outage never looks like a steady change.
+      const spacing = points.slice(1).map((p, i) => p.t - points[i].t).sort((a, b) => a - b);
+      const maxGapMs = options.maxGapMs ?? Math.max(3 * 3600000, 6 * (spacing[spacing.length >> 1] || 0));
+      for (const line of lines) {
+        svgNode(svg, "path", {
+          d: line.points.map((p, i) => {
+            const move = i === 0 || p.t - line.points[i - 1].t > maxGapMs;
+            return `${move ? "M" : "L"}${x(p.t).toFixed(1)},${y(p.v).toFixed(1)}${move ? " l0,0" : ""}`;
+          }).join(" "),
+          fill: "none", stroke: line.color, "stroke-width": options.tall ? 2 : 1.5, "stroke-linejoin": "round", "stroke-linecap": "round",
+        });
       }
 
-      if (hasRaw) {
-        const legend = document.createElementNS(ns, "text");
-        legend.setAttribute("x", width - padR);
-        legend.setAttribute("y", padT + 10);
-        legend.setAttribute("text-anchor", "end");
-        legend.setAttribute("class", "chart-axis");
-        legend.textContent = `solid ${chartOptions.primaryLabel} | dashed ${chartOptions.rawLabel}`;
-        svg.appendChild(legend);
+      // 2026-12-17: horizontal threshold lines (the reminder line). Labelled at the left: the line it warns about
+      // arrives from the upper left and ends at the lower right.
+      for (const r of refLines) {
+        svgNode(svg, "line", { x1: padL, x2: width - padR, y1: y(r.v), y2: y(r.v), stroke: "#ffad39", "stroke-width": 1.5, "stroke-dasharray": "6,4" });
+        text({ x: padL + 4, y: y(r.v) - 5 }, r.label, "#ffad39");
       }
 
-      const path = document.createElementNS(ns, "path");
-      path.setAttribute("d", points.map((p, i) => {
-        const move = i === 0 || (chartOptions.maxGapMs && p.t - points[i - 1].t > chartOptions.maxGapMs);
-        return `${move ? "M" : "L"}${x(p.t).toFixed(1)},${y(p.v).toFixed(1)}${move && chartOptions.maxGapMs ? " l0,0" : ""}`;
-      }).join(" "));
-      path.setAttribute("fill", "none");
-      path.setAttribute("stroke", color);
-      path.setAttribute("stroke-width", "2");
-      path.setAttribute("stroke-linejoin", "round");
-      path.setAttribute("stroke-linecap", "round");
-      svg.appendChild(path);
+      const dot = (attributes) => svgNode(svg, "circle", { fill: color, stroke: "#17212b", "stroke-width": 2, ...attributes });
+      dot({ cx: x(last.t), cy: y(last.v), r: 5 });
+      if (last.v2 != null) dot({ cx: x(last.t), cy: y(last.v2), r: 5, fill: second.color });
+      const crosshair = svgNode(svg, "line", { y1: padT, y2: bottom, class: "chart-crosshair", opacity: 0 });
+      const hoverDot = dot({ r: 5, opacity: 0 });
+      const secondDot = second && dot({ r: 5, opacity: 0, fill: second.color });
 
-      const last = points[points.length - 1];
-      const endDot = document.createElementNS(ns, "circle");
-      endDot.setAttribute("cx", x(last.t));
-      endDot.setAttribute("cy", y(last.v));
-      endDot.setAttribute("r", 5);
-      endDot.setAttribute("fill", color);
-      endDot.setAttribute("stroke", "#17212b");
-      endDot.setAttribute("stroke-width", 2);
-      svg.appendChild(endDot);
-
-      if (last.raw != null) {
-        const rawEndDot = document.createElementNS(ns, "circle");
-        rawEndDot.setAttribute("cx", x(last.t));
-        rawEndDot.setAttribute("cy", y(last.raw));
-        rawEndDot.setAttribute("r", 3.5);
-        rawEndDot.setAttribute("fill", RAW_COLOR);
-        rawEndDot.setAttribute("stroke", "#17212b");
-        rawEndDot.setAttribute("stroke-width", 1.5);
-        svg.appendChild(rawEndDot);
-      }
-
-      const crosshair = document.createElementNS(ns, "line");
-      crosshair.setAttribute("y1", padT);
-      crosshair.setAttribute("y2", height - padB);
-      crosshair.setAttribute("class", "chart-crosshair");
-      svg.appendChild(crosshair);
-
-      const hoverDot = document.createElementNS(ns, "circle");
-      hoverDot.setAttribute("r", 4);
-      hoverDot.setAttribute("fill", color);
-      hoverDot.setAttribute("stroke", "#17212b");
-      hoverDot.setAttribute("stroke-width", 2);
-      hoverDot.setAttribute("opacity", 0);
-      svg.appendChild(hoverDot);
-
-      const hitRect = document.createElementNS(ns, "rect");
-      hitRect.setAttribute("x", padL);
-      hitRect.setAttribute("y", padT);
-      hitRect.setAttribute("width", plotW);
-      hitRect.setAttribute("height", plotH);
-      hitRect.setAttribute("fill", "transparent");
-      svg.appendChild(hitRect);
-
-      function nearest(clientX) {
-        const rect = svg.getBoundingClientRect();
-        const svgX = ((clientX - rect.left) / rect.width) * width;
-        const t = tMin + ((svgX - padL) / plotW) * tSpan;
+      const nearest = (t) => {
         let lo = 0, hi = points.length - 1;
         while (lo < hi) {
           const mid = (lo + hi) >> 1;
           if (points[mid].t < t) lo = mid + 1; else hi = mid;
         }
-        if (lo > 0 && Math.abs(points[lo - 1].t - t) < Math.abs(points[lo].t - t)) lo -= 1;
-        return points[lo];
-      }
-
-      hitRect.addEventListener("pointermove", (evt) => {
-        const p = nearest(evt.clientX);
-        crosshair.setAttribute("x1", x(p.t));
-        crosshair.setAttribute("x2", x(p.t));
+        return lo > 0 && t - points[lo - 1].t < points[lo].t - t ? points[lo - 1] : points[lo];
+      };
+      chart.snap = (clientX) => {
+        const at = tMin + ((clientX - svg.getBoundingClientRect().left - padL) / plotW) * tSpan;
+        const t = Math.max(tMin, Math.min(tMax, at)), p = nearest(t);
+        return Math.abs(p.t - t) > maxGapMs ? t : p.t;
+      };
+      chart.show = (t, pointed) => {
+        const p = nearest(t);
+        const missing = Math.abs(p.t - t) > maxGapMs;
+        const values = missing ? [] : [formatHistoryValue(p.v, unit), formatHistoryValue(p.v2, unit)];
+        const value = missing ? "No reading" : second ? lines.map((line, i) => line.label + " " + values[i]).join(" · ") : values[0];
+        const detail = !missing && options.detail ? options.detail(p) : "";
+        crosshair.setAttribute("x1", x(t));
+        crosshair.setAttribute("x2", x(t));
         crosshair.setAttribute("opacity", 1);
         hoverDot.setAttribute("cx", x(p.t));
         hoverDot.setAttribute("cy", y(p.v));
-        hoverDot.setAttribute("opacity", 1);
-        const wrapRect = svg.parentElement.getBoundingClientRect();
-        tooltip.style.left = (evt.clientX - wrapRect.left) + "px";
-        tooltip.style.top = (evt.clientY - wrapRect.top) + "px";
-        tooltip.style.opacity = 1;
-        tooltip.querySelector(".tt-value").textContent = p.raw != null
-            ? `${formatHistoryValue(p.v, unit)} (${chartOptions.rawLabel} ${formatHistoryValue(p.raw, unit)})`
-            : formatHistoryValue(p.v, unit) + (chartOptions.detail ? " · " + chartOptions.detail(p) : "");
-        tooltip.querySelector(".tt-time").textContent = new Date(p.t).toLocaleString();
-      });
-      hitRect.addEventListener("pointerleave", () => {
+        hoverDot.setAttribute("opacity", missing ? 0 : 1);
+        if (second) {
+          writeHistoryLegend(name, lines, values);
+          secondDot.setAttribute("cx", x(p.t));
+          secondDot.setAttribute("cy", y(p.v2 ?? p.v));
+          secondDot.setAttribute("opacity", missing || p.v2 == null ? 0 : 1);
+        }
+        writeHistoryReadout(name, second && !missing ? "" : value, formatHistoryTime(missing ? t : p.t) + (detail ? " · " + detail : ""));
+        tooltip.style.opacity = pointed ? 1 : 0;
+        if (!pointed) return;
+        tooltip.querySelector(".tt-value").textContent = value + (detail ? " · " + detail : "");
+        tooltip.querySelector(".tt-time").textContent = formatHistoryTime(missing ? t : p.t);
+        const half = tooltip.offsetWidth / 2;
+        tooltip.style.left = Math.max(half, Math.min(width - half, x(t))) + "px";
+        tooltip.style.top = (missing ? padT + plotH / 2 : Math.max(padT + 44, y(p.v))) + "px";
+      };
+      chart.clear = () => {
         crosshair.setAttribute("opacity", 0);
         hoverDot.setAttribute("opacity", 0);
         tooltip.style.opacity = 0;
-      });
+        if (second) {
+          secondDot.setAttribute("opacity", 0);
+          writeHistoryLegend(name, lines, options.latestText ? [] : [formatHistoryValue(last.v, unit), formatHistoryValue(last.v2, unit)]);
+        }
+        writeHistoryReadout(name, options.latestText || (second ? "" : formatHistoryValue(last.v, unit)), formatHistoryTime(last.t));
+      };
+      chart.clear();
+    }
 
-      const latestValueText = last.raw != null
-        ? `${formatHistoryValue(last.v, unit)} (${chartOptions.rawLabel} ${formatHistoryValue(last.raw, unit)})`
-        : formatHistoryValue(last.v, unit);
-      latestEl.textContent = `latest ${latestValueText} · ${new Date(last.t).toLocaleString()}`;
+    for (const wrap of document.querySelectorAll("#historyView .chart-wrap")) {
+      const svg = wrap.querySelector("svg.chart");
+      const name = svg.id.replace(/^history|Chart$/g, "");
+      const point = (event) => {
+        const chart = historyCharts.get(name);
+        if (!chart?.snap || !chart.show) return;
+        const t = chart.snap(event.clientX);
+        // A finger covers the tooltip, so touch reads the values in the chart headers instead.
+        for (const other of historyCharts.values()) other.show?.(t, other === chart && event.pointerType === "mouse");
+      };
+      const leave = () => { for (const chart of historyCharts.values()) chart.clear?.(); };
+      svg.addEventListener("pointerdown", point);
+      svg.addEventListener("pointermove", point);
+      svg.addEventListener("pointerleave", leave);
+      svg.addEventListener("pointercancel", leave);
+      // Drawn on the next frame: drawing can change the height of the box being observed.
+      new ResizeObserver(() => requestAnimationFrame(() => {
+        const chart = historyCharts.get(name);
+        if (chart && Math.round(wrap.clientWidth) !== chart.width) drawHistoryChart(name);
+      })).observe(wrap);
+    }
+
+    // The plant and range last looked at, remembered in this browser.
+    const HISTORY_SENSOR_STORAGE_KEY = "historySensor.v1";
+    const HISTORY_RANGE_STORAGE_KEY = "historyRange.v1";
+    try {
+      const saved = localStorage.getItem(HISTORY_RANGE_STORAGE_KEY);
+      if (saved && [...$("historyRangeSelect").options].some((o) => o.value === saved)) $("historyRangeSelect").value = saved;
+    } catch (err) { /* private-browsing etc - fine to keep the default */ }
+
+    function rememberHistoryView() {
+      try {
+        localStorage.setItem(HISTORY_SENSOR_STORAGE_KEY, $("historySensorSelect").value);
+        // Not "Choose dates": the dates themselves are not kept, so it would reopen on nothing.
+        if ($("historyRangeSelect").value !== "custom") localStorage.setItem(HISTORY_RANGE_STORAGE_KEY, $("historyRangeSelect").value);
+      } catch (err) { /* persistence is optional */ }
     }
 
     function populateHistorySensorSelect() {
@@ -2875,17 +2236,20 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
           options.push([r.sensor, "Probe " + r.sensor]);
         }
       });
-      const previous = select.value;
-      select.innerHTML = options.map(([id, label]) => `<option value="${id}">${escapeHtml(label)}</option>`).join("");
-      if (previous && options.some(([id]) => String(id) === previous)) {
-        select.value = previous;
+      let wanted = select.value;
+      try { wanted = wanted || localStorage.getItem(HISTORY_SENSOR_STORAGE_KEY); } catch (err) { /* persistence is optional */ }
+      const html = options.map(([id, label]) => `<option value="${Number(id)}">${escapeHtml(label)}</option>`).join("");
+      if (select.lastHtml !== html) {   // rebuilding an open list would close it
+        select.lastHtml = html;
+        select.innerHTML = html;
       }
+      if (wanted && options.some(([id]) => String(id) === String(wanted))) select.value = wanted;
     }
 
     // The edge function probes the selected window's row count before downloading its
     // payload and returns at most 2400 evenly spaced readings. Sparse windows keep every
     // row; dense windows (such as Alocasia GP's >100k-row week) return one row out of every
-    // N. 2400 is three points per horizontal pixel on this 800px chart, so transmitting
+    // N. 2400 is more than two points per pixel on the widest chart here, so transmitting
     // more would add load time without visible chart detail. Keep in sync with
     // plant-dashboard/index.ts's HISTORY_POINT_BUDGET.
     const HISTORY_BATCH_ROWS = 2400;
@@ -2977,55 +2341,59 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       }
     }
 
+    let lastHistoryView = "";
+
+    // Nothing to show for this plant and range: never leave the previous plant's charts under its name.
+    function clearHistory(message) {
+      $("historyNotice").textContent = message;
+      $("historyView").classList.remove("loading");
+      lastHistoryView = "";
+      document.querySelectorAll("#historyView .chart-wrap").forEach((wrap) => wrap.closest("section").classList.add("hidden"));
+      updateHistoryGroups();
+    }
+
     async function loadHistoryInner(isCurrent) {
       populateHistorySensorSelect();
       const sensor = $("historySensorSelect").value;
-      if (Number(sensor) !== lastHistorySensor) {
-        $("historyDryingSection").classList.add("hidden");
-        $("historyWaterLeftSection").classList.add("hidden");
-      }
-      if (!sensor) {
-        if (isCurrent()) $("historyNotice").textContent = "No probes seen yet.";
-        return;
-      }
+      if (!sensor) return clearHistory("No plants yet. Add one in Setup.");
 
-      // Custom range is extra, alongside the hour presets, not a replacement - the API still
+      // Custom dates are extra, alongside the hour presets, not a replacement - the API still
       // only understands "sinceHours back from now" plus an optional untilMs upper bound, so
       // a custom start date gets converted into however many hours back from *now* it is.
-      let hours, untilMs;
+      let hours, untilMs = null, startMs = null;
       if ($("historyRangeSelect").value === "custom") {
         const startVal = $("historyCustomStart").value;
         const endVal = $("historyCustomEnd").value;
         if (!startVal || !endVal) {
-          if (isCurrent()) $("historyNotice").textContent = "Pick both a start and end date, then Apply.";
+          $("historyNotice").textContent = "Pick a start and an end date.";
           return;
         }
-        const startMs = new Date(startVal + "T00:00:00").getTime();
+        startMs = new Date(startVal + "T00:00:00").getTime();
         // End date is inclusive through the end of that day, not just midnight at its start.
-        const endMs = new Date(endVal + "T23:59:59.999").getTime();
-        if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs < startMs) {
-          if (isCurrent()) $("historyNotice").textContent = "End date must be on or after the start date.";
+        untilMs = new Date(endVal + "T23:59:59.999").getTime();
+        if (!Number.isFinite(startMs) || !Number.isFinite(untilMs) || untilMs < startMs) {
+          $("historyNotice").textContent = "The end date must be on or after the start date.";
           return;
         }
         hours = Math.max(1, Math.ceil((Date.now() - startMs) / 3600_000));
-        untilMs = endMs;
       } else {
         hours = $("historyRangeSelect").value;
-        untilMs = null;
       }
+      rememberHistoryView();
       const now = Date.now();
-      const from = untilMs ? new Date($("historyCustomStart").value + "T00:00:00").getTime() : now - hours * 3600000;
+      const from = startMs ?? now - hours * 3600000;
       const until = Math.min(untilMs || now, now);
       const key = [claimInfo?.receiverId, sensor, hours, untilMs, Math.floor(now / 3600000)].join("|");
       const includeDrying = dryingCache?.key !== key;
-      if (includeDrying) {
-        $("historyDryingSection").classList.add("hidden");
-        $("historyWaterLeftSection").classList.add("hidden");
-      }
       let dryingSeries = includeDrying ? null : dryingCache.series;
       let waterLeftSeries = includeDrying ? null : dryingCache.waterLeft;
       let markSeries = includeDrying ? null : dryingCache.marks;
-      if (isCurrent()) $("historyNotice").textContent = "Loading...";
+      // A new plant or range dims the charts until its readings arrive; the timed refresh of the same view does not.
+      const view = [claimInfo?.receiverId, sensor, $("historyRangeSelect").value, startMs, untilMs].join("|");
+      if (view !== lastHistoryView) {
+        $("historyView").classList.add("loading");
+        $("historyNotice").textContent = "Loading...";
+      }
 
       // Batches walk backward from the most recent row (beforeId=0 means "start at the
       // newest"), not forward from the start of the window - a dense window can hold
@@ -3050,20 +2418,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
 
           const body = await response.json();
           if (!isCurrent()) return;
-          if (!response.ok || !body.ok) {
-            $("historyNotice").textContent = body.error || ("HTTP " + response.status);
-            renderHistoryChart("historyMoistureChart", "historyMoistureTooltip", "historyMoistureLatest", [], "#3987e5", "");
-            renderHistoryChart("historyBatteryChart", "historyBatteryTooltip", "historyBatteryLatest", [], "#199e70", "%");
-            $("historyTempSection").classList.add("hidden");
-            $("historyRawFdcSection").classList.add("hidden");
-            $("historyBareTankSection").classList.add("hidden");
-            $("historyFdcReferenceSection").classList.add("hidden");
-            $("historyTemperatureCompensatedSection").classList.add("hidden");
-            ["Msv4Coupled", "Msv4DieTemp", "Msv4Cd", "Msv4Rsoil", "Msv4Rsoil25", "Msv4Cm",
-              "Msv4RelativeResidual", "Msv4Cp", "Rssi"]
-              .forEach((name) => $(`history${name}Section`).classList.add("hidden"));
-            return;
-          }
+          if (!response.ok || !body.ok) return clearHistory("History is unavailable: " + (body.error || "HTTP " + response.status));
 
           const page_rows = body.readings || [];
           if (!beforeId && includeDrying) {
@@ -3091,9 +2446,6 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
           }
 
           beforeId = page_rows[page_rows.length - 1].id;
-          $("historyNotice").textContent = sampleEvery > 1 && totalReadings != null
-            ? `Loading... ${pages.length.toLocaleString()} plotted from ${totalReadings.toLocaleString()} readings (every ${sampleEvery})`
-            : `Loading... ${pages.length.toLocaleString()} readings so far`;
           // Ran out of batches, not out of data: the server said hasMore, so the
           // requested window almost certainly has more rows before beforeId that this
           // load never fetched. Say so below rather than reporting a plain count that
@@ -3105,31 +2457,36 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         // A custom start date is sent as whole hours back from now, so the server can return up to an hour of rows
         // from before it; those would draw to the left of the shared time axis.
         const rows = pages.reverse().filter((r) => new Date(r.received_at).getTime() >= from);
+        if (!rows.length) return clearHistory("No readings from this plant in this time range.");
         let historySummary = sampleEvery > 1 && totalReadings != null
           ? `${rows.length.toLocaleString()} plotted from ${totalReadings.toLocaleString()} readings (sampled every ${sampleEvery})`
           : `${rows.length.toLocaleString()} readings`;
-        if (truncated) {
-          historySummary += " (hit the safety limit - older data in this range wasn't loaded)";
-        }
+        if (truncated) historySummary += ". Older readings in this range were not loaded.";
         $("historyNotice").textContent = historySummary;
         // `moisture` is the receiver-derived measurement as received (raw_battery_mv alongside it from migration 032
-        // on). Both charts plot these, not the receiver's stored display_moisture/battery_percent.
+        // on). The charts plot these, not the receiver's stored display_moisture/battery_percent.
         lastHistoryRows = rows;
         lastHistorySensor = Number(sensor);
+        lastHistoryView = view;
         // The shared axis runs from the first reading in the selected range (so a probe newer than the range, or "All
         // time", leaves no blank left side) to the end of the range. The last reading can be a moment past `until`:
         // that was this browser's clock before the fetch, and received_at is the server's.
-        historyTimeRange = rows.length ? {
+        historyTimeRange = {
           from: new Date(rows[0].received_at).getTime(),
           until: Math.max(until, new Date(rows[rows.length - 1].received_at).getTime()),
-        } : { from, until };
+        };
         renderHistoryFromCache();
         if (Array.isArray(dryingSeries)) dryingCache = { key, series: dryingSeries, waterLeft: waterLeftSeries, marks: markSeries };
         const { from: axisFrom, until: axisUntil } = historyTimeRange;
         renderWaterLeftHistory(waterLeftSeries, rows.some(isMsv4Row), axisFrom, axisUntil, markSeries || []);
         renderDryingHistory(dryingSeries, rows.some(isMsv4Row), axisFrom, axisUntil, markSeries || []);
+        $("historyView").classList.remove("loading");
       } catch (err) {
-        if (isCurrent()) $("historyNotice").textContent = "Fetch failed: " + err.message;
+        if (!isCurrent()) return;
+        const message = /fetch|network|load failed/i.test(err.message) ? "Could not reach the cloud. History needs this device to be online." : "History is unavailable: " + err.message;
+        // A failed refresh of what is already on screen keeps it there.
+        if (view === lastHistoryView) $("historyNotice").textContent = message;
+        else clearHistory(message);
       }
     }
 
@@ -3183,6 +2540,18 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       }
     }
 
+    // The settings as last loaded or saved, as collectConfig() writes them: anything different is an unsaved change.
+    let savedConfigText = "";
+    function hasUnsavedChanges() {
+      return Boolean(config) && JSON.stringify(collectConfig()) !== savedConfigText;
+    }
+
+    function updateSaveBar() {
+      const changed = hasUnsavedChanges();
+      $("saveButton").disabled = $("reloadButton").disabled = !changed;
+      $("saveButton").textContent = changed ? "Save to display" : "No changes to save";
+    }
+
     function renderEditors(openIndex = -1) {
       const editorList = $("editorList");
       editorList.innerHTML = "";
@@ -3203,44 +2572,51 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
           ? card.moisture.temperatureCompensation
           : "learning";
         const item = document.createElement("details");
-        item.className = "editor-card plant-edit";
-        item.open = index === openIndex || config.cards.length === 1;
+        item.className = "panel plant-edit";
+        item.open = index === openIndex;
         item.innerHTML = `
-          <summary><span data-name>${escapeHtml(card.plant || "Plant " + (index + 1))}</span><small>Probe <span data-number>${card.sensor || index + 1}</span></small></summary>
-          <div class="fields">
-            <label class="wide">Plant name<input data-field="plant" data-index="${index}" value="${escapeAttr(card.plant || "")}" maxlength="24"></label>
-            <label>Probe number<input type="number" min="1" max="16" data-field="sensor" data-index="${index}" value="${card.sensor || index + 1}"></label>
-            <label>Plant picture<select data-field="art" data-index="${index}">${options(artOptions, card.art || "sprout_pot")}</select>${artPreview(card.art || "sprout_pot", "editor-art-preview")}</label>
-            <label class="wide auto-choice"><input type="checkbox" data-field="auto" data-index="${index}" ${autoEnabled ? "checked" : ""}>Learn wet and dry levels automatically</label>
-            <div class="wide fields manual-settings ${autoEnabled ? "hidden" : ""}">
-              <p class="wide">Choose a plant type to fill in both readings. For MSV4 watering reminders, turn on automatic learning above.</p>
-              <label class="wide">Plant type<select data-field="preset" data-index="${index}">${presetOptions(presetName)}</select></label>
-              <label>Dry reading<input type="number" min="0" max="4095" data-field="dry" data-index="${index}" value="${dry}"></label>
-              <label>Wet reading<input type="number" min="0" max="4095" data-field="wet" data-index="${index}" value="${wet}"></label>
+          <summary>${artPreview(card.art || "sprout_pot")}<span class="panel-title"><span data-name></span><small data-about></small></span></summary>
+          <div class="stack">
+            <label>Plant name<input data-field="plant" data-index="${index}" value="${escapeAttr(card.plant || "")}" maxlength="24" autocomplete="off"></label>
+            <div class="row">
+              <label>Probe number<input type="number" min="1" max="16" inputmode="numeric" data-field="sensor" data-index="${index}" value="${card.sensor || index + 1}"></label>
+              <label>Picture<select data-field="art" data-index="${index}">${options(artOptions, card.art || "sprout_pot")}</select></label>
             </div>
-            <details class="auto-settings ${autoEnabled ? "" : "hidden"}">
-              <summary>Watering reminders · MSV4<small data-reminder-now></small></summary>
-              <p>Remind me by:</p>
-              <div class="reminder-mode" role="radiogroup" aria-label="Remind me by">
+            <div class="stack auto-settings msv4-only">
+              <fieldset class="reminder-mode">
+                <legend>Remind me by</legend>
                 <label><input type="radio" name="reminder-${index}" value="soil" data-field="reminder" data-index="${index}" ${waterDaysValue ? "" : "checked"}>Soil moisture</label>
                 <label><input type="radio" name="reminder-${index}" value="days" data-field="reminder" data-index="${index}" ${waterDaysValue ? "checked" : ""}>Number of days</label>
-              </div>
-              <label class="days-setting">Days after watering<input type="number" min="1" max="60" step="1" data-field="waterDays" data-index="${index}" value="${waterDaysValue}">
+              </fieldset>
+              <label class="days-setting">Days after watering<input type="number" min="1" max="60" step="1" inputmode="numeric" data-field="waterDays" data-index="${index}" value="${waterDaysValue}">
                 <span>The count starts when the probe goes into the soil. Every watering or soaking rain restarts it by itself.</span></label>
-              <label class="line-setting">Water left for a reminder (%)<input type="number" min="5" max="60" step="1" placeholder="10" data-field="waterLine" data-index="${index}" value="${waterLineValue}">
-                <span>Default 10%. A higher number reminds you sooner. The reminder stays on until watering.</span></label>
-            </details>
-            <details>
-              <summary>Advanced settings</summary>
-              <label>Temperature correction · MSV3<select data-field="temperatureCompensation" data-index="${index}">${options(temperatureCompensationOptions, temperatureCompensation)}</select></label>
-              <div class="reset-row auto-settings ${autoEnabled ? "" : "hidden"}">
-                <button type="button" class="ghost" data-action="reset-cal" data-index="${index}" data-sensor="${card.sensor || index + 1}">Reset calibration</button>
-                <span class="editor-reset-status" data-reset-status="${index}">Learn wet and dry levels again from today. Your history stays saved.</span>
+              <label class="line-setting">Remind me at this much water left (%)<input type="number" min="5" max="60" step="1" placeholder="10" inputmode="numeric" data-field="waterLine" data-index="${index}" value="${waterLineValue}">
+                <span>10% unless you change it. A higher number reminds you sooner. The reminder stays on until watering.</span></label>
+            </div>
+            <p class="notice older-only">This older probe learns its own watering point, so there is no reminder to set.</p>
+            <details class="sub">
+              <summary>More settings</summary>
+              <div class="stack">
+                <label class="switch">Learn wet and dry levels by itself<input type="checkbox" data-field="auto" data-index="${index}" ${autoEnabled ? "checked" : ""}>
+                  <span>Leave this on. Watering reminders need it.</span></label>
+                <div class="stack manual-settings">
+                  <label>Plant type<select data-field="preset" data-index="${index}">${presetOptions(presetName)}</select><span>Fills in both readings below.</span></label>
+                  <div class="row">
+                    <label>Dry reading<input type="number" min="0" max="4095" data-field="dry" data-index="${index}" value="${dry}"></label>
+                    <label>Wet reading<input type="number" min="0" max="4095" data-field="wet" data-index="${index}" value="${wet}"></label>
+                  </div>
+                </div>
+                <label class="msv3-only">Temperature correction<select data-field="temperatureCompensation" data-index="${index}">${options(temperatureCompensationOptions, temperatureCompensation)}</select></label>
+                <div class="stack auto-settings reset-row">
+                  <button type="button" class="ghost" data-action="reset-cal" data-index="${index}" data-sensor="${card.sensor || index + 1}">Learn this pot again</button>
+                  <span class="notice" data-reset-status="${index}">Use this after moving the probe to another pot. Your history stays saved.</span>
+                </div>
+                <button type="button" class="danger" data-action="delete" data-index="${index}">Remove plant</button>
               </div>
             </details>
-            <button type="button" class="ghost" data-action="delete" data-index="${index}">Remove plant</button>
           </div>
         `;
+        if (!autoEnabled) item.querySelector(".sub").open = true;
         updateEditor(item);
         editorList.appendChild(item);
       });
@@ -3252,6 +2628,26 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       return item.querySelector('[data-field="reminder"][value="days"]').checked;
     }
 
+    // Some settings apply to one probe generation only. The probe says which it is in every reading (moistureScale: 1
+    // MSV2, 2 and 3 MSV3, 4 MSV4). Before it has been heard, it is taken for the current one, MSV4. Hiding a setting
+    // never changes its saved value.
+    function showProbeSettings(item) {
+      const field = (name) => item.querySelector('[data-field="' + name + '"]');
+      const scale = Number(readings[field("sensor").value]?.moistureScale) || 4;
+      const auto = field("auto").checked;
+      item.querySelectorAll(".auto-settings").forEach((el) => el.classList.toggle("hidden", !auto || (el.matches(".msv4-only") && scale !== 4)));
+      item.querySelector(".older-only").classList.toggle("hidden", scale === 4 || !auto);
+      item.querySelector(".msv3-only").classList.toggle("hidden", scale !== 2 && scale !== 3);
+      const timer = reminderByDays(item);
+      const days = Number(field("waterDays").value) || DEFAULT_TIMER_DAYS;
+      const about = !auto ? "fixed levels" : scale !== 4 ? "learns its own watering point"
+        : timer ? "every " + plural(days, "day")
+        : "reminder at " + (Number(field("waterLine").value) || DEFAULT_REMINDER_LINE) + "% water left";
+      const text = "Probe " + (field("sensor").value || "?") + ", " + about;
+      const line = item.querySelector("[data-about]");
+      if (line.textContent !== text) line.textContent = text;
+    }
+
     function updateEditor(item) {
       const field = name => item.querySelector('[data-field="' + name + '"]');
       const auto = field("auto").checked;
@@ -3259,20 +2655,16 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       item.querySelectorAll(".manual-settings input, .manual-settings select").forEach(el => el.disabled = auto);
       field("waterDays").disabled = !auto || !timer;
       field("waterLine").disabled = !auto || timer;
-      const reset = item.querySelector('[data-action="reset-cal"]');
-      const changed = Number(reset.dataset.sensor) !== Number(field("sensor").value);
-      reset.closest(".reset-row").classList.toggle("hidden", !auto || changed);
       item.querySelector(".manual-settings").classList.toggle("hidden", auto);
-      item.querySelectorAll(".auto-settings").forEach(el => el.classList.toggle("hidden", !auto));
       item.querySelector(".line-setting").classList.toggle("hidden", timer);
       item.querySelector(".days-setting").classList.toggle("hidden", !timer);
-      const days = Number(field("waterDays").value) || DEFAULT_TIMER_DAYS;
-      item.querySelector("[data-reminder-now]").textContent = timer
-        ? "every " + days + (days === 1 ? " day" : " days")
-        : "at " + (Number(field("waterLine").value) || DEFAULT_REMINDER_LINE) + "% water left";
+      showProbeSettings(item);
+      // The reset goes to the probe number the receiver has saved, so it waits until a changed number is saved.
+      const reset = item.querySelector('[data-action="reset-cal"]');
+      if (Number(reset.dataset.sensor) !== Number(field("sensor").value)) reset.closest(".reset-row").classList.add("hidden");
       const n = Number(field("sensor").dataset.index) + 1;
       item.querySelector("[data-name]").textContent = field("plant").value.trim() || "Plant " + n;
-      item.querySelector("[data-number]").textContent = field("sensor").value || n;
+      item.querySelector("summary img").src = artSrc(field("art").value);
     }
 
     function options(pairs, selected) {
@@ -3363,10 +2755,11 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
 
     function addPlantCard() {
       if (!config) return;
+      const saved = config;
       config = collectConfig();
-      if (!Array.isArray(config.cards)) config.cards = [];
       if (config.cards.length >= MAX_PLANTS) {
-        $("setupNotice").textContent = "Limit reached: the display supports up to 16 plants.";
+        config = saved;
+        $("setupNotice").textContent = "The display holds up to 16 plants.";
         return;
       }
       const sensor = nextSensorId(config.cards);
@@ -3374,53 +2767,52 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         sensor,
         plant: "Plant " + sensor,
         art: "sprout_pot",
-        moisture: { dry: 120, wet: 175, temperatureCompensation: "learning" }
+        moisture: { dry: 120, wet: 175, auto: true, temperatureCompensation: "learning" }
       });
       syncLayoutWithCards(config);
       renderEditors(config.cards.length - 1);
       $("editorList").lastElementChild.querySelector("[data-field=plant]").focus();
-      renderStatus();
-      renderDiagnostics();
-      $("setupNotice").textContent = "Plant added. Save to update the display.";
+      $("setupNotice").textContent = "Set the probe number to the one on the probe in this pot, then save.";
+      updateSaveBar();
     }
 
     async function saveConfig(event) {
       event.preventDefault();
+      // The browser's own check cannot point at a box inside a closed plant: it would refuse to save without a word.
+      const wrong = [...$("editorList").querySelectorAll("input:invalid")].find((input) => !input.closest(".hidden"));
+      if (wrong) {
+        for (let el = wrong.closest("details"); el; el = el.parentElement.closest("details")) el.open = true;
+        wrong.reportValidity();
+        $("setupNotice").textContent = "Not saved. One number is out of range.";
+        return;
+      }
       // Collect into a local candidate, not the shared `config` - mutating the shared
       // one before the save is confirmed made a failed/rejected save (e.g. an expired
       // admin session) look like it took effect: the Status tab reads `config` too, so
       // it would show the new range even though the receiver's file never changed.
       const candidate = collectConfig();
       if (candidate.cards.length > MAX_PLANTS) {
-        $("setupNotice").textContent = "Delete extra plants before saving. The display supports up to 16 plants.";
+        $("setupNotice").textContent = "The display holds up to 16 plants. Remove some before saving.";
         return;
       }
       const sensorIds = candidate.cards.map((card) => Number(card.sensor || 0));
       const duplicateSensorId = sensorIds.find((id, index) => sensorIds.indexOf(id) !== index);
       if (duplicateSensorId) {
-        $("setupNotice").textContent = `Probe ID ${duplicateSensorId} is used by more than one card - give each plant a unique Probe ID before saving.`;
+        $("setupNotice").textContent = `Two plants use probe ${duplicateSensorId}. Give each plant its own probe number.`;
         return;
       }
-      $("saveState").textContent = "Saving...";
+      $("saveButton").disabled = true;
+      $("saveButton").textContent = "Saving...";
       try {
-        const response = await fetch("/ui", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(candidate)
-        });
-        if (!response.ok) {
-          throw new Error(await parseErrorText(response));
-        }
+        await postJson("/ui", candidate);
         config = candidate;
-        await loadConfig();
-        $("saveState").textContent = "Saved";
-        $("setupNotice").textContent = "Saved to display.";
-        renderStatus();
-        setTimeout(() => $("saveState").textContent = "", 1600);
+        savedConfigText = JSON.stringify(candidate);
+        $("setupNotice").textContent = "Saved. The display is up to date.";
+        await loadConfig().catch(() => {});   // the save went through, whether or not this re-read does
       } catch (err) {
-        $("saveState").textContent = "";
-        $("setupNotice").textContent = "Save failed: " + err.message;
+        $("setupNotice").textContent = "Not saved. " + err.message;
       }
+      updateSaveBar();
     }
 
     function escapeHtml(value) {
@@ -3431,11 +2823,15 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       return escapeHtml(value).replace(/`/g, "&#96;");
     }
 
-    $("statusTab").addEventListener("click", () => setTab("status"));
-    $("setupTab").addEventListener("click", () => setTab("setup"));
-    $("diagnosticsTab").addEventListener("click", () => setTab("diagnostics"));
-    $("historyTab").addEventListener("click", () => { setTab("history"); loadHistory(); });
-    $("benchTab").addEventListener("click", () => setTab("bench"));
+    for (const view of VIEWS) $(view + "Tab").addEventListener("click", () => openTab(view));
+    // A tap on a plant's card opens its history.
+    $("statusGrid").addEventListener("click", (event) => {
+      const sensor = event.target.closest("[data-sensor]")?.dataset.sensor;
+      if (!sensor) return;
+      populateHistorySensorSelect();
+      $("historySensorSelect").value = sensor;
+      openTab("history");
+    });
     $("historySensorSelect").addEventListener("change", loadHistory);
     $("historyRangeSelect").addEventListener("change", () => {
       $("historyCustomRangeRow").classList.toggle("hidden", $("historyRangeSelect").value !== "custom");
@@ -3446,10 +2842,13 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     writeBatteryHistoryUnitButtons(false);
     $("historyBatteryPercentButton").addEventListener("click", () => setBatteryHistoryUnit("percent"));
     $("historyBatteryMvButton").addEventListener("click", () => setBatteryHistoryUnit("mv"));
-    $("wifiRefreshButton").addEventListener("click", loadWifi);
+    $("receiverRefreshButton").addEventListener("click", loadReceiver);
     $("wifiSaveButton").addEventListener("click", saveWifi);
     $("wifiForgetButton").addEventListener("click", forgetWifi);
     $("wifiLocalOnlyInput").addEventListener("change", updateWifiControls);
+    $("wifiShowPasswordInput").addEventListener("change", () => {
+      $("wifiPasswordInput").type = $("wifiShowPasswordInput").checked ? "text" : "password";
+    });
     $("soundEnabledInput").addEventListener("change", saveSound);
     $("displayFlippedInput").addEventListener("change", saveOrientation);
     $("soundVolumeInput").addEventListener("input", () => {
@@ -3467,56 +2866,45 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     $("soundWaterInput").addEventListener("change", () => {
       postSound({ waterSound: $("soundWaterInput").value, play: "water" }, "Water alert sound saved.");
     });
-    $("claimRefreshButton").addEventListener("click", loadClaim);
     $("copyReceiverIdButton").addEventListener("click", () => copyText(claimInfo?.receiverId, "Receiver ID copied."));
     $("copyClaimCodeButton").addEventListener("click", () => copyText(claimInfo?.claimCode, "Claim code copied."));
-    $("copyClaimUrlButton").addEventListener("click", () => copyText(claimInfo?.claimUrl, "Hosted app link copied."));
+    $("copyClaimUrlButton").addEventListener("click", () => copyText(claimInfo?.claimUrl, "App link copied."));
     $("openClaimUrlButton").addEventListener("click", () => {
       if (claimInfo?.claimUrl) window.location.href = claimInfo.claimUrl;
     });
-    $("cloudRefreshButton").addEventListener("click", loadCloud);
     $("reloadButton").addEventListener("click", async () => {
       try {
         await loadConfig();
-        await loadReadings();
-        await loadWifi();
-        await loadClaim();
-        await loadCloud();
-        await loadSound();
-        await loadOrientation();
+        $("setupNotice").textContent = "Changes undone.";
       } catch (error) {
-        $("setupNotice").textContent = "Reload failed: " + (error.message || String(error));
+        $("setupNotice").textContent = "Could not reach the receiver. Your changes are still here, not saved.";
       }
     });
     $("addPlantButton").addEventListener("click", addPlantCard);
     $("configForm").addEventListener("submit", saveConfig);
+    $("titleInput").addEventListener("input", updateSaveBar);
     $("editorList").addEventListener("input", event => {
       if (event.target.dataset.field) updateEditor(event.target.closest(".plant-edit"));
+      updateSaveBar();
     });
     $("editorList").addEventListener("change", (event) => {
       const input = event.target;
-      if (input.dataset.field === "art") {
-        const preview = input.closest("label").querySelector(".editor-art-preview");
-        if (preview) preview.src = artSrc(input.value);
-        return;
-      }
-      if (input.dataset.field === "auto") {
-        updateEditor(input.closest(".plant-edit"));
-        return;
+      const item = input.closest(".plant-edit");
+      if ((input.dataset.field === "waterDays" || input.dataset.field === "waterLine") && Number(input.value) > 0) {
+        input.value = Math.round(Math.max(input.min, Math.min(input.max, Number(input.value))));   // what will be saved
       }
       if (input.dataset.field === "reminder" || input.dataset.field === "waterDays") {
         // Never leave the timer without a number. On "change", not "input", so the box can be cleared to retype it.
-        const item = input.closest(".plant-edit"), days = item.querySelector('[data-field="waterDays"]');
+        const days = item.querySelector('[data-field="waterDays"]');
         if (reminderByDays(item) && !(Number(days.value) > 0)) days.value = DEFAULT_TIMER_DAYS;
-        updateEditor(item);
-        return;
       }
-      if (input.dataset.field !== "preset") return;
-      const preset = presets[input.value];
-      if (!preset || preset.dry == null) return;
-      const index = input.dataset.index;
-      document.querySelector(`[data-field="dry"][data-index="${index}"]`).value = preset.dry;
-      document.querySelector(`[data-field="wet"][data-index="${index}"]`).value = preset.wet;
+      const preset = input.dataset.field === "preset" ? presets[input.value] : null;
+      if (preset && preset.dry != null) {
+        item.querySelector('[data-field="dry"]').value = preset.dry;
+        item.querySelector('[data-field="wet"]').value = preset.wet;
+      }
+      if (input.dataset.field) updateEditor(item);
+      updateSaveBar();
     });
     $("editorList").addEventListener("click", (event) => {
       const resetButton = event.target.closest("button[data-action='reset-cal']");
@@ -3527,14 +2915,13 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       const button = event.target.closest("button[data-action='delete']");
       if (!button) return;
       const index = Number(button.dataset.index);
-      if (!confirm("Remove this plant from the display? Save to confirm your changes.")) return;
+      if (!confirm("Remove this plant from the display? It goes away when you save.")) return;
       config = collectConfig();
       config.cards.splice(index, 1);
       syncLayoutWithCards(config);
       renderEditors();
-      renderStatus();
-      renderDiagnostics();
-      $("setupNotice").textContent = "Plant deleted. Save to update the display.";
+      $("setupNotice").textContent = "Plant removed. Save to update the display.";
+      updateSaveBar();
     });
 
     if ("serviceWorker" in navigator) {
@@ -3542,23 +2929,37 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     }
 
     (async function init() {
-      try {
-        await loadConfig();
-        await loadReadings();
-        await loadWifi();
-        await loadClaim();
-        await loadCloud();
-        await loadSound();
-        await loadOrientation();
-        setInterval(loadReadings, 3000);
-        setInterval(sendTime, 60000);
-        setInterval(() => {
-          if (!$("historyView").classList.contains("hidden") && !historyLoadInFlight) loadHistory();
-        }, 30000);
-      } catch (error) {
-        $("statusText").textContent = "Could not load board";
-        $("setupNotice").textContent = error.message || String(error);
+      // The receiver answers one request at a time, so these run in turn. The plants come first and are retried until
+      // they load; after that, one part failing never stops the rest.
+      while (true) {
+        try { await loadConfig(); break; } catch (error) {
+          setLive(false);
+          await new Promise((resolve) => setTimeout(resolve, 3000));
+        }
       }
+      await loadReadings();
+      // A phone with this page in the background asks for nothing until it is looked at again.
+      setInterval(() => { if (!document.hidden) loadReadings(); }, 3000);
+      document.addEventListener("visibilitychange", () => { if (!document.hidden) loadReadings(); });
+      setInterval(sendTime, 60000);
+      setInterval(() => {
+        if (!document.hidden && !$("historyView").classList.contains("hidden") && !historyLoadInFlight) loadHistory();
+      }, 120000);
+      const part = async (load, statusId) => {
+        try { await load(); } catch (error) { if (statusId) $(statusId).textContent = "Could not read this from the receiver"; }
+      };
+      await part(loadWifi, "wifiStatusText");
+      await part(loadClaim);
+      // Straight to the WiFi form on a receiver that has no network yet; otherwise back to the page last open.
+      const wanted = window.location.hash.slice(1);
+      if (needsWifiSetup() && !VIEWS.includes(wanted)) {
+        $("wifiPanel").open = true;
+        if (!$("statusView").classList.contains("hidden")) setTab("setup");
+      } else if (VIEWS.includes(wanted) && wanted !== "status" && !$("statusView").classList.contains("hidden")) {
+        openTab(wanted);
+      }
+      await part(loadSound, "soundStatusText");
+      await part(loadOrientation, "orientationStatusText");
     })();
   </script>
 </body>

@@ -49,6 +49,8 @@ are intentionally above Probe 4's measured ordinary watering response and below 
 insertion/removal and cup-immersion steps.
 
 The stored output is `temperature_compensated_log_ratio_ppm`, equal to corrected `S * 1,000,000`.
+**The History chart described here was removed on 2026-12-24.** The stored output is unchanged.
+
 The History tab reverses that representation to a directly readable quantity:
 
 ```text
