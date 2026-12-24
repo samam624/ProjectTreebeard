@@ -3087,6 +3087,11 @@
         "ble_name": "MSV4-BU-D7D2",
         "application_address": "C1:63:B3:84:D7:D2",
         "physical_state": {
+          "hoya_probe_removed_2026_12_24": {
+            "verified": "2026-12-24",
+            "source": "Maintainer reported early 2026-12-24 PST: 'hoya moved out of pot in the last 2 hours on to desk to prep for wrapping'",
+            "fact": "Board 4 (sensor 13) is out of the Hoya pot and on the desk for wrapping. Removed within the two hours before the report. Exact time not stated."
+          },
           "hoya_2026_12_17": {
             "verified": "2026-12-17",
             "source": "maintainer 2026-12-17 ~20:30 PST: 'Ok add that probe in as hoya, ima run that one while im gone for 5 days' (said of board 4 / sensor 13, just back next to the desk)",
