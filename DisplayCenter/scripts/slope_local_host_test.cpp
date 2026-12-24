@@ -131,9 +131,17 @@ static void fresh()
 static void scenarioWaterLeft()
 {
   using namespace slope_rule;
-  CHECK(water_left::threshold(0) == 20 && water_left::threshold(2) == 5 &&
+  const int defaultLine = water_left::threshold(0);
+  CHECK(defaultLine == 10 && water_left::threshold(20) == 20 && water_left::threshold(2) == 5 &&
         water_left::threshold(70) == 60, "default and limits");
   water_left::Memory m;
+  m.valid = true;
+  m.hour = 12;
+  m.left = 10.1;
+  CHECK(water_left::status(m, 12, defaultLine).verdict == OK, "above the default threshold");
+  m.left = 10;
+  CHECK(water_left::status(m, 12, defaultLine).verdict == WATER_NOW, "default includes exactly 10 percent");
+  m = water_left::Memory{};
   Row r;
   r.n = 6;
   r.tip = 20;

@@ -3601,7 +3601,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         const wet = Number(card.moisture?.wet ?? card.wet ?? 175);
         const presetName = presetFor(dry, wet);
         const autoEnabled = Boolean(card.moisture?.auto);
-        // MSV4 estimated water left, 5 to 60 percent. Blank uses 20.
+        // MSV4 estimated water left, 5 to 60 percent. Blank uses 10.
         const waterLine = Number(card.moisture?.waterLine);
         const waterLineValue = Number.isFinite(waterLine) && waterLine > 0 ? String(waterLine) : "";
         // 2026-12-17: the watering timer. Days between waterings for this pot; blank = off.
@@ -3630,8 +3630,8 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
               <summary>Watering reminders · MSV4</summary>
               <label>Days after watering<input type="number" min="1" max="60" step="1" placeholder="Use soil readings" data-field="waterDays" data-index="${index}" value="${waterDaysValue}"></label>
               <p data-timer-help></p>
-              <label class="line-setting">Water left for a reminder (%)<input type="number" min="5" max="60" step="1" placeholder="20" data-field="waterLine" data-index="${index}" value="${waterLineValue}">
-                <span>Default 20%. A higher number reminds you sooner. The reminder stays on until watering.</span></label>
+              <label class="line-setting">Water left for a reminder (%)<input type="number" min="5" max="60" step="1" placeholder="10" data-field="waterLine" data-index="${index}" value="${waterLineValue}">
+                <span>Default 10%. A higher number reminds you sooner. The reminder stays on until watering.</span></label>
             </details>
             <details>
               <summary>Advanced settings</summary>

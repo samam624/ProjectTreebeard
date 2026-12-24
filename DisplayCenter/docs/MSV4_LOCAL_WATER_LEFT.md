@@ -1,6 +1,6 @@
 # MSV4 soil reminders on the receiver
 
-The receiver decides when to show WATER NOW. In automatic mode, set **Water left for a reminder** to 5–60%. Leave it blank for 20%. A larger number gives an earlier reminder. A days timer still overrides soil reminders.
+The receiver decides when to show WATER NOW. In automatic mode, set **Water left for a reminder** to 5–60%. Leave it blank for 10%. A larger number gives an earlier reminder. A days timer still overrides soil reminders.
 
 **Upgrade note.** An existing nonzero `moisture.waterLine` keeps its number and now means estimated water left. It used to describe drying speed. Check any custom lines before rollout. The percentage describes a calibrated electrical signal. It is not a measurement of the percentage of water by weight.
 

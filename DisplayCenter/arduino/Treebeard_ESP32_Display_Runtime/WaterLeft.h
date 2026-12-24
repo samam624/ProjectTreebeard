@@ -6,7 +6,7 @@
 namespace water_left {
 using namespace slope_rule;
 
-constexpr int DEFAULT_LINE = 20;
+constexpr int DEFAULT_LINE = 10;
 constexpr double LARGE_FALL = 1.5;   // strong wetting, even across a short restart gap
 constexpr double DEPTH_LIMIT = 3.0;  // larger than the measured depth changes
 inline int threshold(int line) { return line ? std::max(5, std::min(60, line)) : DEFAULT_LINE; }
