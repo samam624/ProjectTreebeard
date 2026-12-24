@@ -1,0 +1,470 @@
+    :root {
+      color-scheme: dark;
+      --bg: #0e141b;
+      --panel: #17212b;
+      --panel-2: #1d2a35;
+      --text: #f5f7fa;
+      --muted: #8fa3ad;
+      --accent: #20c997;
+      --warn: #ffb020;
+      --danger: #ff5a5f;
+      --line: rgba(255,255,255,.11);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: var(--bg);
+      color: var(--text);
+      font: 14px/1.35 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 3;
+      background: rgba(14,20,27,.94);
+      border-bottom: 1px solid var(--line);
+      padding: 14px 14px 10px;
+      backdrop-filter: blur(12px);
+    }
+    h1 {
+      margin: 0;
+      font-size: 21px;
+      letter-spacing: 0;
+    }
+    .subhead {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      justify-content: space-between;
+      color: var(--muted);
+      margin-top: 4px;
+      font-size: 12px;
+    }
+    main { padding: 14px; max-width: 880px; margin: 0 auto; }
+    .tabs {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+      margin: 0 0 14px;
+    }
+    button, select, input {
+      font: inherit;
+      color: var(--text);
+      background: var(--panel-2);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+    }
+    button {
+      min-height: 40px;
+      padding: 8px 12px;
+      font-weight: 650;
+    }
+    button.primary { background: var(--accent); color: #06231a; border-color: transparent; }
+    button.ghost { background: transparent; color: var(--muted); }
+    button.active { border-color: var(--accent); color: var(--accent); }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 10px;
+      min-width: 0;
+    }
+    .card-head {
+      display: flex;
+      gap: 8px;
+      align-items: flex-start;
+      justify-content: space-between;
+      margin-bottom: 9px;
+    }
+    .name {
+      font-size: 15px;
+      font-weight: 750;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .meta { color: var(--muted); font-size: 12px; margin-top: 1px; }
+    .art {
+      flex: 0 0 auto;
+      width: 58px;
+      text-align: right;
+      color: var(--accent);
+      font-size: 12px;
+      font-weight: 700;
+    }
+    .art img {
+      display: block;
+      width: 48px;
+      height: 48px;
+      object-fit: contain;
+      image-rendering: pixelated;
+      margin-left: auto;
+    }
+    .art span {
+      display: block;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      margin-top: 2px;
+    }
+    .metric { margin-top: 8px; }
+    .metric-row {
+      display: flex;
+      justify-content: space-between;
+      color: var(--muted);
+      font-size: 12px;
+      margin-bottom: 4px;
+    }
+    .bar {
+      position: relative;
+      height: 9px;
+      border-radius: 999px;
+      background: #0a1015;
+      overflow: hidden;
+      border: 1px solid rgba(255,255,255,.08);
+    }
+    .fill {
+      height: 100%;
+      width: 0%;
+      background: var(--accent);
+      border-radius: inherit;
+    }
+    .fill.warn { background: var(--warn); }
+    /* Matches the physical display's applyLowMoistureBlink() cadence exactly (500ms/500ms,
+       full color <-> muted) so the "actually overdue, not just low" alert reads the same way
+       on every surface. */
+    .fill.danger { background: var(--danger); animation: moisture-flash 1s step-end infinite; }
+    .fill.muted { background: var(--muted); }
+    @keyframes moisture-flash {
+      0%, 49% { background: var(--danger); }
+      50%, 100% { background: var(--muted); }
+    }
+    /* Watering-threshold marker: a plant is "watered" toward the wet (100%/right) end of the
+       bar, not at any fixed percent - the dotted line is the actual alert boundary. Below it,
+       the fill itself renders danger-red (see moistureFillClass) - watering is overdue, not
+       just "getting low". overflow:hidden on .bar clips this to stay inside the pill shape. */
+    .water-line {
+      position: absolute;
+      top: -1px;
+      bottom: -1px;
+      width: 0;
+      border-left: 2px dotted rgba(255,255,255,.55);
+      z-index: 1;
+    }
+    /* The water-now range, a bracket under the meter from the overdue line to the watering
+       line, on a region-calibrated sensor only. Mirrors drawWaterNowRange() in the sketch. */
+    .water-now-range {
+      position: relative;
+      height: 4px;
+      margin-top: 1px;
+    }
+    .water-now-range span {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      box-sizing: border-box;
+      border: 2px solid var(--warn);
+      border-top: 0;
+    }
+    form {
+      display: grid;
+      gap: 12px;
+    }
+    .editor-card {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 12px;
+    }
+    .editor-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+    #editorList { display: grid; gap: 8px; }
+    .plant-edit > summary, .plant-edit details > summary, .chart-help summary {
+      cursor: pointer; padding: 10px 0; font-weight: 700; color: var(--accent);
+    }
+    .plant-edit > summary { color: var(--text); overflow-wrap: anywhere; }
+    .plant-edit summary::marker, .chart-help summary::marker { color: var(--accent); }
+    .plant-edit summary small { color: var(--muted); font-weight: 500; margin-left: 8px; }
+    .plant-edit[open] { border-color: var(--accent); }
+    .plant-edit .fields { grid-template-columns: repeat(2, minmax(0,1fr)); gap: 12px; }
+    .plant-edit .fields .hidden { display: none; }
+    .plant-edit .wide, .plant-edit details { grid-column: 1 / -1; }
+    .plant-edit label, .plant-edit select, .plant-edit input { min-width: 0; font-size: 14px; }
+    .plant-edit .auto-choice { display: flex; align-items: center; color: var(--text); gap: 10px; }
+    .plant-edit input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--accent); }
+    .plant-edit details { border-top: 1px solid var(--line); }
+    .plant-edit p, .chart-help, .chart-guide { font-size: 14px; line-height: 1.5; margin: 6px 0; }
+    .plant-edit p, .chart-help p { color: var(--muted); }
+    .plant-edit .reset-row { flex-wrap: wrap; }
+    .plant-edit button[data-action=delete] { color: var(--danger); justify-self: start; }
+    .editor-title { font-weight: 800; }
+    .fields {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 9px;
+    }
+    label {
+      display: grid;
+      gap: 5px;
+      color: var(--muted);
+      font-size: 12px;
+    }
+    label.wide { grid-column: 1 / -1; }
+    .fields .reset-row { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; }
+    .fields .reset-row .editor-reset-status { color: var(--muted); font-size: 12px; }
+    input, select {
+      width: 100%;
+      min-height: 38px;
+      padding: 8px 9px;
+    }
+    .editor-art-preview {
+      width: 54px;
+      height: 54px;
+      object-fit: contain;
+      image-rendering: pixelated;
+      justify-self: start;
+      background: #0a1015;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 3px;
+    }
+    .actions {
+      position: sticky;
+      bottom: 0;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      padding: 10px 0 env(safe-area-inset-bottom);
+      background: rgba(14,20,27,.94);
+      backdrop-filter: blur(12px);
+    }
+    .actions .primary { grid-column: 1 / -1; }
+    .notice {
+      min-height: 18px;
+      color: var(--muted);
+      font-size: 12px;
+      margin: 8px 0 0;
+    }
+    .notice.warn { color: var(--warn); }
+    .network-card {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 12px;
+      margin-bottom: 12px;
+    }
+    .network-row {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 9px;
+    }
+    .check-row {
+      display: flex;
+      align-items: flex-start;
+      gap: 9px;
+      margin: 10px 0 2px;
+      color: var(--text);
+      font-weight: 650;
+    }
+    .check-row input {
+      width: 18px;
+      height: 18px;
+      margin: 1px 0 0;
+      flex: 0 0 auto;
+      accent-color: var(--accent);
+    }
+    .check-row span {
+      display: block;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 500;
+      margin-top: 2px;
+    }
+    .network-actions {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-top: 10px;
+    }
+    .claim-qr {
+      display: grid;
+      justify-items: center;
+      gap: 6px;
+      margin-top: 12px;
+      padding: 12px;
+      background: #0a1015;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+    }
+    .claim-qr img {
+      width: min(220px, 100%);
+      aspect-ratio: 1;
+      background: #fff;
+      border-radius: 6px;
+      padding: 8px;
+    }
+    .claim-qr .meta {
+      max-width: 100%;
+      overflow-wrap: anywhere;
+      text-align: center;
+      font-size: 11px;
+    }
+    .diag-list {
+      display: grid;
+      gap: 10px;
+    }
+    .diag-card {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 12px;
+    }
+    .diag-head {
+      display: flex;
+      justify-content: space-between;
+      gap: 10px;
+      align-items: baseline;
+      margin-bottom: 10px;
+    }
+    .diag-title {
+      font-size: 15px;
+      font-weight: 800;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .pill {
+      flex: 0 0 auto;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      padding: 3px 8px;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 700;
+    }
+    .pill.good { color: var(--accent); border-color: rgba(32,201,151,.45); }
+    .pill.warn { color: var(--warn); border-color: rgba(255,176,32,.45); }
+    .pill.bad { color: var(--danger); border-color: rgba(255,90,95,.45); }
+    .diag-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+    }
+    .diag-cell {
+      background: #0a1015;
+      border: 1px solid rgba(255,255,255,.07);
+      border-radius: 8px;
+      padding: 8px;
+      min-width: 0;
+    }
+    .diag-label {
+      color: var(--muted);
+      font-size: 11px;
+      margin-bottom: 2px;
+    }
+    .diag-value {
+      font-size: 15px;
+      font-weight: 800;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .chart-card { margin-bottom: 12px; }
+    .chart-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+    .chart-title { font-size: 13px; font-weight: 800; }
+    .chart-latest { font-size: 12px; color: var(--muted); }
+    .chart-head-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+    .chart-unit-toggle { display: inline-flex; gap: 4px; }
+    .chart-unit-toggle button { min-height: 28px; padding: 3px 9px; border-radius: 6px; }
+    .chart-wrap { position: relative; }
+    svg.chart { width: 100%; height: auto; display: block; overflow: visible; }
+    .chart-grid { stroke: var(--line); stroke-width: 1; }
+    .chart-axis { fill: var(--muted); font-size: 10px; }
+    .chart-crosshair { stroke: var(--muted); stroke-width: 1; opacity: 0; pointer-events: none; }
+    .chart-tooltip {
+      position: absolute;
+      pointer-events: none;
+      background: #000;
+      color: #fff;
+      font-size: 11px;
+      padding: 5px 8px;
+      border-radius: 6px;
+      opacity: 0;
+      transform: translate(-50%, -110%);
+      white-space: nowrap;
+      z-index: 5;
+    }
+    .chart-tooltip .tt-value { font-weight: 700; }
+    .chart-tooltip .tt-time { color: #aaa; font-size: 10px; }
+    .history-group { margin: 12px 0 4px; }
+    .history-group > summary { cursor: pointer; font-weight: 700; font-size: 15px; list-style: none; padding: 8px 2px; }
+    .history-group > summary::-webkit-details-marker { display: none; }
+    .history-group > summary::before { content: "\25b8  "; color: var(--muted); }
+    .history-group[open] > summary::before { content: "\25be  "; }
+    .history-group-hint { font-weight: 400; font-size: 12px; color: var(--muted); margin-left: 6px; }
+    .smoothing-panel { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 10px; }
+    .smoothing-panel summary { cursor: pointer; font-weight: 700; font-size: 13px; list-style: none; }
+    .smoothing-panel summary::-webkit-details-marker { display: none; }
+    .smoothing-panel summary::before { content: "\25b8  "; color: var(--muted); }
+    .smoothing-panel[open] summary::before { content: "\25be  "; }
+    .smoothing-sub { font-size: 11px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; margin: 12px 0 6px; }
+    .smoothing-sub:first-of-type { margin-top: 10px; }
+    .smoothing-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
+    .smoothing-grid label { font-size: 11px; }
+    .smoothing-grid input { min-height: 34px; padding: 6px 8px; }
+    .smoothing-actions { display: flex; gap: 8px; margin-top: 10px; }
+    .smoothing-actions button { flex: 1; }
+    .chart-visibility-row { display: flex; gap: 8px; margin: 10px 0 4px; }
+    .chart-visibility-row button { flex: 1; }
+    /* ---- Bench tab: MSV3 bring-up probe instrument readout ---- */
+    /* Engineering instrumentation, not plant data. Monospace + tabular numerals throughout so a
+       digit changing never reflows the line - these values update ~4x/second. */
+    .bench-card { margin-bottom: 12px; }
+    .bench-top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+    .bench-id { font-size: 15px; font-weight: 750 }
+    .bench-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); display: inline-block; margin-right: 7px; }
+    .bench-dot.live { background: var(--accent); }
+    .bench-dot.stale { background: var(--danger); }
+    .bench-badge { font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 99px; padding: 2px 8px; margin-left: 6px; white-space: nowrap; }
+    .bench-count {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: clamp(26px, 8vw, 40px); font-weight: 700; letter-spacing: -.01em;
+      font-variant-numeric: tabular-nums; margin: 8px 0 2px;
+    }
+    .bench-count.novalue { color: var(--muted); font-size: clamp(18px, 5vw, 24px); }
+    .bench-delta {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 15px; color: var(--accent); font-variant-numeric: tabular-nums; min-height: 21px;
+    }
+    .bench-delta.neg { color: var(--warn); }
+    .bench-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); gap: 8px 12px; margin-top: 12px; }
+    .bench-stat b {
+      display: block; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums;
+    }
+    .bench-stat span { color: var(--muted); font-size: 10px; text-transform: uppercase; letter-spacing: .05em; }
+    .bench-actions { display: flex; gap: 8px; margin-top: 12px; }
+    .bench-actions button { flex: 1; }
+    .hidden { display: none; }
+    @media (min-width: 700px) {
+      main { max-width: 960px; }
+      .grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+      .diag-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .network-row { grid-template-columns: 1fr 1fr; }
+      .smoothing-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+      .fields { grid-template-columns: 1.3fr .7fr 1fr 1fr; }
+      label.wide { grid-column: auto; }
+      .actions { grid-template-columns: .8fr .8fr 1.2fr; }
+      .actions .primary { grid-column: auto; }
+    }
