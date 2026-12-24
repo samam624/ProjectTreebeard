@@ -165,5 +165,15 @@ gets flagged. Read over BLE after its first wake:
 - The readings were normal on both wakes heard, 09:49:30 and 09:59:27 PST: Rsoil 5387 and 5386 ohm, Cd 39.90
   and 39.93 pF, 4109 and 4111 mV. No restart.
 
-The sealed probes get 262206 (`prod10-v5-b<N>-2026-12-24`): the same source with the normal 15 mV
-tolerance. 262204 was never flashed.
+All five boards run 262206 (`prod10-v5-b<N>-2026-12-24`) since 11:32 PST on December 24: the same source with
+the normal 15 mV tolerance. 262204 was never flashed. Order 5, 4, 2, 3, 1; each build string was read back and two
+wakes heard. First wake on each: 2 sweeps, 0 pairs flagged.
+
+| Board | Rsoil at 25 C before, 00:40-00:47 PST | After, second wake | Cd before | Cd after |
+|---|---:|---:|---:|---:|
+| 1 (sensor 10) | 3523 | 3596 | 36.10 | 35.24 |
+| 2 (sensor 11) | 5583 | 5648 | 29.84 | 29.11 |
+| 3 (sensor 12) | 6602 | 6612 | 26.26 | 25.75 |
+
+The boards are in soil that dried for about 10 hours between the two readings. Still to check: the jump rate on boards
+1, 2 and 3 from the stored sweeps after a few days (`msv4_phase_jump_check.py`).

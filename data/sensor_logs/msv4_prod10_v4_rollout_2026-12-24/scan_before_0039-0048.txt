@@ -1,0 +1,10 @@
+2026-12-24T00:39:51-08:00 C1:63:B3:84:D7:D2 ? rssi -68 | sensor 13 #1045 4104 mV tip 22.50 C die 22.75 C | Rsoil 124735.0 ohm (118498.2 @25C) Cm 15.3 pF Cd 15.47 pF rms 0.0086 warm fit | fresh, connectable, DC/DC on, Cp NOT CALIBRATED this boot (Cd is on the build's Cp)
+2026-12-24T00:39:51-08:00 C1:63:B3:84:D7:D2 sweep sensor 13 #1045 (low byte 21) |H| 0.9398 0.9227 0.8730 0.8227 0.7154 0.6153 0.4658 0.3706
+2026-12-24T00:40:22-08:00 F9:18:9B:CA:10:B2 ? rssi -58 | sensor 10 #1599 4071 mV tip 21.25 C die 19.00 C | Rsoil 3808.7 ohm (3523.0 @25C) Cm 160.3 pF Cd 36.10 pF rms 0.0174 warm fit | fresh, connectable, DC/DC on, Cp NOT CALIBRATED this boot (Cd is on the build's Cp)
+2026-12-24T00:40:22-08:00 F9:18:9B:CA:10:B2 sweep sensor 10 #1599 (low byte 63) |H| 0.4949 0.4495 0.3910 0.3502 0.2989 0.2628 0.2173 0.1857
+2026-12-24T00:41:02-08:00 CB:23:3B:C2:65:28 ? rssi -58 | sensor 11 #1603 4076 mV tip 21.50 C die 20.25 C | Rsoil 6003.1 ohm (5582.9 @25C) Cm 106.8 pF Cd 29.84 pF rms 0.0190 warm fit | fresh, connectable, DC/DC on, Cp NOT CALIBRATED this boot (Cd is on the build's Cp)
+2026-12-24T00:41:02-08:00 CB:23:3B:C2:65:28 sweep sensor 11 #1603 (low byte 67) |H| 0.6016 0.5567 0.4913 0.4368 0.3773 0.3294 0.2653 0.2235
+2026-12-24T00:44:47-08:00 E7:5F:AD:54:56:67 ? rssi -63 | sensor 12 #1601 4101 mV tip 20.50 C die 19.75 C | Rsoil 7254.9 ohm (6602.0 @25C) Cm 86.2 pF Cd 26.26 pF rms 0.0178 full fit | fresh, connectable, DC/DC on, Cp NOT CALIBRATED this boot (Cd is on the build's Cp)
+2026-12-24T00:44:47-08:00 E7:5F:AD:54:56:67 sweep sensor 12 #1601 (low byte 65) |H| 0.6487 0.6036 0.5377 0.4867 0.4182 0.3656 0.2939 0.2465
+2026-12-24T00:47:15-08:00 C8:48:67:8B:9F:A3 ? rssi -63 | sensor 14 #1021 4114 mV tip 19.00 C die 18.75 C | Rsoil 4340.4 ohm (3819.6 @25C) Cm 95.8 pF Cd 42.21 pF rms 0.0172 warm fit | fresh, connectable, DC/DC on, Cp NOT CALIBRATED this boot (Cd is on the build's Cp)
+2026-12-24T00:47:15-08:00 C8:48:67:8B:9F:A3 sweep sensor 14 #1021 (low byte 253) |H| 0.5859 0.5240 0.4430 0.3893 0.3239 0.2818 0.2290 0.1952

@@ -1,0 +1,45 @@
+[11:03:22] board 3: prod10-v5-b3-2026-12-24 (262206)
+Package   MSV4_Moisture_BLE_Sleep-v262206-prod10-v5-b3-2026-12-24-signed-ota.zip
+  build MSV4-BUILD:prod10-v5-b3-2026-12-24, application version 262206 (installed 262192), 162392 bytes
+  identity MSV4-MOISTURE-012
+  signature and hash verify against bootloader msv3-1.0.3
+Target    board 3 at E7:5F:AD:54:56:67 (recovery E7:5F:AD:54:56:68)
+Waiting up to 3700s for a connectable advertisement from E7:5F:AD:54:56:67...
+  found E7:5F:AD:54:56:67 (rssi -65)
+  application is 'production packet'
+  connected in 2.87s
+  running build   MSV4-BUILD:prod10-b3-2026-12-12
+  jump: write acknowledged in 0.03s
+Waiting up to 60s for the DFU bootloader at E7:5F:AD:54:56:67 or E7:5F:AD:54:56:68...
+  found the DFU bootloader at E7:5F:AD:54:56:67 (rssi -68)
+Transferring MSV4_Moisture_BLE_Sleep-v262206-prod10-v5-b3-2026-12-24-signed-ota.zip to E7:5F:AD:54:56:67...
+Transfer: 100%
+Transfer completed in 1m 53s.
+Listening up to 720s for the new application to boot...
+BOOTED: the new application is advertising. Now prove its build with msv4_adv_scan.py --read-build.
+[11:06:48] updater exit 0
+Waiting up to 1330s for a connectable advertisement from E7:5F:AD:54:56:67...
+firmware revision: MSV4-BUILD:prod10-v5-b3-2026-12-24
+software revision: 262206
+hardware revision: Cp 8.86 pF default; boot open 8.93 pF
+mask check: A -3.5 mV (within the switch's own 11.2 mV); B -2.6 mV (within the switch's own 11.2 mV); check 1 of this boot (one a day)
+ADC calibration: zero -8 LSB (-14.1 mV, taken off the battery reading), 1 calibration(s) this wake; this boot 0 of 1 wakes needed more than one and 0 ended off the learned level
+ADC zero learned: -7.6 LSB, where 11 of 12 calibrations landed when it was learned
+calibration experiment: not offered by this build (BleakCharacteristicNotFoundError)
+water blink: hold 0, heard 0, silent 0
+phase pair check: 2 sweeps this boot (two orientations per measurement)
+    250 kHz (N=64): 0 pairs off, 0 cleared by a re-read, 0 still off, 0 looked inverted; clean pairs within 2.6 mV
+    333 kHz (N=48): 0 pairs off, 0 cleared by a re-read, 0 still off, 0 looked inverted; clean pairs within 3.1 mV
+    500 kHz (N=32): 0 pairs off, 0 cleared by a re-read, 0 still off, 0 looked inverted; clean pairs within 3.1 mV
+    667 kHz (N=24): 0 pairs off, 0 cleared by a re-read, 0 still off, 0 looked inverted; clean pairs within 3.1 mV
+   1000 kHz (N=16): 0 pairs off, 0 cleared by a re-read, 0 still off, 0 looked inverted; clean pairs within 5.3 mV
+   1333 kHz (N=12): 0 pairs off, 0 cleared by a re-read, 0 still off, 0 looked inverted; clean pairs within 4.4 mV
+   2000 kHz (N=8): 0 pairs off, 0 cleared by a re-read, 0 still off, 0 looked inverted; clean pairs within 5.7 mV
+   2667 kHz (N=6): 0 pairs off, 0 cleared by a re-read, 0 still off, 0 looked inverted; clean pairs within 3.5 mV
+phase pair check raw: s2 64:0/0/0/0~2.6 48:0/0/0/0~3.1 32:0/0/0/0~3.1 24:0/0/0/0~3.1 16:0/0/0/0~5.3 12:0/0/0/0~4.4 8:0/0/0/0~5.7 6:0/0/0/0~3.5
+2026-12-24T11:06:48-08:00 E7:5F:AD:54:56:67 ? rssi -62 | sensor 12 #1 4102 mV tip 18.75 C die 26.50 C | Rsoil 7573.6 ohm (6626.9 @25C) Cm 84.4 pF Cd 25.74 pF rms 0.0174 full fit | fresh, connectable, DC/DC off, Cp NOT CALIBRATED this boot (Cd is on the build's Cp)
+2026-12-24T11:06:48-08:00 E7:5F:AD:54:56:67 sweep sensor 12 #1 (low byte 1) |H| 0.6558 0.6113 0.5466 0.4961 0.4263 0.3736 0.2992 0.2503
+2026-12-24T11:16:46-08:00 E7:5F:AD:54:56:67 ? rssi -62 | sensor 12 #2 4113 mV tip 19.00 C die 22.75 C | Rsoil 7513.5 ohm (6611.9 @25C) Cm 85.2 pF Cd 25.75 pF rms 0.0176 warm fit | fresh, connectable, DC/DC on, Cp NOT CALIBRATED this boot (Cd is on the build's Cp)
+2026-12-24T11:16:46-08:00 E7:5F:AD:54:56:67 sweep sensor 12 #2 (low byte 2) |H| 0.6536 0.6102 0.5449 0.4947 0.4253 0.3719 0.2988 0.2505
+Progress confirmed for sensor(s) [12].
+[11:16:49] BOARD 3 VERIFIED

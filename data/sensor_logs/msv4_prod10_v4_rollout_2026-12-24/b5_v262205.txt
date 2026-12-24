@@ -1,0 +1,21 @@
+[09:40:20] board 5: test-reread-b5-2026-12-24 (262205)
+Package   MSV4_Moisture_BLE_Sleep-v262205-test-reread-b5-2026-12-24-signed-ota.zip
+  build MSV4-BUILD:test-reread-b5-2026-12-24, application version 262205 (installed 262203), 162380 bytes
+  identity MSV4-MOISTURE-014
+  signature and hash verify against bootloader msv3-1.0.3
+Target    board 5 at C8:48:67:8B:9F:A3 (recovery C8:48:67:8B:9F:A4)
+Waiting up to 3700s for a connectable advertisement from C8:48:67:8B:9F:A3...
+  found C8:48:67:8B:9F:A3 (rssi -61)
+  application is 'production packet'
+  connected in 3.31s
+  running build   MSV4-BUILD:prod10-v2-pc-b5-2026-12-16
+  jump: write acknowledged in 0.03s
+Waiting up to 60s for the DFU bootloader at C8:48:67:8B:9F:A3 or C8:48:67:8B:9F:A4...
+  found the DFU bootloader at C8:48:67:8B:9F:A3 (rssi -65)
+Transferring MSV4_Moisture_BLE_Sleep-v262205-test-reread-b5-2026-12-24-signed-ota.zip to C8:48:67:8B:9F:A3...
+Transfer: 100%
+Transfer completed in 2m 4s.
+Listening up to 720s for the new application to boot...
+BOOTED: the new application is advertising. Now prove its build with msv4_adv_scan.py --read-build.
+[09:49:30] updater exit 0
+[10:01:24] two advancing wakes heard (#1 09:49:30, #2 09:59:27) and build string read: board 5 proven on 262205; long scan stopped early

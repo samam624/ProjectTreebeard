@@ -1,0 +1,5 @@
+2026-12-24T11:06:48-08:00 E7:5F:AD:54:56:67 ? rssi -62 | sensor 12 #1 4102 mV tip 18.75 C die 26.50 C | Rsoil 7573.6 ohm (6626.9 @25C) Cm 84.4 pF Cd 25.74 pF rms 0.0174 full fit | fresh, connectable, DC/DC off, Cp NOT CALIBRATED this boot (Cd is on the build's Cp)
+2026-12-24T11:06:48-08:00 E7:5F:AD:54:56:67 sweep sensor 12 #1 (low byte 1) |H| 0.6558 0.6113 0.5466 0.4961 0.4263 0.3736 0.2992 0.2503
+2026-12-24T11:16:46-08:00 E7:5F:AD:54:56:67 ? rssi -62 | sensor 12 #2 4113 mV tip 19.00 C die 22.75 C | Rsoil 7513.5 ohm (6611.9 @25C) Cm 85.2 pF Cd 25.75 pF rms 0.0176 warm fit | fresh, connectable, DC/DC on, Cp NOT CALIBRATED this boot (Cd is on the build's Cp)
+2026-12-24T11:16:46-08:00 E7:5F:AD:54:56:67 sweep sensor 12 #2 (low byte 2) |H| 0.6536 0.6102 0.5449 0.4947 0.4253 0.3719 0.2988 0.2505
+Progress confirmed for sensor(s) [12].

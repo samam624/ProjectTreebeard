@@ -1,0 +1,6 @@
+Package   MSV4_Moisture_BLE_Sleep-v262204-prod10-v4-b5-2026-12-24-signed-ota.zip
+  build MSV4-BUILD:prod10-v4-b5-2026-12-24, application version 262204 (installed 262203), 162380 bytes
+  identity MSV4-MOISTURE-014
+  signature and hash verify against bootloader msv3-1.0.3
+Target    board 5 at C8:48:67:8B:9F:A3 (recovery C8:48:67:8B:9F:A4)
+Waiting up to 3700s for a connectable advertisement from C8:48:67:8B:9F:A3...

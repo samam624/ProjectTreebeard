@@ -1,0 +1,21 @@
+[00:51:33] read build before the update
+Waiting up to 1300s for a connectable advertisement from C8:48:67:8B:9F:A3...
+firmware revision: MSV4-BUILD:prod10-v2-pc-b5-2026-12-16
+software revision: 262203
+hardware revision: Cp 0.00 pF default; boot open 8.97 pF
+mask check: A -4.4 mV (within the switch's own 11.2 mV); B -3.5 mV (within the switch's own 11.2 mV); check 8 of this boot (one a day)
+ADC calibration: zero -3 LSB (-5.3 mV, taken off the battery reading), 1 calibration(s) this wake; this boot 13 of 1022 wakes needed more than one and 6 ended off the learned level
+ADC zero learned: -0.9 LSB, where 12 of 12 calibrations landed when it was learned
+calibration experiment: not offered by this build (BleakCharacteristicNotFoundError)
+water blink: hold 0, heard 971, silent 34
+phase pair check: 2044 sweeps this boot (two orientations per measurement)
+    250 kHz (N=64): 0 pairs off, 0 cleared by a re-read, 0 still off, 0 looked inverted; clean pairs within 7.0 mV
+    333 kHz (N=48): 0 pairs off, 0 cleared by a re-read, 0 still off, 0 looked inverted; clean pairs within 7.9 mV
+    500 kHz (N=32): 0 pairs off, 0 cleared by a re-read, 0 still off, 0 looked inverted; clean pairs within 11.0 mV
+    667 kHz (N=24): 0 pairs off, 0 cleared by a re-read, 0 still off, 0 looked inverted; clean pairs within 7.9 mV
+   1000 kHz (N=16): 0 pairs off, 0 cleared by a re-read, 0 still off, 0 looked inverted; clean pairs within 11.0 mV
+   1333 kHz (N=12): 0 pairs off, 0 cleared by a re-read, 0 still off, 0 looked inverted; clean pairs within 10.5 mV
+   2000 kHz (N=8): 0 pairs off, 0 cleared by a re-read, 0 still off, 0 looked inverted; clean pairs within 7.5 mV
+   2667 kHz (N=6): 0 pairs off, 0 cleared by a re-read, 0 still off, 0 looked inverted; clean pairs within 7.0 mV
+phase pair check raw: s2044 64:0/0/0/0~7.0 48:0/0/0/0~7.9 32:0/0/0/0~11.0 24:0/0/0/0~7.9 16:0/0/0/0~11.0 12:0/0/0/0~10.5 8:0/0/0/0~7.5 6:0/0/0/0~7.0
+[00:57:20] update
