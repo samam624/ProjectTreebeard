@@ -1,10 +1,10 @@
-const TREEBEARD_CACHE = "msv2-cloud-app-v28";
+const TREEBEARD_CACHE = "msv2-cloud-app-v29";
 const TREEBEARD_ASSETS = [
   "/",
   "/index.html",
   "/manifest.webmanifest",
   "/app-icon.svg",
-  "/assets/app.v28.js",
+  "/assets/app.v29.js",
   "/assets/jsQR-1.4.0.min.js",
   "/assets/plant_gifs/cactus_cluster.gif",
   "/assets/plant_gifs/cup_plant.gif",
@@ -21,8 +21,8 @@ const TREEBEARD_ASSETS = [
   "/assets/plant_gifs/color_zigzag_pot.gif",
   // @@HISTORY_ASSETS_BEGIN (written by cloud/scripts/build_dashboard_history.mjs)
   "/history.html",
-  "/assets/history.8b83cd48c8.css",
-  "/assets/history.8b83cd48c8.js",
+  "/assets/history.e4bb39528e.css",
+  "/assets/history.e4bb39528e.js",
   // @@HISTORY_ASSETS_END
 ];
 

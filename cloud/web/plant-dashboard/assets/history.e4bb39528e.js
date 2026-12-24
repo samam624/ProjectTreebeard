@@ -637,7 +637,13 @@ async function getOrMintShareToken(forceRefresh = false) {
       return Number.isFinite(line) && line > 0 ? Math.round(Math.max(5, Math.min(60, line))) : 20;
     }
 
+    function localWaterLine() {
+      const line = Number(readings[$("historySensorSelect").value]?.autoCal?.waterLeftLine);
+      return line >= 5 && line <= 60 ? line : null;
+    }
+
     function waterNowState(p) {
+      if (localWaterLine() != null) return "Drying speed is informational";
       if (p.state === "water now") return "WATER NOW";
       if (p.state === "overdue") return "OVERDUE";
       if (p.ratio == null) return "Learning how fast the soil dries";
@@ -658,10 +664,14 @@ async function getOrMintShareToken(forceRefresh = false) {
       $("historyWaterLeftSection").classList.toggle("hidden", !isMsv4);
       if (!isMsv4) return;
       const points = (series || []).filter(p => p.t >= from && p.t <= until);
+      const line = localWaterLine();
+      $("historyReminderHelp").textContent = line == null
+        ? "Your plant card shows the current reminder. A watering timer uses days since watering."
+        : "The receiver reminds you at " + line + "% water left or less. The reminder stays on until watering. The history estimate can differ slightly because it uses uploaded readings.";
       const detail = (p) => (p.steps || []).map(k => "step: " + (WATER_LEFT_STEP_TEXT[k] || k)).join(" · ");
       renderHistoryChart("historyWaterLeftChart", "historyWaterLeftTooltip", "historyWaterLeftLatest", points, "#257de0", "%", {
         from, until, maxGapMs: 3600000, detail, markers, unclamped: true, dayTicks: true,
-        refLines: [{ v: 25, label: "Low water · 25%" }],
+        refLines: [{ v: line ?? 25, label: line == null ? "Low water 25%" : "Reminder " + line + "%" }],
         emptyText: series == null ? "Water-left history unavailable." : "No estimate yet. A new probe needs at least 12 hours in soil.",
       });
     }
@@ -673,7 +683,7 @@ async function getOrMintShareToken(forceRefresh = false) {
       $("historyDryingSection").classList.toggle("hidden", !isMsv4);
       if (!isMsv4) return;
       const points = (series || []).filter(p => p.t >= from && p.t <= until && p.ratio != null)
-        .map(p => ({ ...p, v: 100 * p.ratio, alertStart: !!p.waterNowStart }));
+        .map(p => ({ ...p, v: 100 * p.ratio, alertStart: localWaterLine() == null && !!p.waterNowStart }));
       const line = points.length && points[points.length - 1].line != null ? points[points.length - 1].line
         : waterLineFor(lastHistorySensor) / 100;
       const detail = (p) => [
@@ -696,7 +706,7 @@ async function getOrMintShareToken(forceRefresh = false) {
         weekday: "short", hour: "numeric", minute: "2-digit" }) : "";
       renderHistoryChart("historyDryingChart", "historyDryingTooltip", "historyDryingLatest", points, "#a78bfa", "%", {
         from, until, maxGapMs: 3600000, detail, markers, unclamped: true, bands,
-        refLines: [{ v: 100 * line, label: "Slow drying · " + Math.round(100 * line) + "%" }],
+        refLines: localWaterLine() != null ? [] : [{ v: 100 * line, label: "Slow drying · " + Math.round(100 * line) + "%" }],
         emptyText: series == null ? "Drying-speed history unavailable."
           : settlingNow ? "Learning how fast the soil dries."
           : "No speed recorded here. Learning takes about 3½ days.",

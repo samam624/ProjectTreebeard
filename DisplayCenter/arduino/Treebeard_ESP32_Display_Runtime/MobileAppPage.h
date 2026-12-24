@@ -774,8 +774,7 @@ const char TREEBEARD_MOBILE_APP_HTML[] PROGMEM = R"rawliteral(
         <p class="chart-guide">At 50%, the soil is drying half as fast as it did after watering.</p>
         <details class="chart-help">
           <summary>When will I see WATER NOW?</summary>
-          <p>With soil-based reminders, look for the purple line to stay at or below the orange line for 12 hours. The soil must also have 25% water left or less.</p>
-          <p>You’ll also get a reminder after 14 days. If you set a timer, your chosen number of days replaces these rules.</p>
+          <p id="historyReminderHelp">Your plant card shows the current reminder. A watering timer uses days since watering.</p>
           <p>The shaded area shows when the probe is learning the starting speed. This takes about 3½ days after each watering.</p>
         </details>
       </section>
@@ -1768,7 +1767,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         const timerDays = waterDaysFor(card);
         const timerLeft = timerDays && autoReady && autoCal.region === true && !waterNow ? waterTimerLeftText(timerDays, autoCal) : null;
         const moistValueText = reading.moisture == null ? "--" : moistureStale ? "No recent reading" :
-          outOfSoil ? "Not in soil" : uncertain ? "Timing uncertain" : learning ? "Learning · water once to start" : waterNow ? "Water now" :
+          outOfSoil ? "Not in soil" : uncertain ? "Timing uncertain" : learning ? "Learning" : waterNow ? "Water now" :
           timerLeft ? timerLeft : (autoReady && moistPct != null ? moistPct + "%" : String(reading.moisture));
         const metricName = timerDays ? `Watering timer (every ${timerDays} d)` : learning && !outOfSoil ? "Moisture (learning)" : "Moisture";
         const moistureMetric = metric(metricName, moistValueText, moistPct, false, true, autoReady && autoCal.region === true);
@@ -2461,7 +2460,13 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       return Number.isFinite(line) && line > 0 ? Math.round(Math.max(5, Math.min(60, line))) : 20;
     }
 
+    function localWaterLine() {
+      const line = Number(readings[$("historySensorSelect").value]?.autoCal?.waterLeftLine);
+      return line >= 5 && line <= 60 ? line : null;
+    }
+
     function waterNowState(p) {
+      if (localWaterLine() != null) return "Drying speed is informational";
       if (p.state === "water now") return "WATER NOW";
       if (p.state === "overdue") return "OVERDUE";
       if (p.ratio == null) return "Learning how fast the soil dries";
@@ -2482,10 +2487,14 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       $("historyWaterLeftSection").classList.toggle("hidden", !isMsv4);
       if (!isMsv4) return;
       const points = (series || []).filter(p => p.t >= from && p.t <= until);
+      const line = localWaterLine();
+      $("historyReminderHelp").textContent = line == null
+        ? "Your plant card shows the current reminder. A watering timer uses days since watering."
+        : "The receiver reminds you at " + line + "% water left or less. The reminder stays on until watering. The history estimate can differ slightly because it uses uploaded readings.";
       const detail = (p) => (p.steps || []).map(k => "step: " + (WATER_LEFT_STEP_TEXT[k] || k)).join(" · ");
       renderHistoryChart("historyWaterLeftChart", "historyWaterLeftTooltip", "historyWaterLeftLatest", points, "#257de0", "%", {
         from, until, maxGapMs: 3600000, detail, markers, unclamped: true, dayTicks: true,
-        refLines: [{ v: 25, label: "Low water · 25%" }],
+        refLines: [{ v: line ?? 25, label: line == null ? "Low water 25%" : "Reminder " + line + "%" }],
         emptyText: series == null ? "Water-left history unavailable." : "No estimate yet. A new probe needs at least 12 hours in soil.",
       });
     }
@@ -2497,7 +2506,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       $("historyDryingSection").classList.toggle("hidden", !isMsv4);
       if (!isMsv4) return;
       const points = (series || []).filter(p => p.t >= from && p.t <= until && p.ratio != null)
-        .map(p => ({ ...p, v: 100 * p.ratio, alertStart: !!p.waterNowStart }));
+        .map(p => ({ ...p, v: 100 * p.ratio, alertStart: localWaterLine() == null && !!p.waterNowStart }));
       const line = points.length && points[points.length - 1].line != null ? points[points.length - 1].line
         : waterLineFor(lastHistorySensor) / 100;
       const detail = (p) => [
@@ -2520,7 +2529,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         weekday: "short", hour: "numeric", minute: "2-digit" }) : "";
       renderHistoryChart("historyDryingChart", "historyDryingTooltip", "historyDryingLatest", points, "#a78bfa", "%", {
         from, until, maxGapMs: 3600000, detail, markers, unclamped: true, bands,
-        refLines: [{ v: 100 * line, label: "Slow drying · " + Math.round(100 * line) + "%" }],
+        refLines: localWaterLine() != null ? [] : [{ v: 100 * line, label: "Slow drying · " + Math.round(100 * line) + "%" }],
         emptyText: series == null ? "Drying-speed history unavailable."
           : settlingNow ? "Learning how fast the soil dries."
           : "No speed recorded here. Learning takes about 3½ days.",
@@ -3592,8 +3601,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         const wet = Number(card.moisture?.wet ?? card.wet ?? 175);
         const presetName = presetFor(dry, wet);
         const autoEnabled = Boolean(card.moisture?.auto);
-        // 2026-12-15: the plant's water-now line (MSV4 slope rule): WATER NOW once the drying rate has
-        // fallen to this percent of its reference. Blank = the default 20 %.
+        // MSV4 estimated water left, 5 to 60 percent. Blank uses 20.
         const waterLine = Number(card.moisture?.waterLine);
         const waterLineValue = Number.isFinite(waterLine) && waterLine > 0 ? String(waterLine) : "";
         // 2026-12-17: the watering timer. Days between waterings for this pot; blank = off.
@@ -3622,8 +3630,8 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
               <summary>Watering reminders · MSV4</summary>
               <label>Days after watering<input type="number" min="1" max="60" step="1" placeholder="Use soil readings" data-field="waterDays" data-index="${index}" value="${waterDaysValue}"></label>
               <p data-timer-help></p>
-              <label class="line-setting">Drying speed for a reminder (%)<input type="number" min="5" max="60" step="1" placeholder="20" data-field="waterLine" data-index="${index}" value="${waterLineValue}">
-                <span>Start with 20%. A higher number can remind you sooner.</span></label>
+              <label class="line-setting">Water left for a reminder (%)<input type="number" min="5" max="60" step="1" placeholder="20" data-field="waterLine" data-index="${index}" value="${waterLineValue}">
+                <span>Default 20%. A higher number reminds you sooner. The reminder stays on until watering.</span></label>
             </details>
             <details>
               <summary>Advanced settings</summary>

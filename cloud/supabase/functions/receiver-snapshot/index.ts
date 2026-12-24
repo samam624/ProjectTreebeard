@@ -250,7 +250,9 @@ Deno.serve(async (request) => {
         // asks for it. The row keeps the names the older range used, so an older build reads
         // it. A failure here is an error and not a fall-back to that older range: the
         // receiver keeps what it last cached.
-        const { data, error } = await supabase.rpc("msv2_read_sensor_hourly_moisture", {
+        const localWater = url.searchParams.get("localWater") === "1";
+        const rpc = localWater ? "msv2_read_receiver_calibration" : "msv2_read_sensor_hourly_moisture";
+        const { data, error } = await supabase.rpc(rpc, {
           p_receiver_id: cleanReceiverId,
         });
         if (error) {
@@ -266,6 +268,12 @@ Deno.serve(async (request) => {
         const waterDays = parseWaterDays(url.searchParams.get("days"));
         const sensors = [];
         for (const raw of (data ?? []) as (RegionRawSensor & BalanceRawSensor)[]) {
+          if (localWater && raw.scale === 4) {
+            // Board calibration only. No history or cloud verdict on this path.
+            sensors.push({ sensorId: raw.sensorId, airCdPf: raw.airCdPf,
+              resetAt: (raw as { resetAt?: number }).resetAt });
+            continue;
+          }
           // MSV4 (moisture scale 4): the slope rule (slope.ts, 2026-12-08) on the water-balance model's
           // record (water-balance.ts runBalance, migration 046 inputs). It replays the record from
           // insertion and stores nothing. Every other probe keeps region.ts.
@@ -302,6 +310,9 @@ Deno.serve(async (request) => {
           }
           sensors.push(regionAutoCalRow(region, verbose));
         }
+        // Local firmware publishes its own autoCal. A cloud patch here could
+        // overwrite a newer receiver decision with an empty calibration.
+        if (localWater) return jsonResponse({ ok: true, regionApi: 1, localWater: true, sensors });
         // The dashboard reads the stored latest snapshot; give it the range just served to the
         // display (attachAutoCal). Best effort: the display's answer never waits on it failing.
         try {
@@ -518,16 +529,16 @@ Deno.serve(async (request) => {
           rawMoistureKHz: moistureScale === MSV4_MOISTURE_SCALE
             ? parseMsv4DieTempQuarterC(plant?.raw?.msv4)
             : isValidInt32(Number(plant?.raw?.moistureKHz))
-            ? Number(plant.raw.moistureKHz)
+            ? Number(plant.raw?.moistureKHz)
             : null,
           rawFdcCounts: isValidRawFdcCount(Number(plant?.raw?.fdcCounts))
-            ? Number(plant.raw.fdcCounts)
+            ? Number(plant.raw?.fdcCounts)
             : null,
           batteryPercent: isValidInt32(Number(plant?.batteryPercent)) ? Number(plant.batteryPercent) : null,
           // Raw battery voltage/charging alongside the receiver's own smoothed percent, so
           // the History chart can re-derive/re-tune battery presentation from the original
           // signal instead of only ever seeing what the ingest-time filter already baked in.
-          rawBatteryMv: isValidInt32(Number(plant?.raw?.batteryMv)) ? Number(plant.raw.batteryMv) : null,
+          rawBatteryMv: isValidInt32(Number(plant?.raw?.batteryMv)) ? Number(plant.raw?.batteryMv) : null,
           rawCharging: typeof plant?.raw?.charging === "boolean" ? plant.raw.charging : null,
           rssi: isValidInt32(Number(plant?.rssi)) ? Number(plant.rssi) : null,
           ageMs: isValidInt32(Number(plant?.ageMs)) ? Number(plant.ageMs) : null,
@@ -622,17 +633,17 @@ Deno.serve(async (request) => {
           p_raw_moisture_khz: Number(plant?.moistureScale) === MSV4_MOISTURE_SCALE
             ? parseMsv4DieTempQuarterC(plant?.raw?.msv4)
             : Number.isFinite(Number(plant?.raw?.moistureKHz))
-            ? Number(plant.raw.moistureKHz)
+            ? Number(plant.raw?.moistureKHz)
             : null,
           p_raw_fdc_counts: Number.isFinite(Number(plant?.raw?.fdcCounts))
-            ? Number(plant.raw.fdcCounts)
+            ? Number(plant.raw?.fdcCounts)
             : null,
           p_battery_percent: Number.isFinite(Number(plant?.batteryPercent)) ? Number(plant.batteryPercent) : null,
           p_rssi: Number.isFinite(Number(plant?.rssi)) ? Number(plant.rssi) : null,
           p_age_ms: Number.isFinite(Number(plant?.ageMs)) ? Number(plant.ageMs) : null,
           p_observation_id: null,
           p_received_at: null,
-          p_raw_battery_mv: Number.isFinite(Number(plant?.raw?.batteryMv)) ? Number(plant.raw.batteryMv) : null,
+          p_raw_battery_mv: Number.isFinite(Number(plant?.raw?.batteryMv)) ? Number(plant.raw?.batteryMv) : null,
           p_raw_charging: typeof plant?.raw?.charging === "boolean" ? plant.raw.charging : null,
           p_board_temp_quarter_c: msv3Diagnostics.boardTempQuarterC,
           p_bare_tank_fdc_counts: msv3Diagnostics.bareTankFdcCounts,

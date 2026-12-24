@@ -369,7 +369,7 @@ export function runBalance(rows: BalanceRow[], cdAir: number | null): BalanceRun
         // same last settled soil hour. 2026-12-12: one wet-blade hour on the bench counted as a return,
         // and sensor 10's insertion a day later was spliced onto a pot it had left 22 days before.
         pending = pending
-          ? { ...pending, ir: i, gap: i - pending.il - 1 }
+          ? Object.assign({}, pending, { ir: i, gap: i - pending.il - 1 })
           : { ir: i, before: med(soilWindow(lastSoil - 2, lastSoil + 1)), rBefore: rate24(lastSoil), il: lastSoil, gap: i - lastSoil - 1 };
       }
       if (seg === null) {

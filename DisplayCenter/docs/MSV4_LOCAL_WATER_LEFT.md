@@ -1,0 +1,39 @@
+# MSV4 soil reminders on the receiver
+
+The receiver decides when to show WATER NOW. In automatic mode, set **Water left for a reminder** to 5–60%. Leave it blank for 20%. A larger number gives an earlier reminder. A days timer still overrides soil reminders.
+
+**Upgrade note.** An existing nonzero `moisture.waterLine` keeps its number and now means estimated water left. It used to describe drying speed. Check any custom lines before rollout. The percentage describes a calibrated electrical signal. It is not a measurement of the percentage of water by weight.
+
+## How the decision works
+
+1. Use the tip temperature, soil resistance and soil capacitance to calculate `ln(Rsoil/Csoil) + 0.033 * (tipC - 20)`. Keep the wet reference across waterings in the same installation. Allow six hours for drainage before a new watering can change that reference.
+2. Compare the trailing six-hour median to the wet reference. The scale is 100% at the wet reference and falls by 100 points for a rise of 4.25 in the corrected signal. The initial reference needs 12 settled samples. The receiver filters sudden changes in blade depth or contact using the change in R × C.
+3. A usable estimate at or below the selected percentage starts WATER NOW. OVERDUE follows 48 hours later. A confirmed watering clears it. A large wetting can show immediately during the current hour, but only completed hours update saved state. Lowering the threshold can clear a reminder.
+4. Air clears the pot reference. After a long absence the receiver waits for a wetting before treating the soil as a wet reference. An explicit calibration reset retains the air calibration and clears local measurement history when the receiver learns of the reset.
+
+There is no drying-speed test or 14-day reminder in soil mode. The timer still uses its own existing local detection path. The receiver retains its 30-day hourly file for recovery and timers. A checksummed checkpoint of at most 1 KiB per probe holds the running soil estimate. Older files rebuild it once from available local hours. A changed air calibration also rebuilds it. A receiver starting without local records has to learn from new observations.
+
+## Cloud compatibility and rollout order
+
+1. Apply `cloud/supabase/migrations/048_receiver_water_left.sql`, then deploy `receiver-snapshot`. Older firmware still uses the previous route.
+2. Publish the dashboard assets and load the receiver build. The firmware requests `autocal=1&localWater=1`. The response for MSV4 is calibration metadata only. Older sensor types still get their existing region calculation. A mixed receiver still refreshes the shared hourly cache.
+3. Check the receiver's `/data` and a full uploaded snapshot. The MSV4 card should use its local answer, and a soil card should include `autoCal.waterLeftLine`. The hosted card receives that answer on full snapshots, normally every ten minutes. Explicit History requests can still recompute curves from cloud data. Cloud hour boundaries, old readings and gaps can make the plotted water estimate differ from the receiver's.
+
+The firmware and cloud changes are separable for rollout. Install the new cloud route first so an older service cannot patch a different answer onto the dashboard. No probe firmware change is required.
+
+## Offline checks
+
+- `node DisplayCenter/scripts/verify_slope_local.mjs` exercises the receiver, including the threshold, timeouts, watering, timer selection, resets and persistence.
+- `node cloud/scripts/test_receiver_water_left.mjs` checks both authenticated routes with a stubbed backend using Node 24.
+- `python DisplayCenter/scripts/replay_water_left.py` compiles the receiver calculation and feeds it hourly rows from the main receiver cache, with no watering dates supplied to the model. The first alert per cycle is reported in UTC and elapsed days. It uses completed hours only.
+
+The following replay used cached histories through December 23, 2026. The Hoya starts at insertion. The other listed intervals start at detected waterings.
+
+| Soil setting | Hoya | Unsealed | Three full Begonia cycles, sensor 11 |
+| --- | ---: | ---: | ---: |
+| 10% | 4.38 d | 11.38 d | 6.29–6.92 d |
+| 15% | 3.71 d | 10.50 d | 5.50–6.46 d |
+| 20% | 3.12 d | 9.58 d | 4.71–6.08 d |
+| 25% | 2.58 d | 8.46 d | 4.00–5.54 d |
+
+No tested setting alerted on Alocasia or on any of the three depths in the shared Dugtrio pot. The December 23 touch checks established dryness by that evening for the Hoya and unsealed pot. The actual onset of dryness is unknown. Compare the next alerts with touch or pot weight before treating a setting as validated.

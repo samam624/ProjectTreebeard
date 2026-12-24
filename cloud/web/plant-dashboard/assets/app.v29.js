@@ -530,7 +530,7 @@ function renderPlant(plant) {
   const art = card.art || "sprout_pot";
   return '<article class="plant"><div class="plant-head"><div class="plant-title"><h3 class="plant-name">' + escapeHtml(name) + '</h3><div class="meta">Probe ' + escapeHtml(plant.sensor ?? "--") + '</div></div><img class="plant-art" src="' + escapeHtml(artSrc(art)) + '" alt=""></div>' +
     metric(timerDays ? "Watering timer (every " + timerDays + " d)" : "Moisture",
-      stale ? "No recent reading" : outOfSoil ? "Not in soil" : uncertain ? "Timing uncertain" : learning ? "Learning · water once to start" :
+      stale ? "No recent reading" : outOfSoil ? "Not in soil" : uncertain ? "Timing uncertain" : learning ? (reading.autoCal?.waterLeftLine ? "Learning water level" : "Learning · water once to start") :
       timerLeft ? timerLeft : String(reading.moisture ?? "--") + " display / " + (waterNow ? "Water now" + soonerNote : String(pct ?? "--") + "%"), moistureClass) +
     bar(pct, moistureClass, region) +
     metric("Battery", battery == null ? "--" : String(battery) + "%", batteryClass) +

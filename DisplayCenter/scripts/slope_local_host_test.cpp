@@ -127,6 +127,84 @@ static void fresh()
   slopeLocalBegin();
 }
 
+// No speed history, wall clock or cloud needed for the soil threshold.
+static void scenarioWaterLeft()
+{
+  using namespace slope_rule;
+  CHECK(water_left::threshold(0) == 20 && water_left::threshold(2) == 5 &&
+        water_left::threshold(70) == 60, "default and limits");
+  water_left::Memory m;
+  Row r;
+  r.n = 6;
+  r.tip = 20;
+  r.csGiven = true;
+  r.cs = 10;
+  r.rsoil = 1000;
+  auto hour = [&](int t) { r.hour = t; water_left::advance(m, r, false, 20); };
+  for (int t = 0; t < 24; ++t) hour(t);
+  CHECK(m.left == 100 && m.alert < 0, "settled wet reference");
+  // Each observation moves less than the disturbance classifier's onset.
+  for (int t = 24; t < 80; ++t) {
+    r.rsoil = 1000 * std::exp(0.07 * (t - 23));
+    hour(t);
+    const double expected = 100 * (1 - 0.07 * (t - 25.5) / 4.25);
+    if (t >= 30) CHECK(std::fabs(m.left - expected) < 1e-6, "six-hour curve at %d", t);
+    if (t == 74) CHECK(m.alert < 0, "no early warning");
+    if (t == 75) CHECK(m.alert == 75, "first hour at or below 20 percent");
+  }
+  CHECK(water_left::status(m, 79, 5).verdict == OK, "lowering the line clears a premature alert");
+  CHECK(water_left::status(m, 79, 20).verdict == WATER_NOW, "raising the line rechecks the current level");
+  const int first = m.alert;
+  r.rsoil = 1000;
+  hour(79);
+  CHECK(m.alert == first && m.pending < 0, "the same hour is never counted twice");
+  hour(80);
+  CHECK(m.alert == first && m.wet < 0, "a single wet hour cannot cancel the alert");
+  hour(82);
+  CHECK(m.alert < 0 && m.wet == 80, "wetting confirmed across a lost hour");
+  r.hour = 83;
+  water_left::advance(m, r, true, 20);
+  CHECK(water_left::status(m, 83, 20).outOfSoil && !has(m.floor), "air forgets the pot");
+
+  m = water_left::Memory{};
+  for (int t = 0; t < 40; ++t) hour(t);
+  r.rsoil *= 2;
+  r.cs /= 2;
+  hour(40);
+  hour(41);
+  for (int t = 42; t < 55; ++t) hour(t);
+  CHECK(m.wet < 0 && std::fabs(m.left - 100) < 0.001, "a depth change is removed");
+  r.tip = NA;
+  hour(55);
+  CHECK(!m.valid && m.alert < 0, "missing temperature cannot trigger");
+  r.tip = 20;
+  m = water_left::Memory{};
+  r.rsoil = 3900;
+  r.cs = 21;
+  hour(0); hour(1);
+  r.rsoil = 3000;
+  r.cs = 26;
+  hour(2); hour(3);
+  CHECK(m.wet < 0, "packing the blade after insertion is not a watering");
+
+  fresh();
+  for (int k = 0; k < 36; ++k) step(true);
+  w = 1;
+  for (int k = 0; k < 6 * 60; ++k) step(false);
+  const int at = slot()->water.hour;
+  const double floor = slot()->water.floor;
+  CHECK(has(floor), "checkpoint has a wet reference");
+  restart(0);
+  CHECK(slot()->water.hour == at && slot()->water.floor == floor, "checkpoint restored exactly");
+  slopeRequestReset(SENSOR, 100);
+  for (int k = 0; k < 12; ++k) step(false);
+  CHECK(!has(slot()->water.floor) && slot()->resetAt == 100, "reset invalidates the old reference");
+  for (int k = 0; k < 6 * 24; ++k) step(false);
+  slopeRequestReset(SENSOR, 100);
+  step(false);
+  CHECK(has(slot()->water.floor), "repeated reset timestamp ignored");
+}
+
 static void scenarioSilence();
 static void scenarioAirMedian();
 static void scenarioInterruptedSave(bool powerCut);
@@ -229,6 +307,7 @@ int main(int argc, char** argv)
   scenarioClockWithoutProbe();
   scenarioDefaultAir();
   scenarioKeptTime();
+  scenarioWaterLeft();
   scenarioWaterTimer();
 
   printf(failures ? "%d check(s) failed\n" : "SlopeLocal.h host test: all checks passed\n", failures);
@@ -507,8 +586,8 @@ static void scenarioWaterTimer()
   CHECK(notOverdue == 0, "timer: OVERDUE through day 50 (%d ten-minute answers were not)", notOverdue);
   CHECK(std::fabs(slot()->answer.daysSinceLastWatering - 33.0f) < 0.2f, "timer: watered %.2f days ago on day 50, not ~33",
         slot()->answer.daysSinceLastWatering);
-  // Off again: the slope rule's own answer.
+  // Off again: the saved soil decision survives the 30-day window.
   cardWaterDays[SENSOR] = 0;
   for (int k = 0; k < 12; k++) step(false);
-  CHECK(sameAsRule(), "timer off: the rule's own answer again (%s)", verdictName());
+  CHECK(slot()->answer.ready && slot()->verdict == slope_rule::OVERDUE, "timer off: saved alert still stands (%s)", verdictName());
 }

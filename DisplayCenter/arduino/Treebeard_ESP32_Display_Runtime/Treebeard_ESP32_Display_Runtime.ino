@@ -37,7 +37,7 @@
 // own date/suffix rather than reusing the 2026-08-31 one, so the two prefixes never describe
 // the same tag - every historical record at or before 2026-08-31 legitimately reads
 // "MSV2 runtime build ..." because that is what those binaries actually reported.
-#define TREEBEARD_BUILD_TAG "Treebeard runtime build 2026-12-17 plant-setup-v1"
+#define TREEBEARD_BUILD_TAG "Treebeard runtime build 2026-12-24 water-left-local-v1"
 
 #ifndef TREEBEARD_FORCE_WIFI_SETUP
 #define TREEBEARD_FORCE_WIFI_SETUP 0
@@ -1368,16 +1368,11 @@ portMUX_TYPE sensorsMux = portMUX_INITIALIZER_UNLOCKED;
 portMUX_TYPE temperatureCompensationMux = portMUX_INITIALIZER_UNLOCKED;
 enum class BeaconCardMode : uint8_t { Absent, Manual, Auto };
 BeaconCardMode beaconCardModes[MAX_SENSOR_ID + 1] = {};
-// 2026-12-15: each MSV4 plant's water-now line (card moisture.waterLine, percent of the reference drying
-// rate; 0 = the default 20 %). Read by SlopeLocal.h and sent to the cloud with the autocal pull, so both
-// paths run the rule with the same line. Guarded by temperatureCompensationMux.
+// Per-card MSV4 percentage of estimated water left. Zero selects the default.
 uint8_t cardWaterLinePercent[MAX_SENSOR_ID + 1] = {};
 const uint8_t WATER_LINE_MIN_PERCENT = 5;
 const uint8_t WATER_LINE_MAX_PERCENT = 60;
-// 2026-12-17 (maintainer): the WATERING TIMER. A card with moisture.waterDays (1-60) skips the slope
-// rule's dryness verdict: WATER NOW once that many days have passed since the last watering the probe
-// detected (slope.ts / SlopeRule.h applyWaterDays). 0 = off. Sent to the cloud as &days= on the autocal
-// pull and read by SlopeLocal.h, so both paths time it the same. Guarded by temperatureCompensationMux.
+// A timer overrides soil reminders for this plant.
 uint8_t cardWaterDays[MAX_SENSOR_ID + 1] = {};
 const uint8_t WATER_DAYS_MIN = 1;
 const uint8_t WATER_DAYS_MAX = 60;
@@ -1454,7 +1449,7 @@ bool copySensorReading(uint8_t sensorId, SensorReading& destination)
 }
 
 #if TREEBEARD_ENABLE_WIFI
-// 2026-12-08: the MSV4 slope rule on the receiver, for when the cloud's answer is not there.
+// Receiver-owned MSV4 soil reminders and timers.
 #include "SlopeLocal.h"
 #endif
 
@@ -1468,13 +1463,10 @@ bool copyAutoCalState(uint8_t sensorId, AutoCalState& destination)
   destination = autoCal[sensorId];
   portEXIT_CRITICAL(&autoCalMux);
 #if TREEBEARD_ENABLE_WIFI
-  // An MSV4 card shows the receiver's own slope rule whenever the cloud's answer is not fresh:
-  // local-only WiFi, cloud sync off, or no successful pull for a while (SlopeLocal.h).
+  // MSV4 decisions are local. A cloud pull can update calibration,
+  // but never supersede a local verdict with a replay of older readings.
   AutoCalState local;
-  if (!slopeCloudAnswerFresh(destination) && slopeLocalAnswer(sensorId, local))
-  {
-    destination = local;
-  }
+  if (slopeLocalAnswer(sensorId, local)) destination = local;
 #endif
   return true;
 }
@@ -1484,11 +1476,8 @@ bool copyAutoCalState(uint8_t sensorId, AutoCalState& destination)
 bool autoCalFromReceiver(uint8_t sensorId)
 {
   if (sensorId == 0 || sensorId > MAX_SENSOR_ID) return false;
-  portENTER_CRITICAL(&autoCalMux);
-  const AutoCalState cloud = autoCal[sensorId];
-  portEXIT_CRITICAL(&autoCalMux);
   AutoCalState local;
-  return !slopeCloudAnswerFresh(cloud) && slopeLocalAnswer(sensorId, local);
+  return slopeLocalAnswer(sensorId, local);
 }
 #endif
 
@@ -9247,6 +9236,14 @@ String sensorDataJson()
     autoCalItem["outOfSoil"] = learned.outOfSoil;
     autoCalItem["soonerThanUsual"] = learned.soonerThanUsual;
 #if TREEBEARD_ENABLE_WIFI
+    if (r.msv4)
+    {
+      portENTER_CRITICAL(&temperatureCompensationMux);
+      const uint8_t line = cardWaterLinePercent[sensorId];
+      const bool timer = cardWaterDays[sensorId] != 0;
+      portEXIT_CRITICAL(&temperatureCompensationMux);
+      if (!timer) autoCalItem["waterLeftLine"] = water_left::threshold(line);
+    }
     // The receiver's own slope rule for an MSV4 sensor, and whether the card is showing it.
     const bool fromReceiver = autoCalFromReceiver(sensorId);
     autoCalItem["fromReceiver"] = fromReceiver;
@@ -9914,6 +9911,16 @@ String snapshotJsonWithHistory(const PendingHistoryReading* historyBatch, size_t
     autoCalItem["uncertain"] = learned.uncertain;
     autoCalItem["outOfSoil"] = learned.outOfSoil;
     autoCalItem["soonerThanUsual"] = learned.soonerThanUsual;
+#if TREEBEARD_ENABLE_WIFI
+    if (r.msv4)
+    {
+      portENTER_CRITICAL(&temperatureCompensationMux);
+      const uint8_t line = cardWaterLinePercent[sensorId];
+      const bool timer = cardWaterDays[sensorId] != 0;
+      portEXIT_CRITICAL(&temperatureCompensationMux);
+      if (!timer) autoCalItem["waterLeftLine"] = water_left::threshold(line);
+    }
+#endif
   }
 
   if (doc.overflowed())
@@ -10781,38 +10788,8 @@ void runCloudAutoCalPull(uint32_t now)
   autoCalUrl += autoCalUrl.indexOf('?') >= 0 ? "&" : "?";
   // region=1: the cloud's water-now region in place of the range learned from where the last
   // waterings happened (migration 041, region.ts). It answers in the same field names.
-  autoCalUrl += "autocal=1&region=1&receiverId=";
+  autoCalUrl += "autocal=1&region=1&localWater=1&receiverId=";
   autoCalUrl += receiverId;
-  // 2026-12-15: each plant's water-now line, so the cloud's rule runs with the same one as SlopeLocal.h.
-  {
-    uint8_t lines[MAX_SENSOR_ID + 1];
-    portENTER_CRITICAL(&temperatureCompensationMux);
-    memcpy(lines, cardWaterLinePercent, sizeof(lines));
-    portEXIT_CRITICAL(&temperatureCompensationMux);
-    bool firstLine = true;
-    for (uint8_t sensorId = 1; sensorId <= MAX_SENSOR_ID; sensorId++)
-    {
-      if (!lines[sensorId]) continue;
-      autoCalUrl += firstLine ? "&lines=" : "%2C";
-      autoCalUrl += String((unsigned)sensorId) + "%3A" + String((unsigned)lines[sensorId]);
-      firstLine = false;
-    }
-  }
-  // 2026-12-17: the plants on the watering timer, "&days=11:7" (slope.ts parseWaterDays).
-  {
-    uint8_t days[MAX_SENSOR_ID + 1];
-    portENTER_CRITICAL(&temperatureCompensationMux);
-    memcpy(days, cardWaterDays, sizeof(days));
-    portEXIT_CRITICAL(&temperatureCompensationMux);
-    bool firstDays = true;
-    for (uint8_t sensorId = 1; sensorId <= MAX_SENSOR_ID; sensorId++)
-    {
-      if (!days[sensorId]) continue;
-      autoCalUrl += firstDays ? "&days=" : "%2C";
-      autoCalUrl += String((unsigned)sensorId) + "%3A" + String((unsigned)days[sensorId]);
-      firstDays = false;
-    }
-  }
 
   WiFiClientSecure secureClient;
   WiFiClient plainClient;
@@ -10876,6 +10853,7 @@ void runCloudAutoCalPull(uint32_t now)
         // own copy of the rule (SlopeLocal.h) for when the cloud is gone.
         const float airCdPf = sensorRow["airCdPf"] | 0.0f;
         if (airCdPf > 0) slopeLocalSetStoredCdAir((uint8_t)sensorId, airCdPf);
+        slopeRequestReset((uint8_t)sensorId, sensorRow["resetAt"] | 0UL);
         if (learned.ready &&
             (learned.dryBound < 0 || learned.wetBound <= learned.dryBound || learned.wetBound > 65535))
         {
