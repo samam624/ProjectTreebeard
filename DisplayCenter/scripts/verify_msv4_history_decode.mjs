@@ -18,7 +18,7 @@ const page = await readFile(join(
 ), "utf8");
 
 const start = page.indexOf("const BATTERY_CURVE = [");
-const end = page.indexOf("// Faithful port of calibrateRawBattery()");
+const end = page.indexOf("// Battery percent, one point per reading");
 assert.ok(start > 0 && end > start, "Could not find the battery/MSV4 helper block in MobileAppPage.h");
 const api = new Function(`${page.slice(start, end)};
   return { batteryMvToPercent, msv4BatteryMvToPercent, msv4Diagnostics, msv4RsoilOhm,
@@ -114,6 +114,19 @@ assert.equal(api.msv4SoilCoupledPf({ moisture_scale: 3, received_at: soilAt, wak
 assert.match(page, /"Msv4Coupled", historySeries\(\(r\) => msv4SoilCoupledPf\(r, lastHistorySensor\)\)/,
   "The experimental card must be drawn for the probe its rows were loaded for.");
 assert.match(page, /lastHistoryRows = rows;\s*lastHistorySensor = Number\(sensor\);/);
+
+// ---- Reminder line: the card's setting, with the firmware's default, whatever the probe last reported ----
+const lineSource = page.slice(page.indexOf("const DEFAULT_REMINDER_LINE"), page.indexOf("const WATER_LEFT_STEP_TEXT"));
+const lineFor = (cards, sensor = 12) => new Function("config", lineSource + "return reminderLineFor;")({ cards })(sensor);
+const waterLeftHeader = await readFile(join(
+  displayCenterRoot, "arduino", "Treebeard_ESP32_Display_Runtime", "WaterLeft.h"), "utf8");
+assert.equal(lineFor([{ sensor: 12, moisture: { auto: true } }]), Number(waterLeftHeader.match(/DEFAULT_LINE = (\d+);/)[1]),
+  "History must draw the reminder at the receiver's own default (WaterLeft.h).");
+assert.equal(lineFor([]), 10);
+assert.equal(lineFor([{ sensor: 12, moisture: { waterLine: 22 } }]), 22);
+assert.equal(lineFor([{ sensor: 12, moisture: { waterLine: 90 } }]), 60);
+assert.equal(lineFor([{ sensor: 11, moisture: { waterLine: 22 } }, { sensor: 12, moisture: {} }]), 10);
+assert.equal(lineFor([{ sensor: 12, moisture: { waterLine: 22, waterDays: 10 } }]), null, "A timer card has no water-left line.");
 
 // The page and the analysis script must hold the same air values.
 const script = await readFile(join(

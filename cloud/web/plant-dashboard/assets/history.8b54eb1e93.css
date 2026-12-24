@@ -204,6 +204,10 @@
     .plant-edit .auto-choice { display: flex; align-items: center; color: var(--text); gap: 10px; }
     .plant-edit input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--accent); }
     .plant-edit details { border-top: 1px solid var(--line); }
+    .plant-edit .reminder-mode { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; }
+    .plant-edit .reminder-mode label { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; color: var(--text); cursor: pointer; }
+    .plant-edit .reminder-mode label:has(input:checked) { border-color: var(--accent); color: var(--accent); }
+    .plant-edit .reminder-mode input { flex: none; width: 18px; height: 18px; min-height: 0; margin: 0; padding: 0; accent-color: var(--accent); }
     .plant-edit p, .chart-help, .chart-guide { font-size: 14px; line-height: 1.5; margin: 6px 0; }
     .plant-edit p, .chart-help p { color: var(--muted); }
     .plant-edit .reset-row { flex-wrap: wrap; }
@@ -413,20 +417,6 @@
     .history-group > summary::before { content: "\25b8  "; color: var(--muted); }
     .history-group[open] > summary::before { content: "\25be  "; }
     .history-group-hint { font-weight: 400; font-size: 12px; color: var(--muted); margin-left: 6px; }
-    .smoothing-panel { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 10px; }
-    .smoothing-panel summary { cursor: pointer; font-weight: 700; font-size: 13px; list-style: none; }
-    .smoothing-panel summary::-webkit-details-marker { display: none; }
-    .smoothing-panel summary::before { content: "\25b8  "; color: var(--muted); }
-    .smoothing-panel[open] summary::before { content: "\25be  "; }
-    .smoothing-sub { font-size: 11px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; margin: 12px 0 6px; }
-    .smoothing-sub:first-of-type { margin-top: 10px; }
-    .smoothing-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
-    .smoothing-grid label { font-size: 11px; }
-    .smoothing-grid input { min-height: 34px; padding: 6px 8px; }
-    .smoothing-actions { display: flex; gap: 8px; margin-top: 10px; }
-    .smoothing-actions button { flex: 1; }
-    .chart-visibility-row { display: flex; gap: 8px; margin: 10px 0 4px; }
-    .chart-visibility-row button { flex: 1; }
     /* ---- Bench tab: MSV3 bring-up probe instrument readout ---- */
     /* Engineering instrumentation, not plant data. Monospace + tabular numerals throughout so a
        digit changing never reflows the line - these values update ~4x/second. */
@@ -462,7 +452,6 @@
       .grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
       .diag-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .network-row { grid-template-columns: 1fr 1fr; }
-      .smoothing-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
       .fields { grid-template-columns: 1.3fr .7fr 1fr 1fr; }
       label.wide { grid-column: auto; }
       .actions { grid-template-columns: .8fr .8fr 1.2fr; }

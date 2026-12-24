@@ -28,8 +28,9 @@ scriptBlocks.forEach((match, index) => {
 
 // 2026-12-11: the receiver's display filter was removed at the maintainer's request (on a
 // 10-minute MSV4 cadence it held a watering back 30-40 minutes). The display shows each reading
-// as measured; only an Active MSV3 temperature compensation substitutes its corrected value. The
-// browser History chart below still carries the former filter as a comparison tool.
+// as measured; only an Active MSV3 temperature compensation substitutes its corrected value.
+// 2026-12-24: the History tab's copy of the filter, its battery average and its 12 h trend line were
+// removed at the maintainer's request too, so History also plots each reading as measured.
 assert.doesNotMatch(
   firmware,
   /smoothMoistureForDisplay|MOISTURE_CENTER_WINDOW|moistureFilteredQ8|moistureHoldAboveSinceMs/,
@@ -57,130 +58,27 @@ assert.doesNotMatch(
 );
 assert.doesNotMatch(
   mobileApp,
-  /Defaults match the receiver firmware's own filter exactly/,
-  "The window-local browser simulation must not claim exact reconstruction.",
+  /smoothMoistureSeries|smoothBatterySeries|smoothingPanel|addExponentialMovingAverageTrend|toggleSmoothedButton/,
+  "The History tab must not smooth (removed 2026-12-24).",
+);
+assert.match(
+  mobileApp,
+  /const moisturePoints = lastHistoryRows\s*\.filter\(\(r\) => r\.moisture != null\)\s*\.map\(\(r\) => \(\{ t: [^\n]*, v: r\.moisture \}\)\);/,
+  "The moisture chart must plot the stored readings themselves.",
 );
 
-const spanSource = mobileApp.match(/function moisturePresentationSpan\([\s\S]*?\n    }\n\n    function medianOfValues/)?.[0]
-  .replace(/\n\n    function medianOfValues[\s\S]*$/, "");
-const filterSource = mobileApp.match(/function medianOfValues\([\s\S]*?\n    }\n\n    \/\/ Battery voltage/)?.[0]
-  .replace(/\n\n    \/\/ Battery voltage[\s\S]*$/, "");
-assert.ok(spanSource && filterSource, "Could not extract the embedded browser moisture filter.");
-
+// One battery point per reading, each from its own voltage: a dip must not leak into its neighbours.
+const batterySource = mobileApp.slice(
+  mobileApp.indexOf("const BATTERY_CURVE = ["), mobileApp.indexOf("// Exact stored ADC values for charger/harvester"));
 const context = {};
 vm.createContext(context);
-vm.runInContext(`${spanSource}\n${filterSource}\nthis.runFilter = smoothMoistureSeries; this.span = moisturePresentationSpan;`, context);
-
-assert.equal(context.span(40_000, 10_000), 10_000, "A ready learned span must override the fallback measured/5 span.");
-
-const defaults = {
-  learnedSpan: 360,
-  centerWindowPackets: 5,
-  moistureAlpha: 0.125,
-  noiseWateringMult: 4,
-  wateringSpanPct: 12,
-  maxStepSpanPct: 5,
-  confirmPackets: 2,
-};
-const asPoints = (values) => values.map((raw, t) => ({ t, raw }));
-
-// Reproduce Alocasia GP's observed shape: a stable center around 896-903 with frequent
-// excursions on both sides and occasional much lower packets. The former drying ratchet
-// reached 879 while the live raw median remained about 900; centered smoothing must not.
-const alocasiaPattern = [
-  919, 900, 896, 898, 896, 903, 896, 893, 905, 898,
-  898, 921, 892, 896, 896, 901, 896, 908, 893, 896,
-  892, 885, 896, 896, 903, 914, 905, 886, 893, 874,
-];
-const stationaryRaw = [900, 900, 900, 900, 900];
-for (let i = 0; i < 30; i += 1) {
-  stationaryRaw.push(...alocasiaPattern);
-}
-const stationaryOutput = context.runFilter(asPoints(stationaryRaw), defaults);
-const stationaryTail = stationaryOutput.slice(-alocasiaPattern.length * 10);
-assert.ok(
-  Math.min(...stationaryTail.map((point) => point.v)) >= 894,
-  "Stationary Alocasia-like noise must not ratchet the displayed value toward its lower envelope.",
-);
-assert.ok(
-  Math.abs(stationaryOutput.at(-1).v - 898) <= 3,
-  "The displayed value must remain near the stationary signal's robust center.",
+vm.runInContext(`${batterySource}\nthis.series = batteryPercentSeries;`, context);
+const volts = (mv, t) => ({ t, rawBatteryMv: mv, rawCharging: false, batteryPercent: 1 });
+assert.deepEqual(
+  Array.from(context.series([volts(4200, 0), volts(3840, 1), volts(4200, 2), { t: 3, batteryPercent: 42 }, { t: 4 }]),
+    (point) => [point.t, point.v]),
+  [[0, 100], [1, 50], [2, 100], [3, 42]],
+  "Battery percent must be per reading, with the stored percent only where there is no voltage.",
 );
 
-const alternating = [1000, 1000, 1000, 1000, 1000];
-for (let i = 0; i < 200; i += 1) alternating.push(i % 2 ? 1001 : 999);
-const alternatingOutput = context.runFilter(asPoints(alternating), { ...defaults, learnedSpan: 200 });
-assert.ok(
-  Math.abs(alternatingOutput.at(-1).v - 1000) <= 1,
-  "Symmetric noise must produce an unbiased centered result.",
-);
-
-const isolatedSpikes = [
-  ...Array(12).fill(1000),
-  1600, 1600,
-  ...Array(12).fill(1000),
-];
-const spikeOutput = context.runFilter(asPoints(isolatedSpikes), { ...defaults, learnedSpan: 300 });
-assert.equal(
-  Math.max(...spikeOutput.map((point) => point.v)),
-  1000,
-  "Two isolated high packets must be rejected by the five-packet robust center.",
-);
-
-const watering = [...Array(12).fill(1000), ...Array(8).fill(1300)];
-const wateringOutput = context.runFilter(asPoints(watering), { ...defaults, learnedSpan: 300 });
-assert.equal(
-  wateringOutput[15].v,
-  1300,
-  "A sustained watering step must snap to its robust center on the fourth high packet.",
-);
-
-const dryDown = [...Array(12).fill(1000), ...Array(50).fill(800)];
-const dryOutput = context.runFilter(asPoints(dryDown), { ...defaults, learnedSpan: 300 });
-assert.ok(
-  dryOutput.at(-1).v <= 802 && dryOutput.at(-1).v >= 800,
-  "A sustained dry-down must converge smoothly to its new center.",
-);
-
-// ---- MSV4 drying hold (2026-10-28; browser History chart only since 2026-12-11) ----
-const MIN = 60_000;
-const timed = (values, hold = true) => values.map((raw, i) => ({ t: i * MIN, raw, hold }));
-const msv4Params = { ...defaults, learnedSpan: 8000 };
-
-// Sensor 10 late cycle 2 in miniature, one packet a minute: a midday overshoot, then an evening
-// rebound of ~250 units (~17 g), every day. The held line must never rise; the unheld one does.
-const day = [];
-for (let m = 0; m < 1440; m += 1) {
-  const h = m / 60;
-  let v = 15000;
-  if (h >= 11 && h < 15) v -= ((h - 11) / 4) * 500;    // the midday drop, overshooting
-  else if (h >= 15) v -= 500 - Math.min(1, (h - 15) / 6) * 250;  // rebound of half of it
-  day.push(v);
-}
-const days = [];
-for (let d = 0; d < 4; d += 1) days.push(...day.map((v) => v - d * 250));
-const heldDays = context.runFilter(timed(days), msv4Params).map((point) => point.v);
-const freeDays = context.runFilter(timed(days, false), msv4Params).map((point) => point.v);
-const maxRise = (series) => series.reduce((best, v, i) => Math.max(best, i ? v - Math.min(...series.slice(Math.max(0, i - 600), i)) : 0), 0);
-assert.ok(heldDays.slice(5).every((v, i, a) => i === 0 || v <= a[i - 1]), "MSV4 held display must never rise between waterings.");
-assert.ok(maxRise(freeDays) >= 200, "The unheld filter must still show the rebound (the test must exercise it).");
-assert.ok(Math.abs(heldDays.at(-1) - freeDays.at(-1)) <= 260, "The held value must stay within one rebound of the tracker.");
-
-// Stationary Alocasia-GP-like noise with the hold: bounded by the tracker's lower edge, no
-// walk-down, and no false watering snap (the 2026-08-22 ratchet reached 879 here).
-const heldStationary = context.runFilter(timed(stationaryRaw), defaults).map((point) => point.v);
-assert.ok(Math.min(...heldStationary.slice(-300)) >= 890, "The hold must not walk stationary noise down to its lower envelope.");
-assert.ok(heldStationary.slice(5).every((v, i, a) => i === 0 || v <= a[i - 1]), "Stationary noise must not trigger a false watering snap under the hold.");
-
-// A real watering still snaps up through the hold.
-const heldWatering = context.runFilter(timed([...Array(12).fill(1000), ...Array(8).fill(1300)]), { ...defaults, learnedSpan: 300 });
-assert.equal(heldWatering[15].v, 1300, "A watering must still snap up on the fourth high packet with the hold on.");
-
-// A slow lasting rise with no watering (a new insertion settling) is released after 36 h.
-const settling = [];
-for (let m = 0; m < 48 * 60; m += 1) settling.push(10000 + Math.round(Math.min(1, m / (6 * 60)) * 400));
-const heldSettling = context.runFilter(timed(settling), msv4Params).map((point) => point.v);
-assert.equal(heldSettling[30 * 60], heldSettling[10], "Before the release time the hold keeps the starting value.");
-assert.ok(heldSettling.at(-1) >= 10390, "After 36 h above the hold, a lasting rise must be shown.");
-
-console.log("PASS receiver shows moisture unsmoothed; browser History filter is robust, centered, symmetric, and watering-responsive; MSV4 drying hold holds");
+console.log("PASS receiver and History both show moisture as measured; battery percent is per reading");

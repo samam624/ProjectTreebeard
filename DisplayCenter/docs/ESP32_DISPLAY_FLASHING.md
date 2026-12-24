@@ -1,5 +1,26 @@
 # ESP32 Display Flashing Notes
 
+**FLASHED 2026-12-24, both receivers** (main ~12:51 PST on COM16, MAC `28:84:85:46:70:d8`; build two ~12:52 PST on COM4, MAC
+`28:84:85:27:9a:d8`; each MAC read before the write, hash verified, `/device` reports it): `Treebeard runtime build 2026-12-24
+history-as-measured-v1`. Changes to the phone page only:
+
+- Setup, plant, Watering reminders: a choice between **Soil moisture** and **Number of days**. It is stored as
+  `moisture.waterDays` alone (set = days, absent = soil), so the firmware and cloud rules are unchanged.
+- History takes the reminder line from the card's setting (blank = 10 %, none on a days timer). It used to wait for the probe's
+  live reading, so for up to 10 minutes after a restart, and always on timer cards, it drew the retired drying-speed rule's 25 % lines.
+- History no longer smooths anything: moisture and battery percent are per reading, and the 12 h trend line, the Smoothing
+  panel and the Hide smoothed / Hide raw buttons are gone.
+
+Settings were kept on both. Build two's two cards were then moved from the 10-day timer to the 10 % soil rule; it still waits on
+the WiFi setup page with its sound off. The Netlify copy of the History page is regenerated but not deployed.
+
+**FLASHED 2026-12-24 ~12:14 PST, main receiver only** (COM16, MAC `28:84:85:46:70:d8` read before the write; hash verified;
+`/device` reports it): `Treebeard runtime build 2026-12-24 shared-time-axis-v1`. It is water-left-local-v2 with one change to
+the phone page: every History chart draws on the same time axis, from the first reading in the selected range to the end of
+the range. Before, Water left and Drying speed used the selected range and the other charts their own first and last reading,
+so the dates did not line up. UI settings were kept. The Netlify copy of the History page is regenerated but not deployed, and
+the parents' unit was not flashed with it.
+
 **FLASHED 2026-12-24 ~12:01 PST, build two** (COM4, MAC `28:84:85:27:9a:d8` read before the write; hash verified; `/device`
 reports it): `water-left-local-v2`, the main receiver's build (next entry), because it will be on WiFi at the parents'.
 Home SSID absent from the image. Cards, sound off, brightness and the flipped screen were kept. Home WiFi removed at 12:13

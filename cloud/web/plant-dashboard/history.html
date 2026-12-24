@@ -14,7 +14,7 @@
   <link rel="icon" href="app-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="app-icon.svg">
   <title>History · Display Center</title>
-  <link rel="stylesheet" href="assets/history.a445024bba.css">
+  <link rel="stylesheet" href="assets/history.8b54eb1e93.css">
   <style>
     header { padding-top: max(14px, env(safe-area-inset-top)); }
     .page-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 0 0 14px; }
@@ -70,52 +70,6 @@
           <button type="button" class="ghost" id="historyCustomApply">Apply</button>
         </div>
         <div class="notice" id="historyNotice">Pulled from Supabase - requires cloud sync enabled on this receiver.</div>
-
-        <details class="smoothing-panel" id="smoothingPanel">
-          <summary>Smoothing (recomputed from raw, on the fly)</summary>
-          <div class="notice">Both charts are recomputed from the loaded raw signal in your browser; nothing is re-flashed or refetched. The receiver itself has shown readings unsmoothed since 2026-12-11; these defaults are its former display filter, kept here for comparison, and use this sensor's current learned calibration span when available. This is a window-local simulation: filter state before the selected range and receiver reboot boundaries are not present in history, so it does not claim to reconstruct the originally displayed line exactly.</div>
-
-          <div class="smoothing-sub">Moisture</div>
-          <div class="smoothing-grid">
-            <label>Robust center window (odd packets)
-              <input type="number" id="smCenterWindowPackets" min="3" max="31" step="2">
-            </label>
-            <label>Center tracking (EMA alpha)
-              <input type="number" id="smMoistureAlpha" min="0.01" max="1" step="0.025">
-            </label>
-            <label>Watering trigger (x noise)
-              <input type="number" id="smNoiseWateringMult" min="0" step="0.5">
-            </label>
-            <label>Watering trigger (% of span)
-              <input type="number" id="smWateringSpanPct" min="0" step="1">
-            </label>
-            <label>Max tracking step (% of span)
-              <input type="number" id="smMaxStepSpanPct" min="0.1" step="0.5">
-            </label>
-            <label>Watering confirm (packets)
-              <input type="number" id="smConfirmPackets" min="1" step="1">
-            </label>
-          </div>
-
-          <div class="smoothing-sub">Battery</div>
-          <div class="smoothing-grid">
-            <label>Smoothing (EMA alpha)
-              <input type="number" id="smBatteryAlpha" min="0.01" max="1" step="0.01">
-            </label>
-          </div>
-
-          <div class="smoothing-actions">
-            <button type="button" class="ghost" id="smoothingResetButton">Reset to firmware defaults</button>
-          </div>
-        </details>
-
-        <!-- Applies to every chart below that draws a raw/smoothed pair (Moisture, and the
-             experimental temperature-compensated FDC chart) - single-line charts are unaffected.
-             At least one of the two always stays on; see toggleChartSeries(). -->
-        <div class="chart-visibility-row">
-          <button type="button" class="ghost" id="toggleSmoothedButton">Hide smoothed</button>
-          <button type="button" class="ghost" id="toggleRawButton">Hide raw</button>
-        </div>
       </section>
 
       <!-- 2026-12-15 (maintainer: "i want to see this new moisture value at the top of the history tab"): the
@@ -208,7 +162,7 @@
              amount of daily-cycle rejection can be compared directly. -->
         <section class="network-card chart-card hidden" id="historyTemperatureCompensatedSection">
           <div class="chart-head">
-            <div class="chart-title">Temperature-compensated FDC + 12 h EWMA moisture trend (experimental)</div>
+            <div class="chart-title">Temperature-compensated FDC (experimental)</div>
             <div class="chart-latest" id="historyTemperatureCompensatedLatest"></div>
           </div>
           <div class="chart-wrap">
@@ -223,7 +177,7 @@
              the FDC resonant-tank transfer function and cancels multiplicative reference-clock
              and inductor drift to first order. It is not volumetric water content and does not
              remove soil's own temperature/conductivity response, so the production moisture,
-             alerts, smoothing and calibration remain deliberately unchanged. -->
+             alerts and calibration remain deliberately unchanged. -->
         <section class="network-card chart-card hidden" id="historyFdcReferenceSection">
           <div class="chart-head">
             <div class="chart-title">Bare-reference normalized FDC (experimental, higher = wetter)</div>
@@ -398,6 +352,6 @@
       </details>
     </section>
   </main>
-  <script src="assets/history.a445024bba.js" defer></script>
+  <script src="assets/history.8b54eb1e93.js" defer></script>
 </body>
 </html>

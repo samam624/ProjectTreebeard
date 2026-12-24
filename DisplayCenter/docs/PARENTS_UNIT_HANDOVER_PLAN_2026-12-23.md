@@ -4,6 +4,9 @@ Status, 2026-12-23 22:19 PST: **build two runs `timer-wifi-v2`, is on the home W
 cards (10 days). Sound is off.** The timer is live in both cloud functions. No probe has moved.
 Ready by the end of 2026-12-24.
 
+Update, 2026-12-24 ~12:53 PST: at the maintainer's word both cards now use the soil rule (WATER NOW at 10 % water left) instead of
+the 10-day timer, and the receiver runs `history-as-measured-v1`. Setup, plant, Watering reminders switches a card back to days.
+
 Goal (maintainer): build two (`MSV2D89A27858428`) and 2 probes, used outdoors, on the watering timer
 ("time since last watering") instead of the slope rule.
 

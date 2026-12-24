@@ -1,5 +1,7 @@
 # History Chart: Retroactive, On-the-Fly Presentation Smoothing (2026-08-23)
 
+**REMOVED 2026-12-24** at the maintainer's request: the History tab plots every reading as measured. The rest of this note is history.
+
 > **Algorithm update, 2026-08-24:** retroactive recomputation remains current, but the moisture
 > implementation and controls described below have changed from an asymmetric drying ratchet to a
 > five-packet robust center plus symmetric EMA. See

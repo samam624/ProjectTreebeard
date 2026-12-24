@@ -10,7 +10,7 @@
 //   $, escapeHtml          - DOM helpers
 //   SHARE_API_BASE          - the same plant-dashboard edge function
 //   claimInfo.receiverId    - which receiver's history to read
-//   config, readings        - card names and water-now lines, and each probe's autoCal,
+//   config, readings        - card names and reminder settings, and which probes report,
 //                             from the household's latest cloud snapshot instead of /ui and /data
 //   getOrMintShareToken()   - the household share token the Plants page saved when it connected
 //                             (the receiver mints its own from its claim code; this page has none)

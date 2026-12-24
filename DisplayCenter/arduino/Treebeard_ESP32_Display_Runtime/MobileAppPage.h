@@ -222,6 +222,10 @@ const char TREEBEARD_MOBILE_APP_HTML[] PROGMEM = R"rawliteral(
     .plant-edit .auto-choice { display: flex; align-items: center; color: var(--text); gap: 10px; }
     .plant-edit input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--accent); }
     .plant-edit details { border-top: 1px solid var(--line); }
+    .plant-edit .reminder-mode { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; }
+    .plant-edit .reminder-mode label { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; color: var(--text); cursor: pointer; }
+    .plant-edit .reminder-mode label:has(input:checked) { border-color: var(--accent); color: var(--accent); }
+    .plant-edit .reminder-mode input { flex: none; width: 18px; height: 18px; min-height: 0; margin: 0; padding: 0; accent-color: var(--accent); }
     .plant-edit p, .chart-help, .chart-guide { font-size: 14px; line-height: 1.5; margin: 6px 0; }
     .plant-edit p, .chart-help p { color: var(--muted); }
     .plant-edit .reset-row { flex-wrap: wrap; }
@@ -431,20 +435,6 @@ const char TREEBEARD_MOBILE_APP_HTML[] PROGMEM = R"rawliteral(
     .history-group > summary::before { content: "\25b8  "; color: var(--muted); }
     .history-group[open] > summary::before { content: "\25be  "; }
     .history-group-hint { font-weight: 400; font-size: 12px; color: var(--muted); margin-left: 6px; }
-    .smoothing-panel { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 10px; }
-    .smoothing-panel summary { cursor: pointer; font-weight: 700; font-size: 13px; list-style: none; }
-    .smoothing-panel summary::-webkit-details-marker { display: none; }
-    .smoothing-panel summary::before { content: "\25b8  "; color: var(--muted); }
-    .smoothing-panel[open] summary::before { content: "\25be  "; }
-    .smoothing-sub { font-size: 11px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; margin: 12px 0 6px; }
-    .smoothing-sub:first-of-type { margin-top: 10px; }
-    .smoothing-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
-    .smoothing-grid label { font-size: 11px; }
-    .smoothing-grid input { min-height: 34px; padding: 6px 8px; }
-    .smoothing-actions { display: flex; gap: 8px; margin-top: 10px; }
-    .smoothing-actions button { flex: 1; }
-    .chart-visibility-row { display: flex; gap: 8px; margin: 10px 0 4px; }
-    .chart-visibility-row button { flex: 1; }
     /* ---- Bench tab: MSV3 bring-up probe instrument readout ---- */
     /* Engineering instrumentation, not plant data. Monospace + tabular numerals throughout so a
        digit changing never reflows the line - these values update ~4x/second. */
@@ -480,7 +470,6 @@ const char TREEBEARD_MOBILE_APP_HTML[] PROGMEM = R"rawliteral(
       .grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
       .diag-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .network-row { grid-template-columns: 1fr 1fr; }
-      .smoothing-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
       .fields { grid-template-columns: 1.3fr .7fr 1fr 1fr; }
       label.wide { grid-column: auto; }
       .actions { grid-template-columns: .8fr .8fr 1.2fr; }
@@ -692,52 +681,6 @@ const char TREEBEARD_MOBILE_APP_HTML[] PROGMEM = R"rawliteral(
           <button type="button" class="ghost" id="historyCustomApply">Apply</button>
         </div>
         <div class="notice" id="historyNotice">Pulled from Supabase - requires cloud sync enabled on this receiver.</div>
-
-        <details class="smoothing-panel" id="smoothingPanel">
-          <summary>Smoothing (recomputed from raw, on the fly)</summary>
-          <div class="notice">Both charts are recomputed from the loaded raw signal in your browser; nothing is re-flashed or refetched. The receiver itself has shown readings unsmoothed since 2026-12-11; these defaults are its former display filter, kept here for comparison, and use this sensor's current learned calibration span when available. This is a window-local simulation: filter state before the selected range and receiver reboot boundaries are not present in history, so it does not claim to reconstruct the originally displayed line exactly.</div>
-
-          <div class="smoothing-sub">Moisture</div>
-          <div class="smoothing-grid">
-            <label>Robust center window (odd packets)
-              <input type="number" id="smCenterWindowPackets" min="3" max="31" step="2">
-            </label>
-            <label>Center tracking (EMA alpha)
-              <input type="number" id="smMoistureAlpha" min="0.01" max="1" step="0.025">
-            </label>
-            <label>Watering trigger (x noise)
-              <input type="number" id="smNoiseWateringMult" min="0" step="0.5">
-            </label>
-            <label>Watering trigger (% of span)
-              <input type="number" id="smWateringSpanPct" min="0" step="1">
-            </label>
-            <label>Max tracking step (% of span)
-              <input type="number" id="smMaxStepSpanPct" min="0.1" step="0.5">
-            </label>
-            <label>Watering confirm (packets)
-              <input type="number" id="smConfirmPackets" min="1" step="1">
-            </label>
-          </div>
-
-          <div class="smoothing-sub">Battery</div>
-          <div class="smoothing-grid">
-            <label>Smoothing (EMA alpha)
-              <input type="number" id="smBatteryAlpha" min="0.01" max="1" step="0.01">
-            </label>
-          </div>
-
-          <div class="smoothing-actions">
-            <button type="button" class="ghost" id="smoothingResetButton">Reset to firmware defaults</button>
-          </div>
-        </details>
-
-        <!-- Applies to every chart below that draws a raw/smoothed pair (Moisture, and the
-             experimental temperature-compensated FDC chart) - single-line charts are unaffected.
-             At least one of the two always stays on; see toggleChartSeries(). -->
-        <div class="chart-visibility-row">
-          <button type="button" class="ghost" id="toggleSmoothedButton">Hide smoothed</button>
-          <button type="button" class="ghost" id="toggleRawButton">Hide raw</button>
-        </div>
       </section>
 
       <!-- 2026-12-15 (maintainer: "i want to see this new moisture value at the top of the history tab"): the
@@ -830,7 +773,7 @@ const char TREEBEARD_MOBILE_APP_HTML[] PROGMEM = R"rawliteral(
              amount of daily-cycle rejection can be compared directly. -->
         <section class="network-card chart-card hidden" id="historyTemperatureCompensatedSection">
           <div class="chart-head">
-            <div class="chart-title">Temperature-compensated FDC + 12 h EWMA moisture trend (experimental)</div>
+            <div class="chart-title">Temperature-compensated FDC (experimental)</div>
             <div class="chart-latest" id="historyTemperatureCompensatedLatest"></div>
           </div>
           <div class="chart-wrap">
@@ -845,7 +788,7 @@ const char TREEBEARD_MOBILE_APP_HTML[] PROGMEM = R"rawliteral(
              the FDC resonant-tank transfer function and cancels multiplicative reference-clock
              and inductor drift to first order. It is not volumetric water content and does not
              remove soil's own temperature/conductivity response, so the production moisture,
-             alerts, smoothing and calibration remain deliberately unchanged. -->
+             alerts and calibration remain deliberately unchanged. -->
         <section class="network-card chart-card hidden" id="historyFdcReferenceSection">
           <div class="chart-head">
             <div class="chart-title">Bare-reference normalized FDC (experimental, higher = wetter)</div>
@@ -1916,71 +1859,8 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       return date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
     }
 
-    // Client-side, retroactive presentation smoothing (2026-08-23) ---------------------------
-    // Ports the receiver firmware's FORMER robust centered moisture filter (smoothMoistureForDisplay(),
-    // removed from the receiver 2026-12-11, which now shows readings as measured) and battery EMA
-    // (calibrateRawBattery()) so the History chart recomputes "displayed" from the stored RAW
-    // signal every time it renders, instead of only ever showing whatever the receiver's
-    // filter baked in at ingest time. A parameter change therefore applies to the ENTIRE
-    // already-stored history the moment it's changed - not just to new packets going forward -
-    // with no refetch and no reflash. Defaults are the former firmware constants; the chart remains
-    // a window-local simulation because history does not contain pre-window/reboot filter state.
-    const SMOOTHING_DEFAULTS = {
-      centerWindowPackets: 5,
-      moistureAlpha: 0.125,
-      noiseWateringMult: 4,
-      wateringSpanPct: 12,
-      maxStepSpanPct: 5,
-      confirmPackets: 2,
-      batteryAlpha: 0.2,
-    };
-    const SMOOTHING_STORAGE_KEY = "msv2.historySmoothingParams.v2";
-    const SMOOTHING_FIELD_IDS = {
-      centerWindowPackets: "smCenterWindowPackets",
-      moistureAlpha: "smMoistureAlpha",
-      noiseWateringMult: "smNoiseWateringMult",
-      wateringSpanPct: "smWateringSpanPct",
-      maxStepSpanPct: "smMaxStepSpanPct",
-      confirmPackets: "smConfirmPackets",
-      batteryAlpha: "smBatteryAlpha",
-    };
-
-    function loadSmoothingParams() {
-      try {
-        const stored = JSON.parse(localStorage.getItem(SMOOTHING_STORAGE_KEY) || "{}");
-        return Object.assign({}, SMOOTHING_DEFAULTS, stored);
-      } catch (err) {
-        return Object.assign({}, SMOOTHING_DEFAULTS);
-      }
-    }
-
-    function saveSmoothingParams(params) {
-      try { localStorage.setItem(SMOOTHING_STORAGE_KEY, JSON.stringify(params)); } catch (err) { /* private-browsing etc - fine to skip persisting */ }
-    }
-
-    // Independent show/hide for the two series a raw-carrying chart draws (Moisture; the
-    // experimental temperature-compensated FDC chart). Charts with only one series (Battery,
-    // Board temperature, Raw FDC, Bare tank) ignore these - see the drawSmoothed/drawRaw use
-    // in renderHistoryChart(), which only gates anything when the chart actually has a `.raw`.
-    const CHART_VISIBILITY_STORAGE_KEY = "msv2.historyChartVisibility.v1";
-    let showSmoothedSeries = true;
-    let showRawSeries = true;
-    try {
-      const storedVisibility = JSON.parse(localStorage.getItem(CHART_VISIBILITY_STORAGE_KEY) || "{}");
-      if (storedVisibility.showSmoothedSeries === false) showSmoothedSeries = false;
-      if (storedVisibility.showRawSeries === false) showRawSeries = false;
-    } catch (err) { /* private-browsing etc - fine to fall back to both visible */ }
-
-    function saveChartVisibility() {
-      try {
-        localStorage.setItem(CHART_VISIBILITY_STORAGE_KEY, JSON.stringify({ showSmoothedSeries, showRawSeries }));
-      } catch (err) { /* private-browsing etc - fine to skip persisting */ }
-    }
-
     // Battery History defaults to the familiar derived percentage, but MSV3 rows retain the
-    // probe's direct ADC millivolts too. Keep this independent from the raw/smoothed visibility
-    // controls above: the mV view is one deliberately unsmoothed diagnostic line, not another
-    // percentage overlay. Remember the choice so repeated charger checks open in the same unit.
+    // probe's direct ADC millivolts too. Remember the choice so repeated charger checks open in the same unit.
     const BATTERY_HISTORY_UNIT_STORAGE_KEY = "msv2.historyBatteryUnit.v1";
     let batteryHistoryUnit = "percent";
     try {
@@ -2016,161 +1896,6 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       return effectiveUnit;
     }
 
-    // Never let both go false - a hasRaw chart with neither series enabled has nothing to
-    // plot. Toggling one back on when the other is already off is the reset path.
-    function toggleChartSeries(which) {
-      if (which === "smoothed") {
-        showSmoothedSeries = !showSmoothedSeries;
-        if (!showSmoothedSeries && !showRawSeries) showRawSeries = true;
-      } else {
-        showRawSeries = !showRawSeries;
-        if (!showRawSeries && !showSmoothedSeries) showSmoothedSeries = true;
-      }
-      saveChartVisibility();
-      writeChartVisibilityButtons();
-      renderHistoryFromCache();
-    }
-
-    function writeChartVisibilityButtons() {
-      const smoothedButton = $("toggleSmoothedButton");
-      smoothedButton.textContent = showSmoothedSeries ? "Hide smoothed" : "Show smoothed";
-      smoothedButton.classList.toggle("active", !showSmoothedSeries);
-      const rawButton = $("toggleRawButton");
-      rawButton.textContent = showRawSeries ? "Hide raw" : "Show raw";
-      rawButton.classList.toggle("active", !showRawSeries);
-    }
-
-    function writeSmoothingFormValues(params) {
-      for (const key of Object.keys(SMOOTHING_FIELD_IDS)) {
-        $(SMOOTHING_FIELD_IDS[key]).value = params[key];
-      }
-    }
-
-    function readSmoothingFormValues() {
-      const bounds = {
-        centerWindowPackets: [3, 31, true], moistureAlpha: [0.01, 1, false],
-        noiseWateringMult: [0, 100, false],
-        wateringSpanPct: [0, 100, false], maxStepSpanPct: [0.1, 100, false],
-        confirmPackets: [1, 255, true], batteryAlpha: [0.01, 1, false],
-      };
-      const params = {};
-      for (const key of Object.keys(SMOOTHING_FIELD_IDS)) {
-        // An emptied field (Number("") === 0, which IS finite) must fall back to the
-        // documented default, not silently become 0 and then get clamped to whatever
-        // this field's minimum happens to be - that's not the same value and there's no
-        // indication to the user that a blank box became the minimum instead of the default.
-        const text = $(SMOOTHING_FIELD_IDS[key]).value.trim();
-        const raw = text === "" ? Number.NaN : Number(text);
-        const [minimum, maximum, integer] = bounds[key];
-        let value = Number.isFinite(raw) ? raw : SMOOTHING_DEFAULTS[key];
-        value = Math.min(maximum, Math.max(minimum, value));
-        params[key] = integer ? Math.round(value) : value;
-        if (key === "centerWindowPackets" && params[key] % 2 === 0) {
-          params[key] += params[key] < maximum ? 1 : -1;
-        }
-      }
-      return params;
-    }
-
-    function moisturePresentationSpan(measured, learnedSpan) {
-      if (Number.isFinite(learnedSpan) && learnedSpan > 0) {
-        return Math.min(65535, Math.floor(learnedSpan));
-      }
-      return Math.max(20, Math.floor(measured / 5));
-    }
-
-    function medianOfValues(values) {
-      const sorted = values.slice().sort((a, b) => a - b);
-      return sorted[Math.floor(sorted.length / 2)];
-    }
-
-    // Browser port of the receiver's former smoothMoistureForDisplay() (removed 2026-12-11).
-    // The robust median center rejects isolated spikes before a symmetric low-pass tracks
-    // it in both directions. The old drying ratchet accepted low excursions while ignoring
-    // equal high excursions, which inevitably pulled a stationary signal below its centroid
-    // and later misclassified the accumulated gap as watering.
-    // MSV4 points (point.hold) also get the receiver's drying hold: the shown value does not
-    // rise between waterings unless the tracker stays above it for HOLD_RELEASE_MS. The hold
-    // sits on the tracker's OUTPUT and the watering test uses the tracker, which is what keeps
-    // it from repeating the old ratchet's walk-down-then-false-watering cycle.
-    const HOLD_RELEASE_MS = 36 * 60 * 60 * 1000;
-    function smoothMoistureSeries(rawPoints, p) {
-      const out = [];
-      const centerWindow = [];
-      const windowPackets = Math.max(3, Math.round(p.centerWindowPackets) | 1);
-      let displayed = null, filteredQ8 = null, wateringStreak = 0, holdAboveSince = null;
-
-      for (const point of rawPoints) {
-        const measured = point.raw;
-        if (measured == null) continue;
-
-        centerWindow.push(measured);
-        if (centerWindow.length > windowPackets) centerWindow.shift();
-
-        if (displayed === null) {
-          displayed = measured;
-          filteredQ8 = measured * 256;
-          holdAboveSince = null;
-          out.push({ t: point.t, v: displayed, raw: measured });
-          continue;
-        }
-
-        // Do not let a two-sample pseudo-center move the startup value. The first full
-        // window is the earliest point with the promised two-outlier rejection.
-        if (centerWindow.length < windowPackets) {
-          out.push({ t: point.t, v: displayed, raw: measured });
-          continue;
-        }
-
-        const center = medianOfValues(centerWindow);
-        const robustNoise = Math.max(1, medianOfValues(centerWindow.map((value) => Math.abs(value - center))));
-        const span = moisturePresentationSpan(center, p.learnedSpan);
-        const hold = Boolean(point.hold);
-        const tracked = hold ? Math.floor((filteredQ8 + 128) / 256) : displayed;
-        let wateringThreshold = Math.max(4, Math.ceil((span * p.wateringSpanPct) / 100));
-        wateringThreshold = Math.max(wateringThreshold, Math.floor(tracked / 50));
-        wateringThreshold = Math.max(wateringThreshold, robustNoise * p.noiseWateringMult);
-
-        const wateringRise = center > tracked && center - tracked >= wateringThreshold;
-
-        if (wateringRise) {
-          wateringStreak++;
-          if (wateringStreak >= Math.max(1, p.confirmPackets)) {
-            displayed = center;
-            filteredQ8 = center * 256;
-            wateringStreak = 0;
-            holdAboveSince = null;
-          }
-        } else {
-          wateringStreak = 0;
-          const targetQ8 = center * 256;
-          let stepQ8 = Math.trunc((targetQ8 - filteredQ8) * p.moistureAlpha);
-          const maxStepQ8 = Math.max(1, Math.floor((span * p.maxStepSpanPct) / 100)) * 256;
-          stepQ8 = Math.max(-maxStepQ8, Math.min(maxStepQ8, stepQ8));
-          filteredQ8 += stepQ8;
-          const next = Math.floor((filteredQ8 + 128) / 256);
-          if (hold && next > displayed) {
-            if (next <= displayed + robustNoise) {
-              holdAboveSince = null;          // within noise of the hold: not a rise
-            } else {
-              if (holdAboveSince === null) holdAboveSince = point.t;
-              if (point.t - holdAboveSince >= HOLD_RELEASE_MS) {
-                holdAboveSince = null;        // a lasting rise: show it, then hold from there
-                displayed = next;
-              }
-            }
-          } else {
-            if (hold) holdAboveSince = null;
-            displayed = next;
-          }
-        }
-
-        out.push({ t: point.t, v: displayed, raw: measured });
-      }
-
-      return out;
-    }
-
     // Battery voltage -> percent curve, ported verbatim from BATTERY_CURVE/batteryMvToPercent()
     // in Treebeard_ESP32_Display_Runtime.ino. Percentage uses measured voltage directly; charging
     // remains visible as a diagnostic but does not apply a cross-probe voltage offset.
@@ -2196,10 +1921,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     }
 
     function batteryMvToPercent(mv) {
-      // Firmware's version returns uint8_t - it rounds to a whole percent HERE, before
-      // that value ever reaches the EMA in smoothBatterySeries(). Rounding only at final
-      // display time instead would blend a continuous float trajectory the receiver never
-      // actually computed.
+      // A whole percent, as the firmware's uint8_t version returns.
       return Math.round(interpolateBatteryPercent(mv));
     }
 
@@ -2395,44 +2117,21 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       return signal > MSV4_SIGNAL_FLOOR ? Math.round(fitted.residualPercent / signal * 100) / 100 : null;
     }
 
-    // Faithful port of calibrateRawBattery() in Treebeard_ESP32_Display_Runtime.ino. Rows that predate raw-battery history (before
-    // migration 032) or come from a probe still on the legacy no-raw packet format have no
-    // rawBatteryMv/rawCharging - those pass straight through as whatever the receiver's own
-    // ingest-time filter already computed, with no raw overlay possible, and reset the filter
-    // state so the next raw-carrying row cold-starts instead of blending across the gap.
-    function smoothBatterySeries(rows, p) {
-      const out = [];
-      let smoothed = null;
-
-      for (const row of rows) {
+    // Battery percent, one point per reading, from that reading's own voltage. 2026-12-24 (maintainer: "remove the
+    // smoothed curves in the history tab"): nothing in History is averaged across readings. Rows with no stored voltage
+    // (before migration 032, or a probe on the old packet format) show the percent the receiver stored.
+    function batteryPercentSeries(rows) {
+      return rows.flatMap((row) => {
         if (row.rawBatteryMv == null || row.rawCharging == null) {
-          if (row.batteryPercent != null) {
-            out.push({ t: row.t, v: row.batteryPercent });
-          }
-          smoothed = null;
-          continue;
+          return row.batteryPercent == null ? [] : [{ t: row.t, v: row.batteryPercent }];
         }
-
-        const rawPct = row.msv4 ? msv4BatteryMvToPercent(row.rawBatteryMv)
+        return [{ t: row.t, v: row.msv4 ? msv4BatteryMvToPercent(row.rawBatteryMv)
           : row.msv3Ceiling ? msv3BatteryMvToPercent(row.rawBatteryMv)
-          : batteryMvToPercent(row.rawBatteryMv);
-        if (smoothed === null) {
-          smoothed = rawPct;
-        } else {
-          smoothed += p.batteryAlpha * (rawPct - smoothed);
-        }
-
-        out.push({
-          t: row.t,
-          v: Math.round(smoothed),
-          raw: rawPct,
-        });
-      }
-
-      return out;
+          : batteryMvToPercent(row.rawBatteryMv) }];
+      });
     }
 
-    // Exact stored ADC values for charger/harvester diagnostics. Deliberately no EMA and no
+    // Exact stored ADC values for charger/harvester diagnostics. Deliberately no
     // voltage-to-percent conversion: each point must remain the millivolts the probe reported.
     function rawBatteryMillivoltSeries(rows) {
       return rows.flatMap((row) => {
@@ -2443,8 +2142,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       });
     }
 
-    // Rows from the most recent loadHistory() fetch, cached so a Smoothing-panel parameter
-    // change can recompute both charts instantly with no refetch.
+    // Rows from the most recent loadHistory() fetch, cached so the battery %/mV switch redraws with no refetch.
     let lastHistoryRows = [];
     // The probe those rows belong to. The selector can already show another one while its rows
     // are still loading, and the experimental MSV4 reading needs the probe's own air value.
@@ -2455,30 +2153,18 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     let historyTimeRange = null;
     let dryingCache = null;
 
-    // 2026-12-17 (maintainer: "which one of these signals is actually used for water now? ... where the water now
-    // threshold is gonna get hit on the y axis"): the card's water-now line, percent of the cycle's fastest drying
-    // speed, as the receiver's /ui saves it (blank = 25). Sent to the cloud so its WATER NOW matches the card.
-    function waterLineFor(sensor) {
-      const card = (config?.cards || []).find(c => Number(c.sensor) === Number(sensor));
-      const line = Number(card?.moisture?.waterLine);
-      return Number.isFinite(line) && line > 0 ? Math.round(Math.max(5, Math.min(60, line))) : 25;
-    }
-
-    function localWaterLine() {
-      const line = Number(readings[$("historySensorSelect").value]?.autoCal?.waterLeftLine);
-      return line >= 5 && line <= 60 ? line : null;
-    }
-
-    function waterNowState(p) {
-      if (localWaterLine() != null) return "Drying speed is informational";
-      if (p.state === "water now") return "WATER NOW";
-      if (p.state === "overdue") return "OVERDUE";
-      if (p.ratio == null) return "Learning how fast the soil dries";
-      const slow = p.ratio <= (p.line ?? waterLineFor(lastHistorySensor) / 100);
-      const dry = p.left == null || p.left <= 25;
-      if (slow && dry) return "Drying slowly with little water left";
-      if (slow) return "Drying slowly, with more than 25% water left";
-      return "still drying";
+    // 2026-12-24 (maintainer: "the plots are showing the old waterings system and not the new simple 10% one"): the
+    // percent of water left at which this probe's card shows WATER NOW, or null when the card is on a watering timer.
+    // It comes from the card's own setting, as the firmware reads it (cacheTemperatureCompensationModes(): the first
+    // card that sets one wins; blank = WaterLeft.h DEFAULT_LINE), never from the probe's live reading: after a receiver
+    // restart there is none for up to 10 minutes, and the charts then drew the retired drying-speed rule's 25% lines.
+    const DEFAULT_REMINDER_LINE = 10;
+    function reminderLineFor(sensor) {
+      const cards = (config?.cards || []).filter(c => Number(c.sensor) === Number(sensor));
+      const firstSet = (key) => cards.map(c => Number(c.moisture?.[key])).find(v => v > 0);
+      if (firstSet("waterDays")) return null;
+      const line = firstSet("waterLine");
+      return line ? Math.round(Math.max(5, Math.min(60, line))) : DEFAULT_REMINDER_LINE;
     }
 
     const WATER_LEFT_STEP_TEXT = {
@@ -2491,31 +2177,29 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       $("historyWaterLeftSection").classList.toggle("hidden", !isMsv4);
       if (!isMsv4) return;
       const points = (series || []).filter(p => p.t >= from && p.t <= until);
-      const line = localWaterLine();
+      const line = reminderLineFor(lastHistorySensor);
       $("historyReminderHelp").textContent = line == null
-        ? "Your plant card shows the current reminder. A watering timer uses days since watering."
+        ? "This plant is on a watering timer. Its reminder counts days since watering, not water left."
         : "The receiver reminds you at " + line + "% water left or less. The reminder stays on until watering. The history estimate can differ slightly because it uses uploaded readings.";
       const detail = (p) => (p.steps || []).map(k => "step: " + (WATER_LEFT_STEP_TEXT[k] || k)).join(" · ");
       renderHistoryChart("historyWaterLeftChart", "historyWaterLeftTooltip", "historyWaterLeftLatest", points, "#257de0", "%", {
         maxGapMs: 3600000, detail, markers, unclamped: true, dayTicks: true,
-        refLines: [{ v: line ?? 25, label: line == null ? "Low water 25%" : "Reminder " + line + "%" }],
+        refLines: line == null ? [] : [{ v: line, label: "Reminder " + line + "%" }],
         emptyText: series == null ? "Water-left history unavailable." : "No estimate yet. A new probe needs at least 12 hours in soil.",
       });
     }
 
-    // 2026-12-17: the line is the WATER NOW rule's own number (slope.ts slopeHourly ratio; since 2026-12-23 the fall
-    // between two 24 h medians of soil C over the fastest such fall this cycle), with the card's line drawn on it.
-    // Before this the line was a separate 1-day drop in pF/day that the alert never used.
+    // The fall between two 24 h medians of soil C over the fastest such fall this cycle (slope.ts slopeHourly ratio).
+    // Informational since 2026-12-24: the reminder is the water-left line above, so this chart has no threshold and no
+    // WATER NOW marks. The cloud still sends the retired drying-speed rule's state and line per point; do not draw them.
     function renderDryingHistory(series, isMsv4, from, until, markers) {
       $("historyDryingSection").classList.toggle("hidden", !isMsv4);
       if (!isMsv4) return;
       const points = (series || []).filter(p => p.t >= from && p.t <= until && p.ratio != null)
-        .map(p => ({ ...p, v: 100 * p.ratio, alertStart: localWaterLine() == null && !!p.waterNowStart }));
-      const line = points.length && points[points.length - 1].line != null ? points[points.length - 1].line
-        : waterLineFor(lastHistorySensor) / 100;
+        .map(p => ({ ...p, v: 100 * p.ratio }));
       const detail = (p) => [
         p.left == null ? null : "water left " + Math.round(p.left) + " %",
-        waterNowState(p),
+        "Drying speed is informational",
       ].filter(Boolean).join(" · ");
       // 2026-12-17 (maintainer): the break after each watering is the settling period. The rule has no drying speed
       // until it has two days to compare: its first point is 48 h after the watering (drying-history.ts). Shade
@@ -2533,15 +2217,13 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         weekday: "short", hour: "numeric", minute: "2-digit" }) : "";
       renderHistoryChart("historyDryingChart", "historyDryingTooltip", "historyDryingLatest", points, "#a78bfa", "%", {
         maxGapMs: 3600000, detail, markers, unclamped: true, bands,
-        refLines: localWaterLine() != null ? [] : [{ v: 100 * line, label: "Slow drying · " + Math.round(100 * line) + "%" }],
         emptyText: series == null ? "Drying-speed history unavailable."
           : settlingNow ? "Learning how fast the soil dries."
           : "No speed recorded here. The first takes about 2 days after a watering.",
       });
       $("historyDryingSignal").textContent = settlingNow
         ? "Drying speed expected " + settleEnd + "."
-        : points.length ? detail(points[points.length - 1]) +
-          (points.some(p => p.alertStart) ? " · Orange dots: WATER NOW started." : "") : "";
+        : points.length ? detail(points[points.length - 1]) : "";
     }
 
     // FDC2214 DATA is proportional to 1/sqrt(L*C)/fref. Connected and bare readings in one
@@ -2574,7 +2256,6 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       return Number.isFinite(excessPercent) ? excessPercent : null;
     }
 
-    const TEMPERATURE_COMPENSATION_TREND_TIME_CONSTANT_MS = 12 * 60 * 60 * 1000;
     const TEMPERATURE_COMPENSATION_MAX_CONNECTED_STEP_FRACTION = 0.03;
     const TEMPERATURE_COMPENSATION_MAX_BARE_STEP_FRACTION = 0.0035;
 
@@ -2661,26 +2342,6 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       return candidates.slice(epochStart);
     }
 
-    // A time-aware exponential moving average has no hard window boundary, so an old thermal
-    // cluster can never fall out all at once and make the displayed trend jump. Using elapsed
-    // time rather than a fixed per-packet alpha also keeps the response identical when history
-    // is sampled down or an occasional advertisement is missing.
-    function addExponentialMovingAverageTrend(points, timeConstantMs) {
-      let previousTime = null;
-      let trend = null;
-      return points.map((point) => {
-        if (trend == null || previousTime == null) {
-          trend = point.v;
-        } else {
-          const elapsedMs = Math.max(0, point.t - previousTime);
-          const alpha = timeConstantMs > 0 ? 1 - Math.exp(-elapsedMs / timeConstantMs) : 1;
-          trend += alpha * (point.v - trend);
-        }
-        previousTime = point.t;
-        return { ...point, trend };
-      });
-    }
-
     // 2026-12-15: the History groups (Metrics / Raw signals / Device). A group with no visible chart for this probe
     // is hidden; each group's open/closed state is remembered in this browser.
     const HISTORY_GROUPS = ["historyGroupMetrics", "historyGroupRaw", "historyGroupDevice"];
@@ -2705,26 +2366,9 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     updateHistoryGroups();
 
     function renderHistoryFromCache() {
-      // Deliberately does NOT call writeSmoothingFormValues() here - this runs on every
-      // "input" event (every keystroke), and writing the clamped value back into the field
-      // mid-edit fights the user typing a decimal (e.g. "0.5": the "0." keystroke parses as
-      // 0, clamps, and would get rewritten to "0.01" before "5" can ever be typed). The
-      // field snaps to its clamped, canonical value on blur instead - see the "change"
-      // listener below.
-      const params = readSmoothingFormValues();
-      saveSmoothingParams(params);
-
-      const selectedReading = readings[$("historySensorSelect").value] || {};
-      const learned = selectedReading.autoCal;
-      const learnedSpan = learned && learned.ready && Number(learned.wetBound) > Number(learned.dryBound)
-        ? Number(learned.wetBound) - Number(learned.dryBound)
-        : null;
-      const moistureParams = Object.assign({}, params, { learnedSpan });
-
-      const moistureRaw = lastHistoryRows
-        .map((r) => ({ t: new Date(r.received_at).getTime(), raw: r.moisture, hold: isMsv4Row(r) }))
-        .filter((point) => point.raw != null);
-      const moisturePoints = smoothMoistureSeries(moistureRaw, moistureParams);
+      const moisturePoints = lastHistoryRows
+        .filter((r) => r.moisture != null)
+        .map((r) => ({ t: new Date(r.received_at).getTime(), v: r.moisture }));
 
       const batteryRows = lastHistoryRows.map((r) => ({
         t: new Date(r.received_at).getTime(),
@@ -2735,7 +2379,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         msv3Ceiling: (Number(r.moisture_scale) === 2 || Number(r.moisture_scale) === 3) &&
           Number($("historySensorSelect").value) !== MSV3_UNREWORKED_SENSOR_ID,
       }));
-      const batteryPercentPoints = smoothBatterySeries(batteryRows, params);
+      const batteryPercentPoints = batteryPercentSeries(batteryRows);
       const batteryMillivoltPoints = rawBatteryMillivoltSeries(batteryRows);
       const effectiveBatteryUnit = writeBatteryHistoryUnitButtons(batteryMillivoltPoints.length > 0);
       const batteryPoints = effectiveBatteryUnit === "mv" ? batteryMillivoltPoints : batteryPercentPoints;
@@ -2821,7 +2465,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         renderHistoryChart("historyBareTankChart", "historyBareTankTooltip", "historyBareTankLatest", bareTankPoints, "#3fb8c9", "");
       }
 
-      // Compute before any chart smoothing/downsampling from the two fields in each retained
+      // Compute before any chart downsampling from the two fields in each retained
       // history row. The server's sampled-history path keeps whole rows, so pairing survives.
       const fdcReferencePoints = lastHistoryRows
         .map((r) => ({
@@ -2842,17 +2486,16 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       }
 
       // Never draw one trend through an immersion/reinsertion, receiver model upgrade, or
-      // other physical/configuration step. The solid 12-hour EWMA is the slow moisture trend;
-      // corrected samples and raw bare-normalized samples share its axis so the actual
-      // reduction can be judged without independent chart auto-scaling.
+      // other physical/configuration step. Corrected and raw bare-normalized samples share one
+      // axis so the actual reduction can be judged without independent chart auto-scaling.
       const temperatureCompensatedRows = latestTemperatureCompensationEpochRows(lastHistoryRows);
-      const temperatureCompensatedPoints = addExponentialMovingAverageTrend(temperatureCompensatedRows
+      const temperatureCompensatedPoints = temperatureCompensatedRows
         .map((r) => ({
           t: new Date(r.received_at).getTime(),
           v: msv3TemperatureCompensatedExcessPercent(r),
           raw: msv3ReferenceExcessPercent(r),
         }))
-        .filter((point) => point.v != null), TEMPERATURE_COMPENSATION_TREND_TIME_CONSTANT_MS);
+        .filter((point) => point.v != null);
       $("historyTemperatureCompensatedSection").classList.toggle(
         "hidden", temperatureCompensatedPoints.length === 0);
       if (temperatureCompensatedPoints.length) {
@@ -2869,7 +2512,6 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
           {
             primaryLabel: "corrected sample",
             rawLabel: "bare-normalized",
-            trendLabel: "12 h EWMA moisture trend",
           },
         );
       }
@@ -2901,20 +2543,10 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       const tMax = historyTimeRange?.until ?? points[points.length - 1].t;
       const tSpan = Math.max(1, tMax - tMin);
 
-      // Diagnostic raw overlay (2026-08-23): points optionally carry `.raw`, the unsmoothed
-      // measured value alongside the displayed one - same timestamps, built from the same
-      // rows, so it always lines up point-for-point with the primary series with no separate
-      // lookup needed. Undefined/null on every point (e.g. the battery chart) is a no-op.
+      // Optional second line, dashed: points may carry `.raw` next to the plotted value, from the same rows (the
+      // temperature-compensated chart's bare-normalized value).
       const hasRaw = points.some((p) => p.raw != null);
-      const hasTrend = points.some((p) => p.trend != null);
-      // The "Hide smoothed"/"Hide raw" buttons only mean something where a chart actually
-      // draws both series - a single-line chart (Battery, Board temperature, ...) always
-      // shows its one line regardless of either toggle.
-      const drawSmoothed = !hasRaw || showSmoothedSeries;
-      const drawRaw = hasRaw && showRawSeries;
-      const allValues = points
-        .flatMap((p) => [drawSmoothed ? p.v : null, drawRaw ? p.raw : null, hasTrend ? p.trend : null])
-        .filter((v) => v != null);
+      const allValues = points.flatMap((p) => [p.v, p.raw]).filter((v) => v != null);
       const refLines = chartOptions.refLines || [];
       let vMin = Math.min(...allValues, ...refLines.map(r => r.v));
       let vMax = Math.max(...allValues, ...refLines.map(r => r.v));
@@ -2954,7 +2586,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         svg.appendChild(label);
       }
 
-      // 2026-12-17: horizontal threshold lines (the WATER NOW line), labelled at the right edge.
+      // 2026-12-17: horizontal threshold lines (the reminder line), labelled at the right edge.
       for (const r of refLines) {
         const ry = y(r.v);
         const ref = document.createElementNS(ns, "line");
@@ -3105,9 +2737,8 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       }
 
       const RAW_COLOR = "#f5a742";
-      if (drawRaw) {
-        // Drawn before the primary path so the (usually noisier) raw line sits visually
-        // behind the smoothed one where they overlap, rather than obscuring it.
+      if (hasRaw) {
+        // Drawn before the primary path, so it sits behind it where they overlap.
         const rawPoints = points.filter((p) => p.raw != null);
         const rawPath = document.createElementNS(ns, "path");
         rawPath.setAttribute("d", rawPoints.map((p, i) => `${i === 0 ? "M" : "L"}${x(p.t).toFixed(1)},${y(p.raw).toFixed(1)}`).join(" "));
@@ -3122,81 +2753,38 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       }
 
       if (hasRaw) {
-        // Legend reflects whichever series the toggle buttons currently leave on screen -
-        // trend, when present, is not gated by either button so it's always listed.
-        const legendParts = [];
-        if (drawSmoothed) legendParts.push(hasTrend ? (chartOptions.primaryLabel || "corrected") : `solid ${chartOptions.primaryLabel || "displayed"}`);
-        if (drawRaw) legendParts.push(hasTrend ? (chartOptions.rawLabel || "raw") : `dashed ${chartOptions.rawLabel || "raw (unsmoothed)"}`);
-        if (hasTrend) legendParts.push(chartOptions.trendLabel || "trend");
         const legend = document.createElementNS(ns, "text");
         legend.setAttribute("x", width - padR);
         legend.setAttribute("y", padT + 10);
         legend.setAttribute("text-anchor", "end");
         legend.setAttribute("class", "chart-axis");
-        legend.textContent = legendParts.join(" | ");
+        legend.textContent = `solid ${chartOptions.primaryLabel} | dashed ${chartOptions.rawLabel}`;
         svg.appendChild(legend);
       }
 
-      if (drawSmoothed) {
-        const path = document.createElementNS(ns, "path");
-        path.setAttribute("d", points.map((p, i) => {
-          const move = i === 0 || (chartOptions.maxGapMs && p.t - points[i - 1].t > chartOptions.maxGapMs);
-          return `${move ? "M" : "L"}${x(p.t).toFixed(1)},${y(p.v).toFixed(1)}${move && chartOptions.maxGapMs ? " l0,0" : ""}`;
-        }).join(" "));
-        path.setAttribute("fill", "none");
-        path.setAttribute("stroke", color);
-        path.setAttribute("stroke-width", hasTrend ? "1.25" : "2");
-        path.setAttribute("stroke-linejoin", "round");
-        path.setAttribute("stroke-linecap", "round");
-        if (hasTrend) path.setAttribute("opacity", "0.65");
-        svg.appendChild(path);
-        for (const p of points) {
-          if (!p.alertStart) continue;
-          const dot = document.createElementNS(ns, "circle");
-          dot.setAttribute("cx", x(p.t));
-          dot.setAttribute("cy", y(p.v));
-          dot.setAttribute("r", 4);
-          dot.setAttribute("fill", "#ffad39");
-          svg.appendChild(dot);
-        }
-      }
-
-      if (hasTrend) {
-        const trendPoints = points.filter((p) => p.trend != null);
-        const trendPath = document.createElementNS(ns, "path");
-        trendPath.setAttribute("d", trendPoints.map((p, i) => `${i === 0 ? "M" : "L"}${x(p.t).toFixed(1)},${y(p.trend).toFixed(1)}`).join(" "));
-        trendPath.setAttribute("fill", "none");
-        trendPath.setAttribute("stroke", chartOptions.trendColor || "#63d59b");
-        trendPath.setAttribute("stroke-width", "3");
-        trendPath.setAttribute("stroke-linejoin", "round");
-        trendPath.setAttribute("stroke-linecap", "round");
-        svg.appendChild(trendPath);
-      }
+      const path = document.createElementNS(ns, "path");
+      path.setAttribute("d", points.map((p, i) => {
+        const move = i === 0 || (chartOptions.maxGapMs && p.t - points[i - 1].t > chartOptions.maxGapMs);
+        return `${move ? "M" : "L"}${x(p.t).toFixed(1)},${y(p.v).toFixed(1)}${move && chartOptions.maxGapMs ? " l0,0" : ""}`;
+      }).join(" "));
+      path.setAttribute("fill", "none");
+      path.setAttribute("stroke", color);
+      path.setAttribute("stroke-width", "2");
+      path.setAttribute("stroke-linejoin", "round");
+      path.setAttribute("stroke-linecap", "round");
+      svg.appendChild(path);
 
       const last = points[points.length - 1];
-      if (drawSmoothed) {
-        const endDot = document.createElementNS(ns, "circle");
-        endDot.setAttribute("cx", x(last.t));
-        endDot.setAttribute("cy", y(last.v));
-        endDot.setAttribute("r", 5);
-        endDot.setAttribute("fill", color);
-        endDot.setAttribute("stroke", "#17212b");
-        endDot.setAttribute("stroke-width", 2);
-        svg.appendChild(endDot);
-      }
+      const endDot = document.createElementNS(ns, "circle");
+      endDot.setAttribute("cx", x(last.t));
+      endDot.setAttribute("cy", y(last.v));
+      endDot.setAttribute("r", 5);
+      endDot.setAttribute("fill", color);
+      endDot.setAttribute("stroke", "#17212b");
+      endDot.setAttribute("stroke-width", 2);
+      svg.appendChild(endDot);
 
-      if (hasTrend && last.trend != null) {
-        const trendEndDot = document.createElementNS(ns, "circle");
-        trendEndDot.setAttribute("cx", x(last.t));
-        trendEndDot.setAttribute("cy", y(last.trend));
-        trendEndDot.setAttribute("r", 5);
-        trendEndDot.setAttribute("fill", chartOptions.trendColor || "#63d59b");
-        trendEndDot.setAttribute("stroke", "#17212b");
-        trendEndDot.setAttribute("stroke-width", 2);
-        svg.appendChild(trendEndDot);
-      }
-
-      if (drawRaw && last.raw != null) {
+      if (last.raw != null) {
         const rawEndDot = document.createElementNS(ns, "circle");
         rawEndDot.setAttribute("cx", x(last.t));
         rawEndDot.setAttribute("cy", y(last.raw));
@@ -3213,13 +2801,9 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       crosshair.setAttribute("class", "chart-crosshair");
       svg.appendChild(crosshair);
 
-      // Follows whichever series the toggle buttons actually leave drawn, so it never floats
-      // over a hidden line with nothing on screen for it to be pointing at.
-      const hoverValue = (p) => (drawSmoothed || p.raw == null ? p.v : p.raw);
-      const hoverColor = drawSmoothed ? color : RAW_COLOR;
       const hoverDot = document.createElementNS(ns, "circle");
       hoverDot.setAttribute("r", 4);
-      hoverDot.setAttribute("fill", hoverColor);
+      hoverDot.setAttribute("fill", color);
       hoverDot.setAttribute("stroke", "#17212b");
       hoverDot.setAttribute("stroke-width", 2);
       hoverDot.setAttribute("opacity", 0);
@@ -3252,16 +2836,14 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         crosshair.setAttribute("x2", x(p.t));
         crosshair.setAttribute("opacity", 1);
         hoverDot.setAttribute("cx", x(p.t));
-        hoverDot.setAttribute("cy", y(hoverValue(p)));
+        hoverDot.setAttribute("cy", y(p.v));
         hoverDot.setAttribute("opacity", 1);
         const wrapRect = svg.parentElement.getBoundingClientRect();
         tooltip.style.left = (evt.clientX - wrapRect.left) + "px";
         tooltip.style.top = (evt.clientY - wrapRect.top) + "px";
         tooltip.style.opacity = 1;
-        tooltip.querySelector(".tt-value").textContent = hasTrend && p.trend != null
-          ? `${chartOptions.trendLabel || "trend"} ${formatHistoryValue(p.trend, unit)}; ${chartOptions.primaryLabel || "corrected"} ${formatHistoryValue(p.v, unit)}; ${chartOptions.rawLabel || "raw"} ${formatHistoryValue(p.raw, unit)}`
-          : hasRaw && p.raw != null
-            ? `${formatHistoryValue(p.v, unit)} (raw ${formatHistoryValue(p.raw, unit)})`
+        tooltip.querySelector(".tt-value").textContent = p.raw != null
+            ? `${formatHistoryValue(p.v, unit)} (${chartOptions.rawLabel} ${formatHistoryValue(p.raw, unit)})`
             : formatHistoryValue(p.v, unit) + (chartOptions.detail ? " · " + chartOptions.detail(p) : "");
         tooltip.querySelector(".tt-time").textContent = new Date(p.t).toLocaleString();
       });
@@ -3271,11 +2853,9 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         tooltip.style.opacity = 0;
       });
 
-      const latestValueText = hasTrend && last.trend != null
-        ? `${chartOptions.trendLabel || "trend"} ${formatHistoryValue(last.trend, unit)}; corrected ${formatHistoryValue(last.v, unit)}`
-        : hasRaw && last.raw != null
-          ? `${formatHistoryValue(last.v, unit)} (raw ${formatHistoryValue(last.raw, unit)})`
-          : formatHistoryValue(last.v, unit);
+      const latestValueText = last.raw != null
+        ? `${formatHistoryValue(last.v, unit)} (${chartOptions.rawLabel} ${formatHistoryValue(last.raw, unit)})`
+        : formatHistoryValue(last.v, unit);
       latestEl.textContent = `latest ${latestValueText} · ${new Date(last.t).toLocaleString()}`;
     }
 
@@ -3358,7 +2938,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       // historical window (e.g. 2026-10-29 through 2026-10-31) instead of always reading
       // through whatever's newest right now. Omitted entirely for the preset-range case.
       if (untilMs) query += `&untilMs=${encodeURIComponent(untilMs)}`;
-      if (includeDrying && !beforeId) query += "&dryingRate=1&waterLine=" + encodeURIComponent(waterLineFor(sensor));
+      if (includeDrying && !beforeId) query += "&dryingRate=1";
       return fetch(`${SHARE_API_BASE}/api/share-history?${query}`, {
         cache: "no-store",
         headers: { "Authorization": "Bearer " + token },
@@ -3436,7 +3016,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       const now = Date.now();
       const from = untilMs ? new Date($("historyCustomStart").value + "T00:00:00").getTime() : now - hours * 3600000;
       const until = Math.min(untilMs || now, now);
-      const key = [claimInfo?.receiverId, sensor, hours, untilMs, Math.floor(now / 3600000), waterLineFor(sensor)].join("|");
+      const key = [claimInfo?.receiverId, sensor, hours, untilMs, Math.floor(now / 3600000)].join("|");
       const includeDrying = dryingCache?.key !== key;
       if (includeDrying) {
         $("historyDryingSection").classList.add("hidden");
@@ -3532,11 +3112,8 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
           historySummary += " (hit the safety limit - older data in this range wasn't loaded)";
         }
         $("historyNotice").textContent = historySummary;
-        // `moisture` is always the raw, unsmoothed receiver-derived measurement (and
-        // raw_battery_mv/raw_charging alongside it from migration 032 onward) - both charts
-        // are recomputed from that raw signal by renderHistoryFromCache()/the Smoothing panel
-        // rather than read straight from the receiver's own baked-in display_moisture/
-        // battery_percent, so a filter change applies retroactively to everything just loaded.
+        // `moisture` is the receiver-derived measurement as received (raw_battery_mv alongside it from migration 032
+        // on). Both charts plot these, not the receiver's stored display_moisture/battery_percent.
         lastHistoryRows = rows;
         lastHistorySensor = Number(sensor);
         // The shared axis runs from the first reading in the selected range (so a probe newer than the range, or "All
@@ -3617,7 +3194,9 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         // MSV4 estimated water left, 5 to 60 percent. Blank uses 10.
         const waterLine = Number(card.moisture?.waterLine);
         const waterLineValue = Number.isFinite(waterLine) && waterLine > 0 ? String(waterLine) : "";
-        // 2026-12-17: the watering timer. Days between waterings for this pot; blank = off.
+        // 2026-12-17: the watering timer. Days between waterings for this pot. 2026-12-24 (maintainer: "a toggle for the
+        // x amount of days or the 10% rule"): the Soil moisture / Number of days choice is saved as this field alone, set
+        // for the timer and absent for the soil rule, which is how the receiver and the cloud already read it.
         const waterDaysValue = waterDaysFor(card) ? String(waterDaysFor(card)) : "";
         const temperatureCompensation = ["off", "learning", "active"].includes(
           card.moisture?.temperatureCompensation)
@@ -3640,9 +3219,14 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
               <label>Wet reading<input type="number" min="0" max="4095" data-field="wet" data-index="${index}" value="${wet}"></label>
             </div>
             <details class="auto-settings ${autoEnabled ? "" : "hidden"}">
-              <summary>Watering reminders · MSV4</summary>
-              <label>Days after watering<input type="number" min="1" max="60" step="1" placeholder="Use soil readings" data-field="waterDays" data-index="${index}" value="${waterDaysValue}"></label>
-              <p data-timer-help></p>
+              <summary>Watering reminders · MSV4<small data-reminder-now></small></summary>
+              <p>Remind me by:</p>
+              <div class="reminder-mode" role="radiogroup" aria-label="Remind me by">
+                <label><input type="radio" name="reminder-${index}" value="soil" data-field="reminder" data-index="${index}" ${waterDaysValue ? "" : "checked"}>Soil moisture</label>
+                <label><input type="radio" name="reminder-${index}" value="days" data-field="reminder" data-index="${index}" ${waterDaysValue ? "checked" : ""}>Number of days</label>
+              </div>
+              <label class="days-setting">Days after watering<input type="number" min="1" max="60" step="1" data-field="waterDays" data-index="${index}" value="${waterDaysValue}">
+                <span>The count starts when the probe goes into the soil. Every watering or soaking rain restarts it by itself.</span></label>
               <label class="line-setting">Water left for a reminder (%)<input type="number" min="5" max="60" step="1" placeholder="10" data-field="waterLine" data-index="${index}" value="${waterLineValue}">
                 <span>Default 10%. A higher number reminds you sooner. The reminder stays on until watering.</span></label>
             </details>
@@ -3662,12 +3246,18 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       });
     }
 
+    // The days a plant starts with when it is first switched to the timer.
+    const DEFAULT_TIMER_DAYS = 10;
+    function reminderByDays(item) {
+      return item.querySelector('[data-field="reminder"][value="days"]').checked;
+    }
+
     function updateEditor(item) {
       const field = name => item.querySelector('[data-field="' + name + '"]');
       const auto = field("auto").checked;
-      const timer = Number(field("waterDays").value) > 0;
+      const timer = reminderByDays(item);
       item.querySelectorAll(".manual-settings input, .manual-settings select").forEach(el => el.disabled = auto);
-      field("waterDays").disabled = !auto;
+      field("waterDays").disabled = !auto || !timer;
       field("waterLine").disabled = !auto || timer;
       const reset = item.querySelector('[data-action="reset-cal"]');
       const changed = Number(reset.dataset.sensor) !== Number(field("sensor").value);
@@ -3675,9 +3265,11 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       item.querySelector(".manual-settings").classList.toggle("hidden", auto);
       item.querySelectorAll(".auto-settings").forEach(el => el.classList.toggle("hidden", !auto));
       item.querySelector(".line-setting").classList.toggle("hidden", timer);
-      item.querySelector("[data-timer-help]").textContent = timer
-        ? "The timer replaces soil-based reminders. It starts when the probe goes into the soil, and every watering or soaking rain restarts it. Clear the number to switch back."
-        : "Leave this empty for soil-based reminders. Enter 1–60 days to use a timer after each watering instead.";
+      item.querySelector(".days-setting").classList.toggle("hidden", !timer);
+      const days = Number(field("waterDays").value) || DEFAULT_TIMER_DAYS;
+      item.querySelector("[data-reminder-now]").textContent = timer
+        ? "every " + days + (days === 1 ? " day" : " days")
+        : "at " + (Number(field("waterLine").value) || DEFAULT_REMINDER_LINE) + "% water left";
       const n = Number(field("sensor").dataset.index) + 1;
       item.querySelector("[data-name]").textContent = field("plant").value.trim() || "Plant " + n;
       item.querySelector("[data-number]").textContent = field("sensor").value || n;
@@ -3717,8 +3309,8 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         if (field === "wet") card.moisture.wet = Number(input.value || 0);
         if (field === "waterDays") {
           const days = Number(input.value);
-          if (input.value.trim() !== "" && Number.isFinite(days) && days > 0) {
-            card.moisture.waterDays = Math.round(Math.max(1, Math.min(60, days)));
+          if (reminderByDays(input.closest(".plant-edit"))) {
+            card.moisture.waterDays = days > 0 ? Math.round(Math.max(1, Math.min(60, days))) : DEFAULT_TIMER_DAYS;
           } else {
             delete card.moisture.waterDays;
           }
@@ -3851,24 +3443,6 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     });
     $("historyCustomApply").addEventListener("click", loadHistory);
 
-    // Smoothing panel: initialize from whatever was last saved (or firmware defaults), then
-    // recompute both charts straight from the already-cached raw rows on every edit - no
-    // refetch, matching the "on the fly" point of the whole panel.
-    writeSmoothingFormValues(loadSmoothingParams());
-    for (const fieldId of Object.values(SMOOTHING_FIELD_IDS)) {
-      $(fieldId).addEventListener("input", renderHistoryFromCache);
-      // On commit (blur/Enter), snap the field to its actual clamped value - e.g. typing
-      // "9999" into a field bounded to 100 should visibly settle on "100" once the user is
-      // done, not silently chart against 100 while still displaying "9999".
-      $(fieldId).addEventListener("change", () => writeSmoothingFormValues(readSmoothingFormValues()));
-    }
-    $("smoothingResetButton").addEventListener("click", () => {
-      writeSmoothingFormValues(SMOOTHING_DEFAULTS);
-      renderHistoryFromCache();
-    });
-    writeChartVisibilityButtons();
-    $("toggleSmoothedButton").addEventListener("click", () => toggleChartSeries("smoothed"));
-    $("toggleRawButton").addEventListener("click", () => toggleChartSeries("raw"));
     writeBatteryHistoryUnitButtons(false);
     $("historyBatteryPercentButton").addEventListener("click", () => setBatteryHistoryUnit("percent"));
     $("historyBatteryMvButton").addEventListener("click", () => setBatteryHistoryUnit("mv"));
@@ -3928,6 +3502,13 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       }
       if (input.dataset.field === "auto") {
         updateEditor(input.closest(".plant-edit"));
+        return;
+      }
+      if (input.dataset.field === "reminder" || input.dataset.field === "waterDays") {
+        // Never leave the timer without a number. On "change", not "input", so the box can be cleared to retype it.
+        const item = input.closest(".plant-edit"), days = item.querySelector('[data-field="waterDays"]');
+        if (reminderByDays(item) && !(Number(days.value) > 0)) days.value = DEFAULT_TIMER_DAYS;
+        updateEditor(item);
         return;
       }
       if (input.dataset.field !== "preset") return;

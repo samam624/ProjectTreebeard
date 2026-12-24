@@ -113,9 +113,7 @@ assert.match(
 assert.match(app, /\["learning", "Learn only — keep readings unchanged"\]/);
 assert.match(app, /\["active", "Apply after two daily checks"\]/);
 assert.match(app, /historyTemperatureCompensatedSection/);
-assert.match(app, /TEMPERATURE_COMPENSATION_TREND_TIME_CONSTANT_MS = 12 \* 60 \* 60 \* 1000/);
 assert.match(app, /raw: msv3ReferenceExcessPercent\(r\)/);
-assert.match(app, /trend \+= alpha \* \(point\.v - trend\)/);
 
 const helperSource = app.match(/function msv3TemperatureCompensatedExcessPercent\(row\) \{[\s\S]*?\n    \}/)?.[0];
 assert.ok(helperSource, "Could not extract the compensated-history conversion helper.");
@@ -127,29 +125,4 @@ assert.equal(context.convert({ temperature_compensated_log_ratio_ppm: null }), n
 const expected = (Math.exp(0.25) - 1) * 100;
 assert.ok(Math.abs(context.convert({ temperature_compensated_log_ratio_ppm: 250_000 }) - expected) < 1e-12);
 
-const trendSource = app.match(/function addExponentialMovingAverageTrend\(points, timeConstantMs\) \{[\s\S]*?\n    \}/)?.[0];
-assert.ok(trendSource, "Could not extract the continuous trend helper.");
-const trendContext = {};
-vm.createContext(trendContext);
-vm.runInContext(`${trendSource}\nthis.trend = addExponentialMovingAverageTrend;`, trendContext);
-const hour = 60 * 60 * 1000;
-const trend = trendContext.trend([
-  { t: 0, v: 1 },
-  { t: hour, v: 100 },
-  { t: 2 * hour, v: 3 },
-  { t: 14 * hour, v: 5 },
-], 12 * hour);
-assert.equal(trend[0].trend, 1, "The EWMA must begin at the first real sample without a synthetic ramp.");
-assert.ok(
-  trend[1].trend > 1 && trend[1].trend < 100,
-  "A new sample must move the trend continuously instead of replacing it like a median rank change.",
-);
-const beforeGap = trend[2].trend;
-const expectedAfterGap = beforeGap + (1 - Math.exp(-1)) * (5 - beforeGap);
-assert.ok(
-  Math.abs(trend[3].trend - expectedAfterGap) < 1e-12,
-  "The EWMA must use elapsed time, including a full-time-constant history gap.",
-);
-assert.match(app, /12 h EWMA moisture trend/);
-
-console.log("PASS MSV3 temperature compensation v3 is gated, sign-correct, restart-resumable, epoch-safe, and continuously trended");
+console.log("PASS MSV3 temperature compensation v3 is gated, sign-correct, restart-resumable, and epoch-safe");
