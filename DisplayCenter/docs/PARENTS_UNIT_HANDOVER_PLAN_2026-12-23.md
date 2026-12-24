@@ -78,7 +78,9 @@ main receiver, against -68 and -56 for board 2. Board or spot not yet separated:
 
 Update 2026-12-24 11:35 PST: board 4 is out of the Hoya pot and on the desk. Boards 4 and 2 run firmware 262206, verified
 over BLE. Board 4 reads -62 to -68 dBm on the desk, so its weak signal on 12-23 was the spot, not the board (inferred
-from one move). Steps 6, 8 and 9 are open, and the epoxy check in step 7.
+from one move). Steps 6 and 8 are open, and the epoxy check in step 7.
+Step 9's WiFi removal is done (12:13 PST); the receiver runs `water-left-local-v2` and waits on the WiFi setup page. It hears
+no probe there, so step 8 needs it on a network, or in local-only mode, first.
 
 1. DONE 12-23 ~19:55 PST. Hoya watered with board 4 in it: 24.2 to 1.31 kohm.
 2. DONE 12-23. Simple timer in `slope.ts` and `SlopeRule.h`; `receiver-snapshot` v54, `plant-dashboard` v33.

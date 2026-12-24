@@ -15,8 +15,9 @@ dashboard.
 The dashboard's **History** page (`history.html`) is generated, not hand-written: it is the
 receiver page's own History tab, copied out of `MobileAppPage.h` by
 [`scripts/build_dashboard_history.mjs`](scripts/build_dashboard_history.mjs). After changing a chart
-on the receiver, re-run that script (`--check` says whether it is needed). Every Netlify deploy counts
-against a monthly limit, so test locally and deploy once: `netlify deploy --prod` from the repo root.
+on the receiver, re-run that script (`--check` says whether it is needed). Every Netlify deploy uses
+monthly credits, so test locally and deploy only when the maintainer asks for it:
+`netlify deploy --prod` from the repo root.
 
 Start with:
 [Supabase setup](docs/SUPABASE_SETUP.md) ·

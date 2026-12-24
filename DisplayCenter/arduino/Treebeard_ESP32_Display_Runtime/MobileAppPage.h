@@ -2449,6 +2449,10 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     // The probe those rows belong to. The selector can already show another one while its rows
     // are still loading, and the experimental MSV4 reading needs the probe's own air value.
     let lastHistorySensor = null;
+    // 2026-12-24 (maintainer: "the x axis does not line up on all the plots"): the one time axis every History chart
+    // draws on, so the same moment sits at the same place on all of them. loadHistoryInner() sets it with the rows.
+    // Never give a chart its own range: before this, two charts used the selected range and the rest their own data.
+    let historyTimeRange = null;
     let dryingCache = null;
 
     // 2026-12-17 (maintainer: "which one of these signals is actually used for water now? ... where the water now
@@ -2493,7 +2497,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         : "The receiver reminds you at " + line + "% water left or less. The reminder stays on until watering. The history estimate can differ slightly because it uses uploaded readings.";
       const detail = (p) => (p.steps || []).map(k => "step: " + (WATER_LEFT_STEP_TEXT[k] || k)).join(" · ");
       renderHistoryChart("historyWaterLeftChart", "historyWaterLeftTooltip", "historyWaterLeftLatest", points, "#257de0", "%", {
-        from, until, maxGapMs: 3600000, detail, markers, unclamped: true, dayTicks: true,
+        maxGapMs: 3600000, detail, markers, unclamped: true, dayTicks: true,
         refLines: [{ v: line ?? 25, label: line == null ? "Low water 25%" : "Reminder " + line + "%" }],
         emptyText: series == null ? "Water-left history unavailable." : "No estimate yet. A new probe needs at least 12 hours in soil.",
       });
@@ -2528,7 +2532,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       const settleEnd = settlingNow ? new Date(lastMark.t + settleMs).toLocaleString([], {
         weekday: "short", hour: "numeric", minute: "2-digit" }) : "";
       renderHistoryChart("historyDryingChart", "historyDryingTooltip", "historyDryingLatest", points, "#a78bfa", "%", {
-        from, until, maxGapMs: 3600000, detail, markers, unclamped: true, bands,
+        maxGapMs: 3600000, detail, markers, unclamped: true, bands,
         refLines: localWaterLine() != null ? [] : [{ v: 100 * line, label: "Slow drying · " + Math.round(100 * line) + "%" }],
         emptyText: series == null ? "Drying-speed history unavailable."
           : settlingNow ? "Learning how fast the soil dries."
@@ -2893,7 +2897,8 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       const dayRow = chartOptions.dayTicks ? 18 : 0;
       const width = 800, height = 200 + dayRow, padL = 44, padR = 10, padT = 10, padB = 26 + dayRow;
       const plotW = width - padL - padR, plotH = height - padT - padB;
-      const tMin = chartOptions.from ?? points[0].t, tMax = chartOptions.until ?? points[points.length - 1].t;
+      const tMin = historyTimeRange?.from ?? points[0].t;
+      const tMax = historyTimeRange?.until ?? points[points.length - 1].t;
       const tSpan = Math.max(1, tMax - tMin);
 
       // Diagnostic raw overlay (2026-08-23): points optionally carry `.raw`, the unsmoothed
@@ -3517,7 +3522,9 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         }
 
         if (!isCurrent()) return;
-        const rows = pages.reverse();
+        // A custom start date is sent as whole hours back from now, so the server can return up to an hour of rows
+        // from before it; those would draw to the left of the shared time axis.
+        const rows = pages.reverse().filter((r) => new Date(r.received_at).getTime() >= from);
         let historySummary = sampleEvery > 1 && totalReadings != null
           ? `${rows.length.toLocaleString()} plotted from ${totalReadings.toLocaleString()} readings (sampled every ${sampleEvery})`
           : `${rows.length.toLocaleString()} readings`;
@@ -3532,12 +3539,18 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         // battery_percent, so a filter change applies retroactively to everything just loaded.
         lastHistoryRows = rows;
         lastHistorySensor = Number(sensor);
+        // The shared axis runs from the first reading in the selected range (so a probe newer than the range, or "All
+        // time", leaves no blank left side) to the end of the range. The last reading can be a moment past `until`:
+        // that was this browser's clock before the fetch, and received_at is the server's.
+        historyTimeRange = rows.length ? {
+          from: new Date(rows[0].received_at).getTime(),
+          until: Math.max(until, new Date(rows[rows.length - 1].received_at).getTime()),
+        } : { from, until };
         renderHistoryFromCache();
         if (Array.isArray(dryingSeries)) dryingCache = { key, series: dryingSeries, waterLeft: waterLeftSeries, marks: markSeries };
-        const chartStart = Number(hours) === 87600 && !untilMs && rows.length
-          ? new Date(rows[0].received_at).getTime() : from;
-        renderWaterLeftHistory(waterLeftSeries, rows.some(isMsv4Row), chartStart, until, markSeries || []);
-        renderDryingHistory(dryingSeries, rows.some(isMsv4Row), chartStart, until, markSeries || []);
+        const { from: axisFrom, until: axisUntil } = historyTimeRange;
+        renderWaterLeftHistory(waterLeftSeries, rows.some(isMsv4Row), axisFrom, axisUntil, markSeries || []);
+        renderDryingHistory(dryingSeries, rows.some(isMsv4Row), axisFrom, axisUntil, markSeries || []);
       } catch (err) {
         if (isCurrent()) $("historyNotice").textContent = "Fetch failed: " + err.message;
       }

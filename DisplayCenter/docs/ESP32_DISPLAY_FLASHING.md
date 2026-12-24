@@ -1,5 +1,14 @@
 # ESP32 Display Flashing Notes
 
+**FLASHED 2026-12-24 ~12:01 PST, build two** (COM4, MAC `28:84:85:27:9a:d8` read before the write; hash verified; `/device`
+reports it): `water-left-local-v2`, the main receiver's build (next entry), because it will be on WiFi at the parents'.
+Home SSID absent from the image. Cards, sound off, brightness and the flipped screen were kept. Home WiFi removed at 12:13
+(`DELETE /wifi`); it now waits on the WiFi setup page.
+
+- After any restart an MSV4 card can read "Timing uncertain" for up to 10 minutes after its probe's first packet: the
+  receiver recalculates every 10 minutes and the first pass can run before that packet. Seen here on sensor 11, clear at
+  the next pass (12:11:34).
+
 **FLASHED 2026-12-24 ~09:59 PST, main receiver only** (COM16, MAC `28:84:85:46:70:d8` read before the write; hash verified;
 `/device` reports it): `Treebeard runtime build 2026-12-24 water-left-local-v2`. Two changes:
 
@@ -9,7 +18,7 @@
 - A Bluetooth scan that has used up memory ends early, so uploads are no longer skipped
   ([RECEIVER_UPLOAD_STALL_BLE_HEAP_2026-12-24.md](RECEIVER_UPLOAD_STALL_BLE_HEAP_2026-12-24.md)).
 
-UI settings, WiFi and the stored hours of every MSV4 probe were kept. Build two still runs `timer-wifi-v3-menu`.
+UI settings, WiFi and the stored hours of every MSV4 probe were kept.
 
 **FLASHED 2026-12-24 ~00:25 PST, main receiver only** (COM16, MAC `28:84:85:46:70:d8` read before the write; hash verified;
 `/device` reports it): `Treebeard runtime build 2026-12-24 water-shows-at-once-v1`. A watering fills an MSV4 card in the hour

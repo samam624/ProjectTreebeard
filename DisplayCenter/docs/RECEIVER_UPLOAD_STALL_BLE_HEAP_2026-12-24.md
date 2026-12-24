@@ -1,8 +1,8 @@
 # Receiver restarts: uploads starved by the Bluetooth scan's memory (2026-12-24)
 
 Status: fix running on the main receiver since 2026-12-24 09:59 PST (`water-left-local-v2`). The heap result is measured
-over 12 minutes. **A long run without a stall restart is still owed.** The parents' receiver (`timer-wifi-v3-menu`) does not
-have the fix: its lowest free heap ever is 3,996 bytes.
+over 12 minutes. **A long run without a stall restart is still owed.** The parents' receiver has the same build since 12:01 PST;
+before it, its lowest free heap ever was 3,996 bytes.
 
 ## What happened
 
@@ -51,6 +51,10 @@ It is not the 2026-10-14 TLS allocation failure ([RECEIVER_TLS_PSRAM_2026-11-10.
 The second run started seconds after a reboot; the first ran on a receiver that had been up for hours, so the "since boot"
 row does not compare like with like. In 13 minutes 24 sessions were ended early, no upload failed, and no probe wake was
 missed. Short dips under 40,960 still happen between samples, during the uploads themselves.
+
+On the parents' receiver, 7 minutes after its flash: 1 of 121 samples under 40,960 (39,764), and one upload skipped for low
+heap. The retry went through and uploads stayed 63 to 64 s apart. So the fix does not rule out a skip; it stops them from
+repeating.
 
 ## Check after the flash
 

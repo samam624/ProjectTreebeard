@@ -17,7 +17,7 @@ There is no drying-speed test or 14-day reminder in soil mode. The timer still u
 
 ## Cloud compatibility and rollout order
 
-Status, 2026-12-24 10:06 PST: migration 048, `receiver-snapshot` v58 and `plant-dashboard` v37 are live, and the main receiver runs `water-left-local-v2`. Its MSV4 cards show the local answer with `waterLeftLine` 10, and each probe's stored hours were kept. The dashboard assets are published (app v29, history rev `afc832ef07`; the live files match the repo). The parents' receiver stays on `timer-wifi-v3-menu`, which uses the previous route. No card on either receiver has a custom `waterLine`.
+Status, 2026-12-24 10:06 PST: migration 048, `receiver-snapshot` v58 and `plant-dashboard` v37 are live, and the main receiver runs `water-left-local-v2`. Its MSV4 cards show the local answer with `waterLeftLine` 10, and each probe's stored hours were kept. The dashboard assets are published (app v29, history rev `afc832ef07`; the live files match the repo). The parents' receiver runs the same build since 12:01 PST; its two cards are on the 10-day timer. No card on either receiver has a custom `waterLine`.
 
 1. Apply `cloud/supabase/migrations/048_receiver_water_left.sql`, then deploy `receiver-snapshot`. Older firmware still uses the previous route.
 2. Publish the dashboard assets and load the receiver build. The firmware requests `autocal=1&localWater=1`. The response for MSV4 is calibration metadata only. Older sensor types still get their existing region calculation. A mixed receiver still refreshes the shared hourly cache.

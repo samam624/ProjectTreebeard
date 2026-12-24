@@ -12,8 +12,8 @@
 // rest (household token, receiver id, card config). Asset names carry a content hash because
 // Netlify serves /assets/* as immutable.
 //
-// Running this does not deploy anything. Netlify deploys are counted against a monthly limit, so
-// regenerate, test locally, and deploy once:  netlify deploy --prod  (from the repo root).
+// Running this does not deploy anything. Netlify deploys use monthly credits, so regenerate, test
+// locally, and deploy only when the maintainer asks:  netlify deploy --prod  (from the repo root).
 
 import { readFileSync, writeFileSync, readdirSync, unlinkSync, existsSync } from "node:fs";
 import { createHash } from "node:crypto";
@@ -128,5 +128,5 @@ if (checkOnly) {
   for (const name of stale) unlinkSync(join(dashboardRoot, "assets", name));
   console.log(`Wrote history.html, assets/history.${rev}.{css,js} and the sw.js precache list` +
     (stale.length ? `; removed ${stale.join(", ")}` : "") + ".");
-  console.log("Not deployed. Test locally, then deploy once: netlify deploy --prod");
+  console.log("Not deployed. Test locally. Deploy to Netlify only when the maintainer asks for it.");
 }

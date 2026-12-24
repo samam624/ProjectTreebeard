@@ -64,6 +64,17 @@ generation and the shared receiver/backend are clearly separate:
 A file's location tells you what it's about -- check the owning subsystem's `docs/` before
 top-level `docs/` when researching something generation- or product-specific.
 
+## Never deploy to Netlify unless the maintainer says so
+
+Every Netlify deploy uses up monthly credits. **Do not run `netlify deploy` (production or draft), or
+trigger a deploy any other way, unless the maintainer asks for that deploy in the current
+conversation.** "Fix it", "push it", "ship it" or an earlier approval does not cover it: `git push` is
+free (the site has no GitHub link) and is a separate thing.
+
+When a change touches `cloud/web/plant-dashboard/`, or the receiver's History tab that its History page
+is generated from: regenerate, test locally, and say in the reply that the Netlify copy is
+not deployed yet. Let changes pile up so one deploy covers them all.
+
 ## MSV3 nRF52840 builds
 
 The MSV3 E73-2G4M08S1C PCB has no 32.768 kHz crystal. Its `P0.00`/`P0.01` pins are used by the PCB, so every MSV3 build must select the internal LFRC before FreeRTOS and the SoftDevice start.
