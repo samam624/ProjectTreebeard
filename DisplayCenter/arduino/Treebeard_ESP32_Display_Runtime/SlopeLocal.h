@@ -92,6 +92,8 @@ struct SlopeClockFile
 };
 
 constexpr uint16_t SLOPE_FILE_WATER_V1 = 0x0002;
+constexpr uint16_t SLOPE_FILE_WATER_V2 = 0x0004;
+constexpr size_t SLOPE_WATER_V1_BYTES = 936;  // original ESP32 checkpoint, including padding
 struct SlopeSlot
 {
   water_left::Memory water;
@@ -214,14 +216,25 @@ static bool slopeLoadSlotFrom(const char* path, uint8_t sensorId, SlopeSlot& slo
   }
   water_left::Memory water;
   uint32_t resetAt = 0;
-  if (ok && (header.flags & SLOPE_FILE_WATER_V1))
+  if (ok && (header.flags & SLOPE_FILE_WATER_V2))
   {
     uint32_t sum;
     ok = file.read((uint8_t*)&water, sizeof(water)) == sizeof(water) &&
           file.read((uint8_t*)&resetAt, sizeof(resetAt)) == sizeof(resetAt) &&
           file.read((uint8_t*)&sum, sizeof(sum)) == sizeof(sum) &&
           sum == (slopeChecksum((const uint8_t*)&water, sizeof(water)) ^ resetAt) &&
-          water.count <= 24 && water.next < 24;
+          water.reference.count <= 12 && water.reference.used <= 3;
+  }
+  else if (ok && (header.flags & SLOPE_FILE_WATER_V1))
+  {
+    // Preserve the reset timestamp and validated hourly rows. Replay them
+    // once because the old lifetime minimum cannot recover individual cycles.
+    slope_rule::Vec<uint8_t> old(SLOPE_WATER_V1_BYTES);
+    uint32_t sum;
+    ok = file.read(old.data(), old.size()) == old.size() &&
+          file.read((uint8_t*)&resetAt, sizeof(resetAt)) == sizeof(resetAt) &&
+          file.read((uint8_t*)&sum, sizeof(sum)) == sizeof(sum) &&
+          sum == (slopeChecksum(old.data(), old.size()) ^ resetAt);
   }
   file.close();
   if (!ok) return false;
@@ -269,7 +282,7 @@ static bool slopeSaveSlot(const SlopeSlot& slot)
   header.lastWateringHour = slot.lastWateringHour;
   header.storedCdAir = slot.storedCdAir;
   header.flags = slot.cdAirLearned ? SLOPE_FILE_CDAIR_LEARNED : 0;
-  header.flags |= SLOPE_FILE_WATER_V1;
+  header.flags |= SLOPE_FILE_WATER_V2;
   const uint32_t sum = slopeChecksum((const uint8_t*)&slot.water, sizeof(slot.water)) ^ slot.resetAt;
   const size_t bytes = (size_t)slot.count * sizeof(SlopeHourRec);
   header.checksum = slopeChecksum((const uint8_t*)&header, sizeof(header)) ^ slopeChecksum((const uint8_t*)slot.rows, bytes);

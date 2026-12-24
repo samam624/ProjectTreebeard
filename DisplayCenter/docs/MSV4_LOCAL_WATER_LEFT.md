@@ -6,12 +6,14 @@ The receiver decides when to show WATER NOW. In automatic mode, set **Water left
 
 ## How the decision works
 
-1. Use the tip temperature, soil resistance and soil capacitance to calculate `ln(Rsoil/Csoil) + 0.033 * (tipC - 20)`. Keep the wet reference across waterings in the same installation. Allow six hours for drainage before a new watering can change that reference.
-2. Compare the trailing six-hour median to the wet reference. The scale is 100% at the wet reference and falls by 100 points for a rise of 4.25 in the corrected signal. The initial reference needs 12 settled samples. The receiver filters sudden changes in blade depth or contact using the change in R × C.
+1. Use the tip temperature, soil resistance and soil capacitance to calculate `ln(Rsoil/Csoil) + 0.033 * (tipC - 20)`. The wet reference is the median of the last three waterings in the same installation. Each confirmed watering adds one value: the median of its first six usable hours from 6 to 24 hours after the watering. Two waterings use the midpoint and one uses its own value. Before the first watering, the reference is the median of the first 12 usable hours after insertion, and the first watering replaces it.
+2. Compare the trailing six-hour median to the wet reference. The scale is 100% at the wet reference and falls by 100 points for a rise of 4.25 in the corrected signal. A watering wetter than the reference reads above 100%; the plant card stops at 100%. The receiver filters sudden changes in blade depth or contact using the change in R × C.
 3. A usable estimate at or below the selected percentage starts WATER NOW. OVERDUE follows 48 hours later. A confirmed watering clears it. A large wetting can show immediately during the current hour, but only completed hours update saved state. Lowering the threshold can clear a reminder.
 4. Air clears the pot reference. After a long absence the receiver waits for a wetting before treating the soil as a wet reference. An explicit calibration reset retains the air calibration and clears local measurement history when the receiver learns of the reset.
 
-There is no drying-speed test or 14-day reminder in soil mode. The timer still uses its own existing local detection path. The receiver retains its 30-day hourly file for recovery and timers. A checksummed checkpoint of at most 1 KiB per probe holds the running soil estimate. Older files rebuild it once from available local hours. A changed air calibration also rebuilds it. A receiver starting without local records has to learn from new observations.
+The reference used to be the wettest settled reading ever seen in the pot, so one unusually heavy watering could make every later cycle look drier for good (changed 2026-12-24). With the median it takes two of the last three waterings to move it, in either direction.
+
+There is no drying-speed test or 14-day reminder in soil mode. The timer still uses its own existing local detection path. The receiver retains its 30-day hourly file for recovery and timers. A checksummed checkpoint of at most 1 KiB per probe holds the running soil estimate. Older files, including checkpoints that held the wettest-ever reference, rebuild it once from available local hours. A changed air calibration also rebuilds it. A receiver starting without local records has to learn from new observations.
 
 ## Cloud compatibility and rollout order
 
@@ -31,9 +33,11 @@ The following replay used cached histories through December 23, 2026. The Hoya s
 
 | Soil setting | Hoya | Unsealed | Three full Begonia cycles, sensor 11 |
 | --- | ---: | ---: | ---: |
-| 10% | 4.38 d | 11.38 d | 6.29–6.92 d |
-| 15% | 3.71 d | 10.50 d | 5.50–6.46 d |
-| 20% | 3.12 d | 9.58 d | 4.71–6.08 d |
-| 25% | 2.58 d | 8.46 d | 4.00–5.54 d |
+| 10% | 4.38 d | 11.75 d | 6.92, 7.29, 8.08 d |
+| 15% | 3.71 d | 10.75 d | 6.46, 6.67, 7.21 d |
+| 20% | 3.12 d | 9.79 d | 6.08, 6.04, 6.62 d |
+| 25% | 2.58 d | 8.79 d | 5.54, 5.46, 5.96 d |
 
-No tested setting alerted on Alocasia or on any of the three depths in the shared Dugtrio pot. The December 23 touch checks established dryness by that evening for the Hoya and unsealed pot. The actual onset of dryness is unknown. Compare the next alerts with touch or pot weight before treating a setting as validated.
+No tested setting alerted on Alocasia or on any of the three depths in the shared Dugtrio pot. Compared with the old reference, 10% reminders come 0.4 d later on the unsealed pot and 0, 0.8 and 1.8 d later on the three Begonia cycles. On the kitchen scale, from each cycle's first weighing (100%) to the weight just before the next watering (0%), the second and third Begonia cycles stood at about 19% at the old reminders, and at about 13% and 7% at the new ones. The third-cycle figures are rough: they are interpolated across five days without a weighing. All three new reminders still come before the actual waterings.
+
+The December 23 touch checks established dryness by that evening for the Hoya and unsealed pot. The actual onset of dryness is unknown. Compare the next alerts with touch or pot weight before treating a setting as validated.

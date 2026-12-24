@@ -55,7 +55,7 @@ export const WATER_LEFT = {
   RC_GAP: 0.06,
   GAP_DY: 0.05,
   REFRACTORY_H: 6,
-  FLOOR_N: 24,
+  FLOOR_N: 24,            // finish collecting within a day of watering
   FLOOR_MIN: 12,
   SHOW_H: 6,
   SETTLE_H: 6,             // the floor ignores the first 6 h after a watering (free water draining; 2026-12-15)
@@ -171,11 +171,12 @@ export function waterLeftHourly(run: BalanceRun, W = WATER_LEFT): WaterLeftHourl
   let last = -99;
   let pending: number | null = null;
   let vals: number[] = [];
+  let references: number[] = [];
   let latest: number | null = null;
   let wet = -99;  // the last wetter step (a watering): the floor skips the draining hours after it
   for (let i = 0; i < n; i++) {
     if (starts.has(i)) {
-      seg0 = i; shift = 0; floor = null; last = -99; pending = null; vals = []; latest = null; wet = -99;
+      seg0 = i; shift = 0; floor = null; last = -99; pending = null; vals = []; references = []; latest = null; wet = -99;
     }
     if (seg0 === null) continue;
     let skip = false;
@@ -194,7 +195,7 @@ export function waterLeftHourly(run: BalanceRun, W = WATER_LEFT): WaterLeftHourl
           last = k;
           skip = true;
           if (kind !== "wetter") shift += dy;
-          else wet = k;
+          else { wet = k; vals = []; }
         }
       }
     }
@@ -208,23 +209,22 @@ export function waterLeftHourly(run: BalanceRun, W = WATER_LEFT): WaterLeftHourl
     if (yi !== null && !skip) {
       const z = yi - shift;
       zs[i] = z;
-      // 2026-12-15 (maintainer: "be careful with the inital transient"): the first SETTLE_H hours after a watering
-      // read up to 16 points wetter than 12 h later, decaying like drainage; they are drawn but do not move the floor.
-      const settled = i - wet >= W.SETTLE_H;
-      if (settled) {
+      // Match WetReference in SlopeRule.h. Insertion only supplies a provisional scale.
+      const needed = wet < 0 ? W.FLOOR_MIN : W.SHOW_H;
+      const eligible = wet < 0 || (i - wet >= W.SETTLE_H && i - wet < W.FLOOR_N);
+      if (ctx[i] === "soil" && eligible && vals.length < needed) {
         vals.push(z);
-        if (vals.length > W.FLOOR_N) vals = vals.slice(-W.FLOOR_N);
-      }
-      if (settled && vals.length >= W.FLOOR_MIN) {
-        const md = med(vals) as number;
-        floor = floor === null ? md : Math.min(floor, md);
+        if (vals.length === needed) {
+          const value = med(vals) as number;
+          if (wet < 0) floor = value;
+          else {
+            references.push(value);
+            if (references.length > 3) references.shift();
+            floor = med(references);
+          }
+        }
       }
       const w = med(zs.slice(Math.max(seg0, i - W.SHOW_H + 1), i + 1));
-      // 2026-12-15 (maintainer chose it): the floor also follows the shown 6 h median (of settled hours only), so
-      // the curve reads about 100 % after a watering instead of over 100 % while the 24-value median catches up.
-      const lo = Math.max(seg0, i - W.SHOW_H + 1, W.SETTLE_H ? wet + W.SETTLE_H : seg0);
-      const ws = med(zs.slice(lo, i + 1));
-      if (floor !== null && ws !== null && settled) floor = Math.min(floor, ws);
       if (floor !== null && w !== null) {
         left[i] = 100 * (1 - (w - floor) / W.SPAN);
         floors[i] = floor;

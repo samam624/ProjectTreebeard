@@ -44,7 +44,11 @@ test("history water left clips to the window and to completed hours", () => {
   const from = all[200].t, until = all[300].t + H / 2;
   const part = waterLeftHistory(raw, from, until);
   assert.ok(part.length > 0 && part[0].t >= from && part[part.length - 1].t <= until);
-  assert.deepEqual(part.map(p => p.v), all.filter(p => p.t >= from && p.t <= until).map(p => p.v));
+  // Later waterings can change the display scale. Compare against the
+  // same completed hours, and check timestamps against the full record.
+  const complete = waterLeftHistory(raw, 0, all[300].t);
+  assert.deepEqual(part.map(p => p.t), all.filter(p => p.t >= from && p.t <= until).map(p => p.t));
+  assert.deepEqual(part.map(p => p.v), complete.filter(p => p.t >= from).map(p => p.v));
 });
 
 test("Board 5's heat excursion stays in Water Left history without starting a step or cycle", async () => {

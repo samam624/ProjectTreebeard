@@ -1,5 +1,8 @@
 """Water left with a 6 h wet floor instead of the built 24 h one (offline, 2026-12-15)
 
+HISTORY: compares variants of the lowest-ever floor. Since 2026-12-24 the rule uses the median of the last three
+waterings and ignores FLOOR_TRACKS_SHOWN, so rerunning this no longer reproduces its results.
+
     python MSV4/scripts/msv4_floor_window_test.py
 
 Maintainer, 2026-12-15, after the History chart showed 163 % for ~10 h after sensor 14's 12-11 watering: "the

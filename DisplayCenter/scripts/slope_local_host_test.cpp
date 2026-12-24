@@ -170,9 +170,17 @@ static void scenarioWaterLeft()
   CHECK(m.alert == first && m.wet < 0, "a single wet hour cannot cancel the alert");
   hour(82);
   CHECK(m.alert < 0 && m.wet == 80, "wetting confirmed across a lost hour");
-  r.hour = 83;
+  const double priorFloor = m.floor;
+  r.rsoil = 1200;
+  for (int t = 83; t <= 90; ++t) hour(t);
+  CHECK(m.reference.used == 0 && m.floor == priorFloor, "drainage and five settled samples cannot vote");
+  hour(91);
+  CHECK(m.reference.used == 1 && std::fabs(m.floor - std::log(120.0)) < 1e-9, "first watering replaces insertion");
+  for (int t = 92; t <= 115; ++t) hour(t);
+  CHECK(m.reference.used == 1, "a long watering interval still contributes just one value");
+  r.hour = 116;
   water_left::advance(m, r, true, 20);
-  CHECK(water_left::status(m, 83, 20).outOfSoil && !has(m.floor), "air forgets the pot");
+  CHECK(water_left::status(m, 116, 20).outOfSoil && !has(m.floor) && !m.reference.used, "air forgets the pot");
 
   m = water_left::Memory{};
   for (int t = 0; t < 40; ++t) hour(t);
@@ -211,6 +219,54 @@ static void scenarioWaterLeft()
   slopeRequestReset(SENSOR, 100);
   step(false);
   CHECK(has(slot()->water.floor), "repeated reset timestamp ignored");
+
+  // Save midway through the fourth watering, then finish the very same vote.
+  SlopeSlot saved = *slot();
+  auto& ref = saved.water.reference;
+  const WaterLeftParams params;
+  auto vote = [&](double z, double expected) {
+    ref.beginWatering();
+    for (int age = 0; age < 30; ++age)
+      ref.observe(age < 6 ? -10 : age == 7 ? 12 : z, age, params, saved.water.floor);
+    CHECK(saved.water.floor == expected, "rolling reference %.3f, expected %.3f", saved.water.floor, expected);
+  };
+  vote(4, 4);
+  vote(6, 5);
+  vote(1, 4);  // a single extra-heavy watering
+  ref.beginWatering();
+  for (int age = 6; age < 9; ++age) ref.observe(6, age, params, saved.water.floor);
+  CHECK(slopeSaveSlot(saved), "save three references plus partial fourth");
+  saved.water = water_left::Memory{};
+  CHECK(slopeLoadSlot(SENSOR, saved) && ref.used == 3 && ref.count == 3, "restore references and pending samples");
+  for (int age = 9; age < 12; ++age) ref.observe(6, age, params, saved.water.floor);
+  CHECK(saved.water.floor == 6, "fourth vote evicts the oldest and the reference can rise");
+  vote(10, 6); // a single light watering
+  vote(4, 6);
+  vote(4, 4);  // a sustained change adapts in either direction
+  ref.beginWatering();
+  for (int age = 24; age < 48; ++age) ref.observe(12, age, params, saved.water.floor);
+  CHECK(!ref.count && saved.water.floor == 4, "missing the first day cannot teach a dry reference");
+
+  // A V1 file retains its rows and reset marker, never its lifetime minimum.
+  char path[24];
+  slopeSlotPath(SENSOR, path, sizeof(path));
+  auto& bytes = hostFiles[path];
+  SlopeFileHeader head;
+  memcpy(&head, bytes.data(), sizeof(head));
+  const size_t rows = head.count * sizeof(SlopeHourRec);
+  const size_t offset = sizeof(head) + rows;
+  head.flags = (head.flags & ~SLOPE_FILE_WATER_V2) | SLOPE_FILE_WATER_V1;
+  head.checksum = 0;
+  head.checksum = slopeChecksum((const uint8_t*)&head, sizeof(head)) ^ slopeChecksum(bytes.data()+sizeof(head), rows);
+  memcpy(bytes.data(), &head, sizeof(head));
+  bytes.resize(offset + 936 + 8);
+  const uint32_t checksum = slopeChecksum(bytes.data()+offset, 936) ^ saved.resetAt;
+  memcpy(bytes.data()+offset+936, &saved.resetAt, 4);
+  memcpy(bytes.data()+offset+940, &checksum, 4);
+  CHECK(slopeLoadSlot(SENSOR, saved) && saved.count == head.count && saved.resetAt == 100 &&
+        !has(saved.water.floor) && !saved.water.reference.used, "V1 retained for replay");
+  bytes.back() ^= 1;
+  CHECK(!slopeLoadSlot(SENSOR, saved), "V1 checksum still enforced");
 }
 
 static void scenarioSilence();
@@ -585,9 +641,11 @@ static void scenarioWaterTimer()
   plantAndRun(24.1);
   CHECK(slot()->answer.ready && slot()->verdict == slope_rule::OVERDUE, "timer: OVERDUE 7.1 days after day 17, not %s", verdictName());
   int notOverdue = 0;
+  int soilAlert = -1;
   while (realHours < 50 * 24)
   {
     step(false);
+    if (soilAlert < 0) soilAlert = slot()->water.alert;
     if (!(slot()->answer.ready && slot()->verdict == slope_rule::OVERDUE)) notOverdue++;
   }
   CHECK(slot()->truncated, "timer: the record rolled past 30 days");
@@ -598,4 +656,5 @@ static void scenarioWaterTimer()
   cardWaterDays[SENSOR] = 0;
   for (int k = 0; k < 12; k++) step(false);
   CHECK(slot()->answer.ready && slot()->verdict == slope_rule::OVERDUE, "timer off: saved alert still stands (%s)", verdictName());
+  CHECK(soilAlert > 17 * 24 && slot()->water.alert == soilAlert, "timer off: original soil alert hour was preserved");
 }

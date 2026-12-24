@@ -80,7 +80,7 @@ struct WaterLeftParams
   double rcGap = 0.06;
   double gapDy = 0.05;
   int refractoryH = 6;
-  size_t floorN = 24;
+  size_t floorN = 24;  // finish collecting within a day of watering
   size_t floorMin = 12;
   int showH = 6;
   int settleH = 6;  // the floor ignores the first 6 h after a watering (free water draining; 2026-12-15)
@@ -693,6 +693,42 @@ struct WaterLeft
   Vec<StepEvent> events;
 };
 
+// One vote per confirmed watering. The insertion estimate is temporary and
+// never enters the three-watering median. All fields are checkpoint-safe.
+struct WetReference
+{
+  double samples[12] = {}, values[3] = {};
+  uint8_t count = 0, used = 0;
+
+  void beginWatering() { count = 0; }
+
+  void observe(double z, int age, const WaterLeftParams& w, double& floor)
+  {
+    const bool insertion = age < 0;
+    const size_t needed = insertion ? w.floorMin : (size_t)w.showH;
+    if (count >= needed || needed > 12) return;
+    if (!insertion && (age < w.settleH || (size_t)age >= w.floorN)) return;
+    samples[count++] = z;
+    if (count != needed) return;
+    std::sort(samples, samples + count);
+    const double value = (samples[(count - 1) / 2] + samples[count / 2]) / 2;
+    if (insertion) { floor = value; return; }
+    if (used == 3) {
+      values[0] = values[1];
+      values[1] = values[2];
+      --used;
+    }
+    values[used++] = value;
+    if (used == 1) floor = value;
+    else if (used == 2) floor = (values[0] + values[1]) / 2;
+    else {
+      const double lo = std::min(values[0], values[1]);
+      const double hi = std::max(values[0], values[1]);
+      floor = std::max(lo, std::min(value, hi));
+    }
+  }
+};
+
 // slope.ts waterLeftHourly, line for line.
 static inline WaterLeft waterLeftHourly(const Run& run, const WaterLeftParams& W = WaterLeftParams())
 {
@@ -719,7 +755,7 @@ static inline WaterLeft waterLeftHourly(const Run& run, const WaterLeftParams& W
   out.left.assign(n, NA);
   out.shown.assign(n, NA);
   Vec<double> zs(n, NA);
-  Vec<double> vals;
+  WetReference reference;
   int seg0 = -1;
   double shift = 0;
   double floorV = NA;
@@ -731,7 +767,7 @@ static inline WaterLeft waterLeftHourly(const Run& run, const WaterLeftParams& W
   {
     if (isStart[i])
     {
-      seg0 = i; shift = 0; floorV = NA; last = -99; pending = -1; vals.clear(); latest = NA; wet = -99;
+      seg0 = i; shift = 0; floorV = NA; last = -99; pending = -1; reference = WetReference{}; latest = NA; wet = -99;
     }
     if (seg0 < 0) continue;
     bool skip = false;
@@ -752,7 +788,7 @@ static inline WaterLeft waterLeftHourly(const Run& run, const WaterLeftParams& W
           last = k;
           skip = true;
           if (kind != STEP_WETTER) shift += dy;
-          else wet = k;
+          else { wet = k; reference.beginWatering(); }
         }
       }
     }
@@ -769,29 +805,10 @@ static inline WaterLeft waterLeftHourly(const Run& run, const WaterLeftParams& W
     {
       const double z = yi - shift;
       zs[i] = z;
-      // 2026-12-15 (maintainer: "be careful with the inital transient"): the first settleH hours after a watering
-      // read up to 16 points wetter than 12 h later, decaying like drainage; they are drawn but do not move the floor.
-      const bool settled = i - wet >= W.settleH;
-      if (settled)
-      {
-        vals.push_back(z);
-        if (vals.size() > W.floorN) vals.erase(vals.begin(), vals.end() - (std::ptrdiff_t)W.floorN);
-      }
-      if (settled && vals.size() >= W.floorMin)
-      {
-        const double md = med(vals);
-        floorV = has(floorV) ? std::min(floorV, md) : md;
-      }
+      if (run.ctx[i] == SOIL) reference.observe(z, wet < 0 ? -1 : i - wet, W, floorV);
       Vec<double> w;
       for (int j = std::max(seg0, i - W.showH + 1); j <= i; j++) w.push_back(zs[j]);
       const double wm = med(w);
-      // 2026-12-15 (maintainer chose it): the floor also follows the shown 6 h median (of settled hours only), so
-      // the curve reads about 100 % after a watering instead of over 100 % while the 24-value median catches up.
-      Vec<double> ws;
-      const int lo = std::max(std::max(seg0, i - W.showH + 1), W.settleH ? wet + W.settleH : seg0);
-      for (int j = lo; j <= i; j++) ws.push_back(zs[j]);
-      const double wsm = ws.empty() ? NA : med(ws);
-      if (has(floorV) && has(wsm) && settled) floorV = std::min(floorV, wsm);
       if (has(floorV) && has(wm))
       {
         out.left[i] = 100 * (1 - (wm - floorV) / W.span);

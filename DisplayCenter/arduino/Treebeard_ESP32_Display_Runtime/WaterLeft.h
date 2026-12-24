@@ -12,7 +12,7 @@ constexpr double DEPTH_LIMIT = 3.0;  // larger than the measured depth changes
 inline int threshold(int line) { return line ? std::max(5, std::min(60, line)) : DEFAULT_LINE; }
 
 // No pointers in the LittleFS checkpoint. Windows match waterLeftHourly:
-// 24 settled samples to learn the wet reference, six clock hours to display.
+// Three watering references and one six-hour display window.
 struct Reading {
   double y = NA, product = NA, raw = NA;
 };
@@ -21,9 +21,10 @@ struct Memory {
   int32_t lastGood = -1, pending = -1;
   double air = NA, floor = NA, left = NA, shift = 0;
   Reading before;
-  double settled[24] = {}, recent[6] = {};
+  WetReference reference;
+  double recent[6] = {};
   int32_t recentAt[6] = {};
-  uint8_t count = 0, next = 0, line = 0;
+  uint8_t line = 0;
   bool outside = false, valid = false, needsWatering = false;
   // Soil tip temperatures for the existing sun/heat check.
   float tips[B::CONTEXT_HOURS] = {};
@@ -99,6 +100,7 @@ inline void advance(Memory& m, const Row& r, bool outside, int line) {
         (drc <= -w.rcSteady || dy <= -DEPTH_LIMIT)) {
       m.needsWatering = false;
       m.wet = k;
+      m.reference.beginWatering();
       m.alert = -1;
       m.left = has(m.floor) ? 100 * (1 - (now.y - m.shift - m.floor) / w.span) : 100;
       classified = true;
@@ -121,23 +123,15 @@ inline void advance(Memory& m, const Row& r, bool outside, int line) {
   m.recentAt[t % 6] = t + 1;
   const int settledFrom = m.wet < 0 ? m.start : m.wet + w.settleH;
   if (m.needsWatering) return;
-  if (t >= settledFrom) {
-    m.settled[m.next] = z;
-    m.next = (m.next + 1) % 24;
-    if (m.count < 24) ++m.count;
-    if (m.count >= w.floorMin)
-      m.floor = std::fmin(m.floor, median(m.settled, m.count));
-  }
+  if (!hot) m.reference.observe(z, m.wet < 0 ? -1 : t - m.wet, w, m.floor);
   if (!has(m.floor)) return;
-  double shown[6], settled[6];
-  int n = 0, ns = 0;
+  double shown[6];
+  int n = 0;
   for (int j = 0; j < 6; ++j) {
     const int at = m.recentAt[j] - 1;
     if (at < std::max(0, std::max(t - 5, (int)m.wet))) continue;
     shown[n++] = m.recent[j];
-    if (at >= settledFrom) settled[ns++] = m.recent[j];
   }
-  if (ns) m.floor = std::min(m.floor, median(settled, ns));
   m.left = 100 * (1 - (median(shown, n) - m.floor) / w.span);
   m.valid = !hot && t >= settledFrom && n >= 3;
   decide(m, line);

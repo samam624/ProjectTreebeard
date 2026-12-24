@@ -48,8 +48,8 @@ export function waterLeftHistory(raw: BalanceRawSensor, sinceMs: number, untilMs
   const wl = waterLeftHourly(run);
   // 2026-12-15 (maintainer: "this makes the plot super confusing when the bounds are discontinous across
   // waterings"): every hour of a segment is drawn against that segment's latest floor, so one segment is one scale
-  // and the last point is the card's number. A watering wetter than anything before in the segment redraws the
-  // earlier hours lower. Rule decisions stay causal (slope.ts); only this drawing is rebased.
+  // and the last point is the card's number. As the three-watering median changes, earlier readings
+  // can move up or down on this common scale. Rule decisions stay causal (slope.ts); only this drawing is rebased.
   const finalFloor: (number | null)[] = new Array(wl.left.length).fill(null);
   const bounds = [...run.segments.map(s => s.start).sort((a, b) => a - b), wl.left.length];
   for (let s = 0; s + 1 < bounds.length; s++) {

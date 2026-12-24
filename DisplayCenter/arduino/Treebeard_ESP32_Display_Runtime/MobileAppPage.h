@@ -754,8 +754,8 @@ const char TREEBEARD_MOBILE_APP_HTML[] PROGMEM = R"rawliteral(
         <p class="chart-guide">The lower the blue line, the drier the soil. Green lines mark detected waterings.</p>
         <details class="chart-help">
           <summary>What does 100% mean?</summary>
-          <p>100% is the wettest this pot has been after draining. For the first 6 hours after watering, the chart can go above 100%. The plant card stops at 100%.</p>
-          <p>If the soil stays wetter than before, the chart adjusts earlier estimates to match. A dashed gray line shows when the probe went into the soil.</p>
+          <p>100% is this pot's usual level after watering and draining: the middle of its last three waterings. A wetter watering can go above 100% on the chart. The plant card stops at 100%.</p>
+          <p>When that usual level changes, the chart adjusts earlier estimates to match. A dashed gray line shows when the probe went into the soil.</p>
         </details>
       </section>
 

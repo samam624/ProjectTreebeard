@@ -24,7 +24,7 @@ watering detection, splices, and the spliced soil capacitance):
 trigger, and a second, slower signal checks it.
   - LEVEL is per plant (the card's moisture.waterLine percent, default 20).
   - Water left, from temperature-corrected R/C: y = ln(Rsoil / soil C) + TEMP_K * (tip - 20). The wet floor is
-    the lowest median of 24 in-soil values since the segment began; water left = 100 * (1 - (6 h median of y -
+    the median of the last three settled watering references; water left = 100 * (1 - (6 h median of y -
     floor) / SPAN). SPAN is the rise the healthy Begonia showed between its floor and its waterings.
   - Sudden steps are classified with R*C (soil property: geometry cancels): a step starts when y moves
     >= ONSET in one hour and is judged from the hour before to the hour after. Wetter soil (y and R*C fall)
@@ -75,7 +75,7 @@ WATER_LEFT = {
     "RC_GAP": 0.06,         # R*C jumped this much toward dry: contact disturbed
     "GAP_DY": 0.05,
     "REFRACTORY_H": 6,      # at most one step per 6 h
-    "FLOOR_N": 24,          # the floor is the lowest median of this many in-soil values
+    "FLOOR_N": 24,          # finish collecting within a day of watering
     "FLOOR_MIN": 12,
     "SHOW_H": 6,            # the curve is the median of the last 6 h
     "SETTLE_H": 6,          # the floor ignores the first 6 h after a watering (free water draining; 2026-12-15)
@@ -124,10 +124,12 @@ def water_left_hourly(m: dict, W: dict = WATER_LEFT) -> dict:
     seg0, shift, floor, last, pending = None, 0.0, None, -99, None
     wet = -99               # the last wetter step (a watering): the floor skips the draining hours after it
     vals, zs = [], [None] * n
+    references = []
     latest = None
     for i in range(n):
         if i in starts:
             seg0, shift, floor, last, pending, vals, latest, wet = i, 0.0, None, -99, None, [], None, -99
+            references = []
         if seg0 is None:
             continue
         skip = False
@@ -151,6 +153,7 @@ def water_left_hourly(m: dict, W: dict = WATER_LEFT) -> dict:
                         shift += dy
                     else:
                         wet = k
+                        vals = []
         pending = None
         if (not skip and i - 1 >= seg0 and i - last >= W["REFRACTORY_H"] and y[i] is not None
                 and y[i - 1] is not None and lrc[i - 1] is not None and lrc[i] is not None
@@ -160,23 +163,18 @@ def water_left_hourly(m: dict, W: dict = WATER_LEFT) -> dict:
         if y[i] is not None and not skip:
             z = y[i] - shift
             zs[i] = z
-            # 2026-12-15 (maintainer: "be careful with the inital transient ... it can look like the probe is fully in
-            # water"): the first SETTLE_H hours after a watering read up to 16 points wetter than 12 h later, decaying
-            # like drainage; they are drawn but do not move the floor.
-            settled = i - wet >= W.get("SETTLE_H", 0)
-            if settled:
-                vals = (vals + [z])[-W["FLOOR_N"]:]
-            if settled and len(vals) >= W["FLOOR_MIN"]:
-                md = median(vals)
-                floor = md if floor is None else min(floor, md)
+            # Same one-vote-per-watering rule as WetReference in SlopeRule.h.
+            needed = W["FLOOR_MIN"] if wet < 0 else W["SHOW_H"]
+            eligible = wet < 0 or W["SETTLE_H"] <= i - wet < W["FLOOR_N"]
+            if ctx[i] == "soil" and eligible and len(vals) < needed:
+                vals.append(z)
+                if len(vals) == needed:
+                    if wet < 0:
+                        floor = median(vals)
+                    else:
+                        references = (references + [median(vals)])[-3:]
+                        floor = median(references)
             w = [zs[j] for j in range(max(seg0, i - W["SHOW_H"] + 1), i + 1) if zs[j] is not None]
-            lo = max(seg0, i - W["SHOW_H"] + 1, wet + W["SETTLE_H"] if W.get("SETTLE_H", 0) else seg0)
-            ws = [zs[j] for j in range(lo, i + 1) if zs[j] is not None]
-            if floor is not None and ws and settled and W.get("FLOOR_TRACKS_SHOWN", True):
-                # 2026-12-15 (maintainer chose it, msv4_floor_window_test.py): the floor also follows the shown 6 h
-                # median, so the curve reads 100 % right after a watering instead of up to ~190 % for ~10 h while
-                # the 24-value median catches up. FLOOR_TRACKS_SHOWN=False is the earlier curve, for comparison.
-                floor = min(floor, median(ws))
             if floor is not None and w:
                 left[i] = 100 * (1 - (median(w) - floor) / W["SPAN"])
                 floors[i] = floor
