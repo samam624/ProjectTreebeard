@@ -3,9 +3,12 @@
 
 From 262165 the wake's battery reading sets one of two levels:
 
-  Full      everything the build does; two LED blinks after each sweep but a boot's first
-  Saving    below 3500 mV: no LED; moisture (and with it the connectable window) every 30th
-            wake at most
+  Full      everything the build does
+  Saving    below 3500 mV: moisture (and with it the connectable window) every 30th wake at most
+
+The LED belongs to neither level. Since 262208 it means WATER NOW and nothing else, and it has its own
+battery limit, above both levels (WaterStatus.h; test_msv4_water_blink.py tests that rule itself). Here
+it is only checked against the saver: dark whenever the plant is fine, and always dark while saving.
 
 This replays that rule, wake by wake, on made-up battery records and checks what the probe would
 do on each wake. The threshold and counts are read out of the sketch, and the rule's own lines
@@ -20,7 +23,9 @@ Run:  python MSV4/scripts/test_msv4_battery_saver.py
 
 from __future__ import annotations
 
+import re
 import sys
+from pathlib import Path
 
 import test_msv4_warm_fit as fit
 
@@ -32,6 +37,8 @@ CONFIRM_WAKES = int(_number(r"constexpr uint8_t SAVER_CONFIRM_WAKES = (\d+);"))
 SAVING_EVERY = int(_number(r"constexpr uint8_t SAVER_SAVING_EVERY_N_WAKES = (\d+);"))
 LONG_WINDOW_BOOT_WAKES = int(_number(r"const uint8_t LONG_WINDOW_BOOT_WAKES = (\d+);"))
 OTA_MIN_BATTERY_MV = _number(r"const uint16_t OTA_MIN_BATTERY_MV = (\d+);")
+WATER_STATUS = (Path(__file__).resolve().parents[1] / "arduino" / "MSV4_Moisture_BLE_Sleep" / "WaterStatus.h").read_text(encoding="utf-8")
+LED_ABOVE_MV = float(re.search(r"constexpr float MIN_BATTERY_MV = ([\d.]+)f;", WATER_STATUS).group(1))
 PRODUCTION_EVERY = int(_number(r"#else\s+const uint8_t MOISTURE_EVERY_N_WAKES = (\d+);"))
 
 # The rule's own lines. If one of these is gone the replica below is testing something else.
@@ -74,7 +81,8 @@ FULL, SAVING = "Full", "Saving"
 class Probe:
     """The saver and the wake schedule, as saverJudge() and loop() have them."""
 
-    def __init__(self, build_every: int, fresh_only: bool = False):
+    def __init__(self, build_every: int, fresh_only: bool = False, water_now: bool = False):
+        self.water_now = water_now   # what the receiver last answered
         self.build_every = build_every
         self.fresh_only = fresh_only
         self.level = FULL
@@ -110,10 +118,10 @@ class Probe:
             self.until_moisture = every - 1
         window = self.until_moisture == 0 or self.since_boot < LONG_WINDOW_BOOT_WAKES
         self.since_boot = min(self.since_boot + 1, 255)
-        measured = led = False
+        measured = False
+        led = self.water_now and mv is not None and mv > LED_ABOVE_MV   # shouldBlink(), batteryAllows()
         if self.until_moisture == 0:
             measured = True
-            led = self.level_set and self.level == FULL and self.since_boot > 1
             self.until_moisture = every - 1 if sweep_ok and not self.fresh_only else 0
         else:
             self.until_moisture -= 1
@@ -122,8 +130,8 @@ class Probe:
                 "next_minutes": every if self.fresh_only and advertised else 1}
 
 
-def run(build_every: int, record: list[float | None], sweeps: list[bool] | None = None) -> list[dict]:
-    probe = Probe(build_every)
+def run(build_every: int, record: list[float | None], sweeps: list[bool] | None = None, water_now: bool = False) -> list[dict]:
+    probe = Probe(build_every, water_now=water_now)
     return [probe.wake(mv, sweeps[i] if sweeps else True) for i, mv in enumerate(record)]
 
 
@@ -158,9 +166,8 @@ def invariants(name: str, wakes: list[dict]) -> None:
             last = i
     longest = max(SAVING_EVERY, PRODUCTION_EVERY)
     check(f"{name}: no gap between connectable wakes over {longest}", max(gaps) <= longest, True)
-    # The LED is a Full-level thing only, and only on a measurement.
-    check(f"{name}: LED only at Full, on a measurement",
-          all(w["level"] == FULL and w["measured"] for w in wakes if w["led"]), True)
+    # A reading never lights the LED: these records are all of a plant that needs no water.
+    check(f"{name}: LED dark while the plant is fine", any(w["led"] for w in wakes), False)
     check(f"{name}: the flag is the level", all(w["saver_flag"] == (w["level"] != FULL) for w in wakes), True)
 
 
@@ -175,7 +182,7 @@ def main() -> int:
         invariants(name, wakes)
         counts = {level: sum(1 for w in wakes if w["level"] == level) for level in (FULL, SAVING)}
         rows.append((name, len(wakes), counts[FULL], counts[SAVING],
-                     sum(w["measured"] for w in wakes), sum(w["window"] for w in wakes), sum(w["led"] for w in wakes)))
+                     sum(w["measured"] for w in wakes), sum(w["window"] for w in wakes)))
 
     # A full cell: the saver does nothing, on either cadence.
     for every in (1, PRODUCTION_EVERY):
@@ -183,8 +190,6 @@ def main() -> int:
         note(f"steady 3800 mV, moisture every {every}", wakes)
         check(f"full/{every}: level", {w["level"] for w in wakes}, {FULL})
         check(f"full/{every}: spacing", set(spacing(wakes, FULL)), {every})
-        check(f"full/{every}: LED on every measurement but the boot's", [w["led"] for w in wakes if w["measured"]],
-              [False] + [True] * (len(wakes) // every - 1))
         check(f"full/{every}: flag clear", any(w["saver_flag"] for w in wakes), False)
 
     # Nothing changes anywhere above the threshold: the old 3700 and 3550 mV are Full now.
@@ -203,7 +208,6 @@ def main() -> int:
         check(f"discharge/{every}: Saving on reading {CONFIRM_WAKES} below", saving_at, below + CONFIRM_WAKES - 1)
         check(f"discharge/{every}: spacing at Full", set(spacing(wakes, FULL)), {every})
         check(f"discharge/{every}: spacing at Saving", set(spacing(wakes, SAVING)), {max(every, SAVING_EVERY)})
-        check(f"discharge/{every}: no LED after Full", any(w["led"] for w in wakes[saving_at:]), False)
         check(f"discharge/{every}: one way", all(not (a["level"] == SAVING and b["level"] == FULL)
                                                   for a, b in zip(wakes, wakes[1:])), True)
 
@@ -218,7 +222,6 @@ def main() -> int:
           and record[to_full - CONFIRM_WAKES] < SAVING_BELOW_MV + RETURN_MV, True)
     next_measure = next(i for i in range(to_full, len(wakes)) if wakes[i]["measured"])
     check("charge: a measurement within the build's cadence of reaching Full", next_measure - to_full < PRODUCTION_EVERY, True)
-    check("charge: LED back at Full", wakes[next_measure]["led"], True)
 
     # The band between the threshold and its return level holds whichever level it was entered from.
     wakes = run(PRODUCTION_EVERY, [3600.0] * 5 + [3520.0] * 300)
@@ -250,15 +253,22 @@ def main() -> int:
         note(f"boot at {mv:.0f} mV", wakes)
         check(f"boot at {mv:.0f}: level at once", wakes[0]["level"], level)
         check(f"boot at {mv:.0f}: first wake measures", wakes[0]["measured"], True)
-        check(f"boot at {mv:.0f}: no LED on the boot's own measurement", wakes[0]["led"], False)
-        check(f"boot at {mv:.0f}: LED on the next one", next(w for w in wakes[1:] if w["measured"])["led"], level == FULL)
+
+    # A plant that needs water, all the way down and back up: the LED is lit exactly while the battery reads above
+    # its own limit, so it is dark long before saving starts and never lit while saving.
+    record = ramp(4000.0, 3400.0, 1201) + ramp(3400.0, 4000.0, 1201)
+    wakes = run(PRODUCTION_EVERY, record, water_now=True)
+    check("WATER NOW: lit exactly above the LED's limit", [w["led"] for w in wakes], [mv > LED_ABOVE_MV for mv in record])
+    check("WATER NOW: lit at some point", any(w["led"] for w in wakes), True)
+    check("WATER NOW: dark at every Saving wake", any(w["led"] for w in wakes if w["level"] == SAVING), False)
+    check("the LED's limit is above the return from Saving", LED_ABOVE_MV > SAVING_BELOW_MV + RETURN_MV, True)
 
     # A battery that cannot be read: nothing is assumed about it. The level stays where it was,
-    # the LED stays dark until a reading has said Full, and the schedule runs on.
+    # the LED stays dark, and the schedule runs on.
     wakes = run(PRODUCTION_EVERY, [None] * 100)
     note("battery never readable", wakes)
     check("unreadable: level stays Full", {w["level"] for w in wakes}, {FULL})
-    check("unreadable: no LED", any(w["led"] for w in wakes), False)
+    check("unreadable: no LED, even for WATER NOW", any(w["led"] for w in run(PRODUCTION_EVERY, [None] * 100, water_now=True)), False)
     check("unreadable: build cadence", set(spacing(wakes, FULL)), {PRODUCTION_EVERY})
     wakes = run(PRODUCTION_EVERY, [3450.0] * 5 + [None] * 100 + [3800.0] * 5)
     check("unreadable later: Saving held", {w["level"] for w in wakes[5:105]}, {SAVING})
@@ -292,9 +302,9 @@ def main() -> int:
 
     print(f"From the sketch: Saving below {SAVING_BELOW_MV:.0f} mV, left {RETURN_MV:.0f} mV higher, "
           f"after {CONFIRM_WAKES} wakes in a row; moisture every {SAVING_EVERY}th wake at most while saving.\n")
-    print(f"{'battery record':52} wakes   Full Saving  measured  connectable  LED")
-    for name, n, full, saving, measured, windows, led in rows:
-        print(f"{name:52} {n:5d}  {full:5d} {saving:6d}  {measured:8d}  {windows:11d}  {led:3d}")
+    print(f"{'battery record':52} wakes   Full Saving  measured  connectable")
+    for name, n, full, saving, measured, windows in rows:
+        print(f"{name:52} {n:5d}  {full:5d} {saving:6d}  {measured:8d}  {windows:11d}")
     for line in failures:
         print("FAIL", line)
     print(f"\n{'FAIL' if failures else 'PASS'} battery saver: {len(failures)} failure(s)")

@@ -8,7 +8,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -230,7 +230,7 @@ int main() {
 `;
 
 const cxx = process.env.CXX ?? (existsSync("C:/msys64/ucrt64/bin/g++.exe") ? "C:/msys64/ucrt64/bin/g++.exe" : "g++");
-const env = { ...process.env, PATH: `C:/msys64/ucrt64/bin;${process.env.PATH}` };
+const env = { ...process.env, PATH: "C:/msys64/ucrt64/bin" + delimiter + process.env.PATH };
 function build(source) {
   const dir = mkdtempSync(join(tmpdir(), "touch-input-"));
   writeFileSync(join(dir, "extracted.h"), source);

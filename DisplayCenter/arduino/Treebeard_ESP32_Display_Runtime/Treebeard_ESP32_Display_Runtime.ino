@@ -39,6 +39,12 @@
 // "MSV2 runtime build ..." because that is what those binaries actually reported.
 #define TREEBEARD_BUILD_TAG "Treebeard runtime build 2026-12-25 card-redesign-v2"
 
+// 1 prints every accepted probe reading on the serial port, about 40 short writes each
+// (arduino_display.ps1 -DebugReadings). Off in every image a receiver runs.
+#ifndef TREEBEARD_DEBUG_READINGS
+#define TREEBEARD_DEBUG_READINGS 0
+#endif
+
 #ifndef TREEBEARD_FORCE_WIFI_SETUP
 #define TREEBEARD_FORCE_WIFI_SETUP 0
 #endif
@@ -5355,12 +5361,6 @@ void serviceSerialCommands()
       serialCommandBuffer[serialCommandLength++] = (char)c;
     }
   }
-}
-
-void setSoundVolumeLocal(uint8_t volumePercent)
-{
-  soundVolumePercent = (uint8_t)clampInt(volumePercent, 1, 100);
-  persistSoundSettings();
 }
 
 // The cloud's time always wins over a phone's.
@@ -10973,8 +10973,7 @@ class Msv2AdvertisedDeviceCallbacks : public BLEAdvertisedDeviceCallbacks
     slopeLocalIngest(sensorId, publishedReading);
 #endif
 
-    // 2026-07-28: temporary debug print for live erratic-battery-reading investigation -
-    // remove once resolved (see chat log / scindapsus_probe memory for context).
+#if TREEBEARD_DEBUG_READINGS
     Serial.print("[Treebeard debug] sensor ");
     Serial.print(sensorId);
     Serial.print(" wake ");
@@ -11022,6 +11021,7 @@ class Msv2AdvertisedDeviceCallbacks : public BLEAdvertisedDeviceCallbacks
       Serial.print(bareTankValid);
     }
     Serial.println();
+#endif
 
     // Do not schedule cloud work from packet reception. The periodic uploader drains all
     // queued wakes at cloudSyncIntervalSeconds cadence, so retaining every sample no longer

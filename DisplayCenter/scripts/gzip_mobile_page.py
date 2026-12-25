@@ -45,6 +45,7 @@ def fnv1a32(data: bytes) -> int:
 
 def render(page: bytes) -> str:
     gz = gzip.compress(page, compresslevel=9, mtime=0)  # mtime 0: same input, same bytes
+    gz = gz[:9] + b"\xff" + gz[10:]  # the "packed on" byte differs between Python versions: always "unknown"
     lines = [
         "#pragma once",
         "#include <Arduino.h>",

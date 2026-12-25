@@ -6,6 +6,8 @@ param(
   [string]$CliPath = "C:\Program Files\Arduino IDE\resources\app\lib\backend\resources\arduino-cli.exe",
   [switch]$ForceWifiSetup,
   [switch]$IncludeWifiCredentials,
+  # Prints every accepted probe reading on the serial port. For diagnosis only; leave it off for a receiver in use.
+  [switch]$DebugReadings,
   # Diagnostic builds only. Production stays "none". "error" is enough to surface the esp32
   # core's own log_e lines - notably ssl_client.cpp's `socket error on fd %d, errno: %d`, which
   # carries the real SO_ERROR that NetworkClientSecure otherwise discards when it returns a
@@ -144,6 +146,7 @@ if ($Action -in @("compile", "upload")) {
 $ExtraDefines = @()
 if ($ForceWifiSetup) { $ExtraDefines += "-DTREEBEARD_FORCE_WIFI_SETUP=1" }
 if ($IncludeWifiCredentials) { $ExtraDefines += "-DTREEBEARD_INCLUDE_WIFI_CREDENTIALS=1" }
+if ($DebugReadings) { $ExtraDefines += "-DTREEBEARD_DEBUG_READINGS=1" }
 if ($ExtraDefines.Count -gt 0) {
   $BuildArgs += @("--build-property", ("compiler.cpp.extra_flags=" + ($ExtraDefines -join " ")))
 }

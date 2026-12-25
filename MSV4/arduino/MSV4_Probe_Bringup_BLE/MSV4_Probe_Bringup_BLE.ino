@@ -289,8 +289,6 @@ static void writeRetained(uint8_t count)
   while (true) {}
 }
 
-static bool lfclkRunning() { return (NRF_CLOCK->LFCLKSTAT & CLOCK_LFCLKSTAT_STATE_Msk) != 0; }
-
 static bool lfclkOnXtal()
 {
   const uint32_t stat = NRF_CLOCK->LFCLKSTAT;
