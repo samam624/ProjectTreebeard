@@ -259,7 +259,7 @@ the estimate rises at least ten percentage points above the line.
 [History calculation](cloud/supabase/functions/plant-dashboard/water-left-history.ts)
 
 **Moving a probe to a new pot.** Start the receiver and verify that it hears the probe. Place
-the probe in its new pot, use **Reset calibration** for that plant, then water thoroughly and
+the probe in its new pot, tap **Learn this pot again** for that plant (Setup, plant, More settings), then water thoroughly and
 leave the receiver on overnight. A move while the receiver is off can carry the old pot's wet
 reference into the new one. Starting in dry soil can teach the receiver a dry 100% level.
 

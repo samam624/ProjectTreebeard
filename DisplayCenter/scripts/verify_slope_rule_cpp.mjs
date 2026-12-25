@@ -23,7 +23,9 @@ let exe = process.env.SLOPE_RULE_HOST_EXE;
 if (!exe) {
   const work = mkdtempSync(join(tmpdir(), "slope-cpp-"));
   exe = join(work, process.platform === "win32" ? "slope_rule_host_test.exe" : "slope_rule_host_test");
-  execFileSync(cxx, ["-std=c++17", "-O2", "-Wall", "-Wextra", "-Werror", "-Wno-unused-result", "-o", exe, join(here, "slope_rule_host_test.cpp")],
+  // No fused multiply-add: neither the ESP32 nor JavaScript has it for doubles, and with it a tie in slopeBounds()
+  // rounds the other way on some Linux builds (2026-12-24, GitHub Actions).
+  execFileSync(cxx, ["-std=c++17", "-O2", "-ffp-contract=off", "-Wall", "-Wextra", "-Werror", "-Wno-unused-result", "-o", exe, join(here, "slope_rule_host_test.cpp")],
     { stdio: "inherit", env });
 }
 if (shardArg === null) {
