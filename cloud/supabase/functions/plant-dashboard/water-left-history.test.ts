@@ -13,6 +13,31 @@ const fixture = (name: string) => {
   return { raw, src };
 };
 
+test("first-day gaps and heat recover from settled hours, never from later dry soil", () => {
+  for (const cause of ["gap", "heat", "no evidence"]) {
+    const rows: BalanceRow[] = [];
+    for (let hour = 0; hour <= 240; hour++) {
+      const age = hour < 48 ? hour : hour - 48;
+      const blocked = age >= (cause === "no evidence" ? 3 : 11) && age < 24;
+      if (blocked && cause !== "heat") continue;
+      const tip = blocked ? 33 : 20;
+      const rsoil = (hour < 48 ? 15000 : 1500 * Math.exp(4.1 * age / 192)) / (1 + 0.02 * (tip - 20));
+      rows.push({ hour, n: 6, y: 20000, open: 0, cd: 25, cm: 30, tip, rsoil });
+    }
+    const rule = waterLeftOfRun(runBalance(rows, 15));
+    assert.ok(rule.left[48] !== null && rule.left[48] >= 100, "watering shows immediately, unclamped");
+    if (cause === "no evidence") {
+      assert.equal(rule.left[48], 100);
+      assert.equal(rule.floor[240], null);
+      assert.equal(rule.left[72], null, "the provisional value expires after a day");
+      assert.equal(rule.left[240], null);
+    } else {
+      assert.ok(rule.floor[24] !== null && rule.floor[72]! < rule.floor[24]!, cause);
+      assert.ok(rule.left[240] !== null && rule.left[240] < 10, cause);
+    }
+  }
+});
+
 test("history water left is one scale per soil and ends on the card's number", () => {
   const { raw, src } = fixture("sensor11");
   const rule = waterLeftOfRun(runBalance(src.rows, src.cdAir ?? autoAirCd(src.rows)));

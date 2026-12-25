@@ -92,9 +92,25 @@ export function waterLeftOfRun({ first, hours, ctx }: Pick<BalanceRun, "first" |
         m.floor = med(m.refs);
       }
     }
+    // Same fallback as the receiver's 24-hour ring. A late dry reading
+    // must never become the wet reference after a gap or a hot afternoon.
+    if (!hot && age >= DAY && age < 2 * DAY && (m.floor === null || (m.wet >= 0 && !m.refs.length))) {
+      const start = i - age;
+      const settled: number[] = [];
+      for (let h = Math.max(start + 6, i - DAY + 1); h < start + DAY; h++)
+        if (m.tips.has(h) && m.y.has(h)) settled.push(m.y.get(h)!);
+      const fallback = med(settled, 3);
+      if (fallback !== null && (m.floor === null || 100 * (1 - (fallback - m.floor) / SPAN) >= SOAKED)) {
+        m.floor = fallback;
+        if (m.wet >= 0) {
+          m.vote = fallback;
+          m.refs = [fallback];
+        }
+      }
+    }
     out.level[i] = level;
     out.floor[i] = m.floor;
-    out.left[i] = m.floor !== null ? 100 * (1 - (level - m.floor) / SPAN) : m.wet >= 0 ? 100 : null;
+    out.left[i] = m.floor !== null ? 100 * (1 - (level - m.floor) / SPAN) : m.wet >= 0 && age < DAY ? 100 : null;
   }
   return out;
 }

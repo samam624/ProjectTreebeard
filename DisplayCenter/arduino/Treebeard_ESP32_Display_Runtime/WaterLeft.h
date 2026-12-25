@@ -128,8 +128,26 @@ inline void advance(Memory& m, const Row& r, bool outside, int line) {
       m.floor = med(refs);
     }
   }
+  // If reception or heat blocked hours 11..23, salvage only settled,
+  // cool readings from that first day still in the ring. Never call a
+  // later dry reading 100% just because reception came back.
+  // An insertion reference can be dry. The first qualifying watering
+  // still needs a chance to replace it, even after two missed windows.
+  if (!hot && age >= DAY && age < 2 * DAY && (!has(m.floor) || (m.wet >= 0 && !has(m.refs[2])))) {
+    const int start = t - age;
+    Vec<double> settled;
+    for (int h = std::max(start + 6, t - DAY + 1); h < start + DAY; ++h)
+      if (std::isfinite(m.tips[h % B::CONTEXT_HOURS]) && std::isfinite(m.y[h % DAY]))
+        settled.push_back(m.y[h % DAY]);
+    const double fallback = med(settled, 3);
+    if (has(fallback) && (!has(m.floor) || percentOf(m, fallback) >= SOAKED)) {
+      m.floor = fallback;
+      if (m.wet >= 0) m.refs[2] = m.vote = fallback;
+    }
+  }
   if (!has(m.floor)) {
-    if (m.wet >= 0) m.left = 100;
+    // Keep the immediate watering indication only during settling.
+    m.left = m.wet >= 0 && age < DAY ? 100 : NA;
     return;
   }
   m.left = percentOf(m, level);
@@ -143,13 +161,14 @@ inline Status status(Memory& m, int now, int line) {
   s.cdAir = m.air;
   s.level = line / 100.0;
   s.outOfSoil = m.outside;
-  s.waterLeft = m.left;
+  // Older V3 checkpoints could hold a provisional 100 without a reference.
+  s.waterLeft = has(m.floor) || (m.wet >= 0 && now - m.wet < DAY) ? m.left : NA;
   if (m.wet >= 0) {
     s.lastWateredHour = m.wet;
     s.hoursSinceWatering = now - m.wet;
   }
   if (m.outside) { s.reason = REASON_OUT_OF_SOIL; s.uncertain = true; return s; }
-  if (!has(m.left) || now - m.lastGood > B::SPLICE_MAX_GAP_H) {
+  if (!has(s.waterLeft) || now - m.lastGood > B::SPLICE_MAX_GAP_H) {
     s.learning = true;
     s.reason = REASON_WAITING;
     return s;

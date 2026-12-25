@@ -4,6 +4,16 @@ The receiver decides when to show WATER NOW. Each plant uses one of two methods,
 
 **Upgrade note.** An existing nonzero `moisture.waterLine` keeps its number and now means estimated water left. It used to describe drying speed. Check any custom lines before rollout. The percentage describes a calibrated electrical signal. It is not a measurement of the percentage of water by weight.
 
+## Moving a probe to another pot
+
+A receiver that missed the time in air cannot reliably distinguish a new pot from watering the old one. Reset each moved plant explicitly. The following steps apply to receiver builds with `autoCal.receiverSlope.waterRuleVersion` equal to 4 in `/data`.
+
+1. Connect the receiver to WiFi. Put the probes in their new pots and confirm each plant gets a fresh reading at its final location. Check that the probe numbers match the intended plants.
+2. On the receiver's phone page, open **Setup**, select the plant, expand **More settings**, and tap **Learn this pot again**. Leave automatic learning enabled.
+3. Wait for **Reset saved on the receiver** for each plant. Keep the page open. A pending message means the receiver has yet to confirm the reset. Check WiFi, cloud sync and probe reception if it persists. The receiver must have a clock and a local record for the probe. The reset preserves the probe's air reference and cloud history.
+4. Start with evenly watered soil at a normal watering for that plant. A dry starting pot can teach the wrong reference. Keep the receiver powered and in range through the first 24 hours. The first day establishes a baseline, so a watering marker is not expected then.
+5. Check for continued readings and a water estimate the following day. If still learning, check reception and spot-check soil directly until the next normal watering. A missed settling window is no reason to water again immediately.
+
 ## How the decision works
 
 Changed 2026-12-24 (evening): the simpler rule, with its rain tests, is in
@@ -14,6 +24,8 @@ Changed 2026-12-24 (evening): the simpler rule, with its rain tests, is in
 3. The wet reference is the median of the last three waterings. Each adds the wettest settled level of its hours 6 to 24, unless it left the pot under 70% (too light). Before the first watering it is the level after insertion.
 4. An estimate at or below the selected percentage starts WATER NOW. OVERDUE follows 48 hours later. A watering ends it, and so does water left climbing 10 points above the line. A watering shows at once during the current hour, but only completed hours are saved. Lowering the threshold can clear a reminder.
 5. Air clears the pot reference. After more than two days of silence the receiver waits for a watering before treating the soil as a wet reference. An explicit calibration reset retains the air calibration and clears local measurement history when the receiver learns of the reset. A reset made before the oldest hour on record clears nothing (added 2026-12-24): the first pull on the new route would otherwise have applied sensor 11's reset of 2026-10-15 and wiped its record from 12-12 on.
+
+If heat or missing readings prevent normal learning in hours 11?23, the receiver can recover an initial reference or the first qualifying watering from at least three cool hours still in its 24-hour buffer. It uses only hours 6?23 after insertion or watering. Later dry readings cannot set that reference. Without a reference the immediate 100% indication after a watering expires at 24 hours, and the card returns to learning. A confirmed removal still clears the pot. Gradual drying keeps the earlier soil classification when the six-hour comparison window advances.
 
 There is no drying-speed test or 14-day reminder in soil mode. The timer still uses its own existing local detection path. The receiver retains its 30-day hourly file for recovery and timers. A checksummed checkpoint of at most 1 KiB per probe holds the running soil estimate. Files from an older rule keep their hours and rebuild the estimate from them once. A changed air calibration also rebuilds it. A receiver starting without local records has to learn from new observations.
 

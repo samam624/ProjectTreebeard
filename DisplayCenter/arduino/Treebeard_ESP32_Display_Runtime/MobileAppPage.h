@@ -1056,6 +1056,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         renderStatus();
         renderDiagnostics();
         document.querySelectorAll(".plant-edit").forEach(showProbeSettings);
+        document.querySelectorAll("[data-reset-status][data-reset-at]").forEach(checkSavedReset);
       } catch (error) {
         setLive(false);
       }
@@ -2488,6 +2489,17 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     // plant/pot, where the old learned range no longer means anything. Server-side, this
     // just moves the calibration window's lower bound forward (msv2_reset_sensor_calibration);
     // History-tab data is untouched. Same share-token pattern as loadHistory.
+    // Supabase returns an ISO timestamp. Migration 048 delivers it to
+    // the receiver in whole seconds. A different probe's reset cannot confirm this one.
+    function checkSavedReset(status) {
+      const reading = readings[status.dataset.resetSensor];
+      const saved = Number(reading?.autoCal?.receiverSlope?.savedResetAt);
+      if (saved >= Number(status.dataset.resetAt)) {
+        status.textContent = "Reset saved on the receiver. Learning from new readings.";
+        delete status.dataset.resetAt;
+      }
+    }
+
     async function resetSensorCalibration(button) {
       const index = button.dataset.index;
       const sensorId = Number(button.dataset.sensor);
@@ -2496,7 +2508,10 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       }
       const status = document.querySelector(`[data-reset-status="${index}"]`);
       button.disabled = true;
-      if (status) status.textContent = "Resetting...";
+      if (status) {
+        delete status.dataset.resetAt;
+        status.textContent = "Resetting...";
+      }
       try {
         let token = await getOrMintShareToken();
         const post = (t) => fetch(SHARE_API_BASE + "/api/share-autocal-reset", {
@@ -2523,7 +2538,19 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         } catch (refreshErr) {
           // ignored - see comment above
         }
-        if (status) status.textContent = "Reset. Refreshing calibration - this plant will show as \"learning\" within about 10 seconds, then relearn from new data.";
+        if (status) {
+          const scale = Number(readings[sensorId]?.moistureScale);
+          const stamp = Math.floor(Date.parse(body.resetAt) / 1000);
+          if (scale && scale !== 4) {
+            status.textContent = "Reset received by the cloud. The receiver will refresh its calibration.";
+          } else if (stamp > 0) {
+            status.dataset.resetSensor = String(sensorId);
+            status.dataset.resetAt = String(stamp);
+            status.textContent = "Waiting for the receiver to save the reset. Keep it online and in range of the probe. This can take up to 10 minutes.";
+          } else {
+            status.textContent = "The cloud accepted the reset. Check the receiver for Learning before relying on this pot.";
+          }
+        }
         await loadReadings();
         renderStatus();
       } catch (err) {

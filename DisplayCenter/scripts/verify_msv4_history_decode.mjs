@@ -22,6 +22,19 @@ assert.ok(start > 0 && end > start, "Could not find the battery/MSV4 helper bloc
 const api = new Function(`${page.slice(start, end)};
   return { batteryMvToPercent, msv4BatteryMvToPercent, msv4Diagnostics, msv4RsoilOhm,
            msv4Rsoil25Ohm, msv4DieTempC, msv4IsOpen, isMsv4Row };`)();
+// The cloud POST can complete ahead of the receiver. Wait for the saved
+// timestamp for this probe, including when another plant resets first.
+const resetSource = page.slice(page.indexOf("function checkSavedReset("), page.indexOf("async function resetSensorCalibration("));
+const readings = {11: {autoCal: {receiverSlope: {savedResetAt: 99}}}, 13: {autoCal: {receiverSlope: {savedResetAt: 100}}}};
+const checkSavedReset = new Function("readings", resetSource + ";return checkSavedReset;")(readings);
+const notice = {dataset: {resetSensor: "11", resetAt: "100"}, textContent: "waiting"};
+checkSavedReset(notice);
+assert.equal(notice.textContent, "waiting");
+readings[11].autoCal.receiverSlope.savedResetAt = 100;
+checkSavedReset(notice);
+assert.match(notice.textContent, /saved on the receiver/);
+assert.equal(notice.dataset.resetAt, undefined);
+
 const row = (fields) => ({ moisture_scale: 4, ...fields });
 
 // ---- Battery: R13 4.42M cap (board 5 holds 4108-4124 mV) reads 100 %; full point 4080 mV ----

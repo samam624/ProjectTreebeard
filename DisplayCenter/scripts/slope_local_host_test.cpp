@@ -142,6 +142,7 @@ static void scenarioWaterLeft()
   water_left::Memory m;
   m.valid = true;
   m.hour = 12;
+  m.floor = 1;
   m.left = 10.1;
   CHECK(water_left::status(m, 12, defaultLine).verdict == OK, "above the default threshold");
   m.left = 10;
@@ -336,6 +337,105 @@ static void scenarioWaterLeft()
   CHECK(!slopeLoadSlot(SENSOR, saved), "an old file's checksum is still enforced");
 }
 
+static void scenarioFirstDay()
+{
+  using namespace slope_rule;
+  for (bool heat : {false, true}) {
+    water_left::Memory m;
+    Row r;
+    r.n = 6; r.csGiven = true; r.cs = 10;
+    for (int t = 0; t <= 240; t++) {
+      const bool missed = (t >= 11 && t < 24) || (t >= 59 && t < 72);
+      if (missed && !heat) continue;
+      r.hour = t;
+      r.tip = missed ? 33 : 20;
+      r.rsoil = (t < 48 ? 15000 : 1500 * std::exp(4.1 * (t - 48) / 192)) / (1 + 0.02 * (r.tip - 20));
+      water_left::advance(m, r, false, 10);
+      if (t == 24) CHECK(has(m.floor), "salvage cool readings after insertion");
+    }
+    CHECK(m.wet == 48 && has(m.refs[2]) && m.left < 10 && water_left::status(m, 240, 10).verdict == WATER_NOW,
+          "missed windows (heat %d): the first watering replaces the dry insertion", heat);
+  }
+
+  water_left::Memory m;
+  Row r;
+  r.n = 6; r.csGiven = true; r.cs = 10; r.tip = 20;
+  for (int t = 0; t <= 120; t++) {
+    if ((t >= 3 && t < 25) || (t >= 33 && t < 55)) continue;
+    r.hour = t;
+    r.rsoil = t < 30 ? 18000 : t < 33 ? 1000 : 24000;
+    water_left::advance(m, r, false, 10);
+  }
+  CHECK(m.wet == 30 && !has(m.floor) && !has(m.left) && !water_left::status(m, 120, 10).ready,
+        "no settled data: neither late dry soil nor a watering alone is 100 percent");
+  m.left = 100;
+  CHECK(!water_left::status(m, 120, 10).ready, "old checkpoint with no reference must relearn");
+  for (int t = 121; t < 145; t++) {
+    r.hour = t; r.rsoil = 1200;
+    water_left::advance(m, r, false, 10);
+  }
+  CHECK(m.wet == 121 && has(m.floor) && m.valid, "a later watering recovers calibration");
+}
+
+static void scenarioDrySoil()
+{
+  fresh();
+  auto& s = slopeSlots[0];
+  slopeResetSlot(s, SENSOR);
+  s.storedCdAir = 15;
+  s.latestDisplayValid = true;
+  for (int t = 0; t <= 241; ++t) {
+    const double ramp = std::max(0.0, std::min(1.0, (t - 24) / 95.0));
+    const double r = t < 120 ? 1500 + 80500 * ramp : 86000;
+    const double cd = t < 120 ? 25 - 8.8 * ramp : 16.1;
+    SlopeSample p{};
+    p.parsed = p.tipValid = 1;
+    p.tipQuarterC = 100;
+    p.cdCenti = std::lround(cd * 100);
+    p.cmDeci = 300;
+    p.rsoilDeci = std::lround(r * 10);
+    p.moisture = std::lround(10000 * std::log10(400000 / r));
+    if (t == 241) { p.rsoilDeci = SLOPE_LOCAL_RSOIL_OPEN_DECIOHM; p.cdCenti = 1500; p.cmDeci = 0; p.moisture = 0; }
+    s.latestDisplayMoisture = p.moisture;
+    slopeAppendHour(s, t, slopeAggregate(&p, 1));
+    slopeRunSlot(0, t+1, nullptr, 0);
+    if (t >= 119 && t <= 240)
+      CHECK(!s.water.outside && s.answer.ready && s.verdict == slope_rule::OVERDUE, "dry soil at %d keeps its alert", t);
+    if (t == 125) {
+      CHECK(slopeSaveSlot(s) && slopeLoadSlot(SENSOR, s), "restart just before the six-hour boundary");
+      s.latestDisplayValid = true;
+    }
+  }
+  CHECK(s.answer.outOfSoil && !s.answer.ready && !slope_rule::has(s.water.floor), "real removal still clears the pot");
+}
+
+static void scenarioPotSwap()
+{
+  fresh();
+  for (int k = 0; k < 36; ++k) step(true);
+  for (int k = 0; k < 48 * 6; ++k) step(false);
+  tellTime(0);
+  slopeLocalTick();
+  const auto before = slot()->water.floor;
+  const auto air = slot()->storedCdAir;
+  CHECK(slope_rule::has(before) && air > 0, "old pot learned");
+  w = 1.0;
+  step(false);  // moved with no reading in air
+  CHECK(slot()->water.floor == before, "a move alone has no reliable signal");
+  const auto at = (uint32_t)(trueUtcMs() / 1000);
+  slopeRequestReset(SENSOR, at);
+  slopeRequestReset(SENSOR, at - 1);
+  sensorDataDirty = false;
+  slopeLocalTick(); // same instant, deliberately before the next 10-minute evaluation
+  CHECK(sensorDataDirty && slot()->savedResetAt == at && slot()->count == 0 && slot()->sampleCount == 0 &&
+        !slot()->answer.ready && !slope_rule::has(slot()->water.floor), "save the latest reset immediately");
+  restart(0);
+  CHECK(slot()->savedResetAt == at && slot()->storedCdAir == air && slot()->count == 0 &&
+        !slope_rule::has(slot()->water.floor), "reset survives reboot, preserving the air reference");
+  for (int k = 0; k < 24 * 6; ++k) step(false);
+  CHECK(slot()->answer.ready && slot()->water.floor != before, "new pot learns independently");
+}
+
 static void scenarioSilence();
 static void scenarioAirMedian();
 static void scenarioInterruptedSave(bool powerCut);
@@ -441,6 +541,9 @@ static void scenarioFiftyDays()
 struct Scenario { const char* name; void (*run)(); };
 static const Scenario SCENARIOS[] = {
   {"water-left", scenarioWaterLeft},
+  {"first-day", scenarioFirstDay},
+  {"dry-soil", scenarioDrySoil},
+  {"pot-swap", scenarioPotSwap},
   {"fifty-days", scenarioFiftyDays},
   {"silence", scenarioSilence},
   {"air-median", scenarioAirMedian},

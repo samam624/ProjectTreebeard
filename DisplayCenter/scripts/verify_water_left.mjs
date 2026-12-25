@@ -50,6 +50,25 @@ const CHANGES = {
 };
 const cases = pots.flatMap(p => Object.entries(CHANGES).map(([how, f]) => ({ name: `${p.name}, ${how}`, air: p.air, rows: f(p.rows).filter(r => r.n) })));
 
+// Two missed settling windows, one after insertion and one after watering.
+// Include the case where no settled samples survive and 100% must expire.
+for (const cause of ["gap", "heat", "no evidence", "gradual drying"]) {
+  const rows = [];
+  for (let t = 0; t <= 240; t++) {
+    const age = t < 48 ? t : t - 48;
+    const blocked = age >= (cause === "no evidence" ? 3 : 11) && age < 24;
+    if (blocked && (cause === "gap" || cause === "no evidence")) continue;
+    const tip = cause === "heat" && blocked ? 33 : 20;
+    const ramp = Math.min(1, Math.max(0, (t - 24) / 95));
+    const dry = cause === "gradual drying";
+    const rsoil = dry ? (t < 120 ? 1500 + 80500 * ramp : 86000)
+      : (t < 48 ? 15000 : 1500 * Math.exp(4.1 * age / 192)) / (1 + 0.02 * (tip - 20));
+    const cd = dry ? (t < 120 ? 25 - 8.8 * ramp : 16.1) : 25;
+    rows.push({ hour: 480000 + t, n: 6, open: 0, y: 20000, cd, cm: 30, tip, rsoil });
+  }
+  cases.push({ name: cause, air: 15, rows });
+}
+
 const cxx = process.env.CXX ?? (existsSync("C:/msys64/ucrt64/bin/g++.exe") ? "C:/msys64/ucrt64/bin/g++.exe" : "g++");
 const env = { ...process.env, PATH: `C:/msys64/ucrt64/bin;${process.env.PATH}` };
 const exe = join(mkdtempSync(join(tmpdir(), "water-left-")), "water_left_replay.exe");

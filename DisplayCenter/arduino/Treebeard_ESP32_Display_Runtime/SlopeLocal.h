@@ -101,6 +101,7 @@ struct SlopeSlot
   water_left::Memory water;
   uint32_t resetAt;
   uint32_t requestedReset;
+  uint32_t savedResetAt;       // acknowledge only after the new checkpoint survives a restart
   bool used;
   uint8_t sensorId;
   bool dirty;
@@ -248,6 +249,7 @@ static bool slopeLoadSlotFrom(const char* path, uint8_t sensorId, SlopeSlot& slo
   slopeResetSlot(slot, sensorId);
   slot.water = water;
   slot.resetAt = resetAt;
+  slot.savedResetAt = resetAt;
   slot.truncated = header.truncated != 0;
   slot.firstHour = header.firstHour;
   slot.count = header.count;
@@ -631,7 +633,11 @@ static void waterAdvance(water_left::Memory& m, const SlopeSlot& slot, const slo
     h.n = q.n; h.open = q.open; h.y = q.y; h.cm = q.cm; h.rsoil = q.rsoil;
     h.cs = soilCapacitance(q.cd, q.cm, m.air);
     hours.push_back(h);
-    ctx.push_back(!q.n ? GAP : isAir(hours, ctx, (int)hours.size()-1) ? AIR : SOIL);
+    // A confirmed air hour resets m.start. Every observation since that
+    // start has already passed isAir. Reclassifying the oldest of those
+    // without its predecessor turns gradual drying into a removal.
+    const bool knownSoil = t < r.hour && m.start >= 0 && t >= m.start;
+    ctx.push_back(!q.n ? GAP : knownSoil ? SOIL : isAir(hours, ctx, (int)hours.size()-1) ? AIR : SOIL);
   }
   water_left::advance(m, r, ctx.back() == AIR, line);
 }
@@ -780,12 +786,14 @@ void slopeRequestReset(uint8_t sensorId, uint32_t resetAt)
   if (!slopeLocalReady || !resetAt) return;
   portENTER_CRITICAL(&slopeLocalMux);
   const int s = slopeFindSlot(sensorId);
-  if (s >= 0 && resetAt > slopeSlots[s].resetAt)
+  if (s >= 0 && resetAt > slopeSlots[s].resetAt && resetAt > slopeSlots[s].requestedReset)
     slopeSlots[s].requestedReset = resetAt;
   portEXIT_CRITICAL(&slopeLocalMux);
 }
 
-// From loop(): folds finished hours, runs the rule every 10 minutes, saves.
+extern volatile bool sensorDataDirty; // defined later in the sketch
+
+// The slope task folds finished hours, runs the rule every 10 minutes and saves.
 void slopeLocalTick()
 {
   if (!slopeLocalReady || slopeSlots == nullptr) return;
@@ -821,6 +829,7 @@ void slopeLocalTick()
     // Take the readings out under the lock; aggregate, run and save outside it.
     int count = 0;
     bool used = false;
+    bool reset = false;
     portENTER_CRITICAL(&slopeLocalMux);
     used = slopeSlots[s].used;
     if (used)
@@ -836,6 +845,7 @@ void slopeLocalTick()
         const bool nothingOlder = slot.count > 0 &&
             (int64_t)slot.requestedReset * 1000LL <= (int64_t)slot.firstHour * 3600000LL + slopeUtcOffsetMs;
         slot.resetAt = slot.requestedReset;
+        reset = true;
         slot.dirty = true;
         if (nothingOlder && slot.truncated) slot.water = water_left::Memory{};
         if (!nothingOlder)
@@ -881,15 +891,21 @@ void slopeLocalTick()
       slot.sampleCount = remaining;
       portEXIT_CRITICAL(&slopeLocalMux);
     }
-    if (runDue || folded)
+    if (runDue || folded || reset)
     {
       slopeRunSlot(s, nowHour, local + k, count - k);
+      if (reset) sensorDataDirty = true;
     }
-    if (slopeSlots[s].dirty && (folded || runDue))
+    if (slopeSlots[s].dirty && (folded || runDue || reset))
     {
       // Cleared before the save so a change made meanwhile re-marks it; put back if the save failed.
       slopeSlots[s].dirty = false;
       if (!slopeSaveSlot(slopeSlots[s])) slopeSlots[s].dirty = true;
+      else {
+        portENTER_CRITICAL(&slopeLocalMux);
+        slopeSlots[s].savedResetAt = slopeSlots[s].resetAt;
+        portEXIT_CRITICAL(&slopeLocalMux);
+      }
     }
   }
   if (runDue) slopeLastRunMs = nowMs == 0 ? 1 : nowMs;
@@ -944,6 +960,7 @@ void slopeLocalDescribe(uint8_t sensorId, bool shown, JsonObject out)
   struct
   {
     uint16_t count;
+    uint32_t savedResetAt;
     bool truncated;
     uint8_t sampleCount;
     float msPerWake;
@@ -967,6 +984,7 @@ void slopeLocalDescribe(uint8_t sensorId, bool shown, JsonObject out)
   {
     const SlopeSlot& slot = slopeSlots[s];
     copy.count = slot.count;
+    copy.savedResetAt = slot.savedResetAt;
     copy.truncated = slot.truncated;
     copy.sampleCount = slot.sampleCount;
     copy.msPerWake = slot.msPerWake;
@@ -988,7 +1006,9 @@ void slopeLocalDescribe(uint8_t sensorId, bool shown, JsonObject out)
   if (!found) return;
   JsonObject local = out.createNestedObject("receiverSlope");
   local["shown"] = shown;
+  local["waterRuleVersion"] = 4; // independent of the unchanged V3 checkpoint format
   local["hours"] = copy.count;
+  if (copy.savedResetAt) local["savedResetAt"] = copy.savedResetAt;
   local["truncated"] = copy.truncated;
   local["waiting"] = copy.sampleCount;
   local["clock"] = !slopeClockResolved ? "waiting" : slopeClockFromProbe ? "probe" : "zero";
@@ -1016,8 +1036,6 @@ void slopeLocalDescribe(uint8_t sensorId, bool shown, JsonObject out)
 }
 
 const uint32_t SLOPE_LOCAL_TASK_STACK_BYTES = 12288;
-extern volatile bool sensorDataDirty; // defined later in the sketch
-
 void slopeLocalTask(void*)
 {
   for (;;)
