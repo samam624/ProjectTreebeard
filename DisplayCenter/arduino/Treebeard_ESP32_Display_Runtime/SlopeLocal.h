@@ -425,7 +425,7 @@ void slopeLocalBegin()
     {
       const SlopeSlot& slot = slopeSlots[loaded];
       // The clock never runs backwards past anything already stored.
-      latest = std::max(latest, (int64_t)(slot.firstHour + slot.count) * 3600000LL);
+      latest = std::max<int64_t>(latest, (int64_t)(slot.firstHour + slot.count) * 3600000LL);
       latest = std::max(latest, slot.lastWakeLocalMs);
       haveClock = true;
       loaded++;
