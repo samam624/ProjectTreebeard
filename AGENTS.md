@@ -45,24 +45,16 @@ Rules:
 5. Field notes carry the same rule: `swd_accessible` and `physical_state` are MUTABLE PHYSICAL
    STATE, not history.
 
-## Repository layout (Project Treebeard, reorganized 2026-08-29)
+## Where things are
 
-This repo was renamed from `MSV2` to `ProjectTreebeard` and split by subsystem so each hardware
-generation and the shared receiver/backend are clearly separate:
+- [Target layout](docs/OPEN_WORK.md#target-layout): every top-level folder, what belongs in it, and
+  [where a new file goes](docs/OPEN_WORK.md#where-a-new-file-goes). Folders marked `NEW` do not exist yet.
+- [docs/CURRENT_BEHAVIOR.md](docs/CURRENT_BEHAVIOR.md): what the screen, probe LED and phone pages do now. Read it
+  before describing or changing a watering rule, alert or page, and update it in the same commit.
+- [docs/OPEN_WORK.md](docs/OPEN_WORK.md): what still needs fixing. Add a row there instead of starting a new list.
 
-- `MSV1/` -- the original 555-timer analog prototype (reference only; the paper predates this repo)
-- `MSV2/` -- the XIAO nRF52840 moisture probe (arduino/, docs/, scripts/)
-- `MSV3/` -- the E73-2G4M08S1C custom-PCB probe with FDC2214 sensing + solar harvesting
-  (arduino/, hardware/, docs/, scripts/, procurement/)
-- `DisplayCenter/` -- the shared ESP32-S3 receiver/display product that BOTH MSV2 and MSV3 probes
-  report to (arduino/, hardware/, docs/, scripts/, ui/, assets/, generated/)
-- `cloud/` -- the shared Supabase backend + Netlify-hosted PWA that serves all generations' data
-  (web/, supabase/, netlify.toml, docs/)
-- `docs/` (top level) and `scripts/` (top level) -- only genuinely cross-cutting material; anything
-  about one specific subsystem lives inside that subsystem's own `docs/`/`scripts/`, not here
-
-A file's location tells you what it's about -- check the owning subsystem's `docs/` before
-top-level `docs/` when researching something generation- or product-specific.
+A file's location tells you what it is about: check the owning folder's `docs/` (`MSV4/`, `MSV3/`,
+`DisplayCenter/`, `cloud/`) before the top-level `docs/`. The repo was called `MSV2` until 2026-08-29.
 
 ## Never deploy to Netlify unless the maintainer says so
 

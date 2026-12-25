@@ -120,24 +120,16 @@ With automatic learning turned off (`Setup`, plant, `More settings`), a plant ca
 
 Saving from the phone writes the same `ui.json` used by the display, so changes appear on the TFT immediately. This is the foundation for a later cloud-backed/native app; for now it keeps setup local, fast, and friend-friendly without app store or account setup.
 
-### Adaptive moisture calibration and alerts
+### Watering reminders and alerts
 
-With `cards[].moisture.auto` enabled, the receiver obtains a continuously learned range
-from the cloud instead of treating the configured `dry`/`wet` values as permanent. The
-backend gives equal time weight to five-minute history buckets, validates waterings using
-their pre-water, post-water, and retained dry-down readings, and combines all supported
-watering cycles from the trailing 21 days. New events contribute provisionally until
-later readings confirm that the rise persisted in soil.
+- **MSV4 probes:** the receiver works out water left and decides when to water, with or without internet. Each plant
+  uses a soil line (10 % unless changed) or a number of days. See [MSV4 soil reminders](docs/MSV4_LOCAL_WATER_LEFT.md).
+- **MSV2 and MSV3 probes:** with `cards[].moisture.auto` on, the receiver gets the plant's range from the cloud, which
+  learns the watering line from the pot's first waterings and then keeps it fixed. See
+  [how the percent is made](../cloud/docs/MOISTURE_PERCENT_RANGE_AND_FERTILIZER_2026-10-11.md). The model before it is
+  in [MSV2's calibration write-up](../MSV2/docs/MSV2_ADAPTIVE_MOISTURE_CALIBRATION.md).
 
-Moisture alert semantics are intentionally different from battery semantics:
-
-- `11-100%`: normal/accent color.
-- `1-10%`: steady yellow warning.
-- `0%`: red, flashing, and eligible for the receiver's watering buzzer.
-
-Battery keeps its own existing warning thresholds. See
-[Treebeard Adaptive Moisture Calibration](../MSV2/docs/MSV2_ADAPTIVE_MOISTURE_CALIBRATION.md) for the
-model, deployment, diagnostics, and reset behavior.
+What each card color, blink and sound means is in [what the system does now](../docs/CURRENT_BEHAVIOR.md#the-receivers-screen).
 
 The ESP32 also serves a web app manifest, service worker, and icon. After opening the app on your phone, use the browser's add-to-home-screen/install action if your browser offers it. Some browsers treat local `http://` device pages as shortcuts rather than full PWAs; the later cloud app will solve that with HTTPS. True remote monitoring still requires the cloud relay described in the product roadmap.
 

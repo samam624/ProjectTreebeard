@@ -9,12 +9,10 @@ runs, read [fleet.json](../MSV3/fleet.json), not this file.
 ## Order
 
 1. Hand off the parents' unit (H).
-2. Save and publish what already works (S), then the small fixes (F).
-3. Correct the documents that describe old behavior (D).
-4. Move files into the target layout, one folder per commit (M).
-5. Larger changes, after the parents' unit has run for a while (R).
+2. Move files into the target layout, one folder per commit (M). Not before the handoff, so no tool changes place on that day.
+3. Larger changes, after the parents' unit has run for a while (R).
 
-Do not start M until S1 is done. Several sessions share this checkout, and moving a file that has uncommitted edits is how work gets lost.
+Several sessions share this checkout. Before moving a file, check that nobody has uncommitted edits in it: that is how work gets lost.
 
 ## Open items
 
@@ -24,35 +22,11 @@ Do not start M until S1 is done. Several sessions share this checkout, and movin
 | --- | --- | --- |
 | H1 | Set up at the parents' house in the order given in [Moving a probe to another pot](../DisplayCenter/docs/MSV4_LOCAL_WATER_LEFT.md#moving-a-probe-to-another-pot) | Both cards show a believable water left the next day |
 
-### S. Works, but is not saved or not live
-
-| ID | What | Done when |
-| --- | --- | --- |
-| S1 + | The card redesign on both receivers and the probe LED change on all five boards are not committed | Both are on `main` |
-| S2 | Deploy the `receiver-snapshot` cloud function. Until then the hosted page can briefly show the wrong watering advice (fix in 0aa69ae) | The live version contains 0aa69ae |
-| S3 | Deploy the `plant-dashboard` cloud function. History still runs the same model three times per request (fix in a399202) | The live version contains a399202 |
-| S4 + | The hosted History page is behind the receiver's. A Netlify deploy costs credits, so do it once, when the maintainer asks | One deploy covers all waiting changes |
-
 ### F. Small fixes
 
 | ID | What | Where | Done when |
 | --- | --- | --- | --- |
-| F1 | A July battery debug block still prints about 40 times for every probe reading | Receiver sketch, "2026-07-28: temporary debug print" | It is off unless a debug flag is set at build time |
-| F2 | The battery saver test passes while simulating the measurement blink that was removed | [test_msv4_battery_saver.py](../MSV4/scripts/test_msv4_battery_saver.py), the simulated `led` | The simulated LED follows the water-only rule in `WaterStatus.h` |
-| F3 | 32 test files never run on GitHub | [portfolio-checks.yml](../.github/workflows/portfolio-checks.yml) | The [16 that passed here](#tests-to-add-to-github) run on every push |
-| F4 | Unused functions: `setSoundVolumeLocal()`, `lfclkRunning()` | Receiver sketch, MSV4 bring-up sketch | Removed |
-| F5 + | Backlight test pages marked temporary since 2026-12-11 | Receiver sketch, `/backlight-probe` and `/backlight-test` | Removed, once the maintainer says the screen stripes are settled |
-
-### D. Documents that are wrong today
-
-| ID | File | Problem |
-| --- | --- | --- |
-| D1 | [AGENTS.md](../AGENTS.md) and [CLAUDE.md](../CLAUDE.md) | The layout section leaves out `MSV4/`, `hardware/`, `data/` and `dumps/`. Replace it with a link to the layout below |
-| D2 | [DisplayCenter/README.md](../DisplayCenter/README.md), "Adaptive moisture calibration and alerts" | Describes the older cloud-learned range as how every card works. MSV4 cards use the receiver's own water-left rule |
-| D3 | [MSV4/README.md](../MSV4/README.md) | Sends readers to the main README for board locations. Should be `fleet.json` |
-| D4 | [msv4_slope_rule.py](../MSV4/scripts/msv4_slope_rule.py) | Says it is the rule the displays run. It is the previous rule, kept to build test data and for replays |
-| D5 | New: `docs/CURRENT_BEHAVIOR.md` | One page on what the screen, probe LED, phone page and hosted page do now. The software match for `fleet.json` |
-| D6 + | [STATUS_HANDOFF.md](STATUS_HANDOFF.md) | 2,758 lines whose top says it is current as of 2026-09-19. Mark it as history and move it to `docs/archive/` |
+| F5 | Backlight test pages marked temporary since 2026-12-11 | Receiver sketch, `/backlight-probe` and `/backlight-test` | Removed, once the maintainer says the screen stripes are settled |
 
 ### M. File moves
 
@@ -70,7 +44,7 @@ Do not start M until S1 is done. Several sessions share this checkout, and movin
 | ID | What | Why |
 | --- | --- | --- |
 | R1 | Give the days timer its own file, `WaterTimer.h`, and remove the old drying-speed rule from the receiver | The timer still runs the whole old rule ([SlopeLocal.h](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/SlopeLocal.h), the call to `slopeStatus`) to get one number |
-| R2 | Send the receiver's verdict and water left as their own fields | They now travel hidden inside a made-up dry/wet range, which is what caused S2 |
+| R2 | Send the receiver's verdict and water left as their own fields | They now travel hidden inside a made-up dry/wet range, which is how the hosted page came to show the wrong watering advice (fixed in 0aa69ae) |
 | R3 | Trim the drying-speed data the cloud sends to the page | The current chart reads only the time and the ratio. Codex measured 67 to 69 % smaller. Check older receivers first |
 | R4 | Split the 12,600-line receiver sketch into the modules below | Start with the watering code and the packet decoder, which already have tests |
 | R5 | Make `DisplayCenter/ui/` the source of the phone page | The page is 3,000 lines inside a C++ header, and the hosted copy is cut out of it by text markers |
@@ -84,11 +58,11 @@ ProjectTreebeard/
 ├── README.md  AGENTS.md  CLAUDE.md
 ├── docs/                      whole-project documents only
 │   ├── OPEN_WORK.md           this file
-│   ├── CURRENT_BEHAVIOR.md    NEW, what the system does today
+│   ├── CURRENT_BEHAVIOR.md    what the system does today
 │   ├── KNOWN_ISSUES.md        traps, and the checks that prevent them
 │   ├── PRODUCT_ROADMAP.md
 │   ├── paper/  portfolio/
-│   └── archive/               NEW, finished handoffs and reviews
+│   └── archive/               finished handoffs and reviews
 ├── scripts/                   tools used by more than one generation (OTA, SWD)
 ├── hardware/altium/           shared part libraries, pump controller parts
 ├── data/sensor_logs/          recorded readings and their plots
@@ -170,16 +144,10 @@ The Arduino build only compiles subfolders that sit under `src/`, so modules go 
 
 **Leave alone:** MSV3 recovery tools and signed releases, the update safety checks, database migrations, and support for older probes' packets.
 
-## Tests to add to GitHub
+## Tests not on GitHub
 
-These 16 passed on the maintainer's Windows PC on 2026-12-25. They have not been tried on Linux, which is what GitHub uses.
-
-- `DisplayCenter/scripts/`: `verify_battery_curve_sync`, `verify_bench_packet_abi`, `verify_msv3_capless_policy`, `verify_msv3_temperature_compensation`,
-  `verify_msv4_history_decode`, `verify_msv4_packet_abi`, `verify_quiet_hours`, `verify_receiver_cloud_recovery`, `verify_receiver_moisture_filter`, `verify_touch_input`
-- `cloud/scripts/`: `verify_history_downsampling`, `verify_supabase_migrations`
-- `MSV4/scripts/`: `test_msv4_battery_saver` (after F2), `test_msv4_ble_ota`, `test_msv4_adc_zero`, `test_msv4_water_blink`
-
-The other 16 were not run in this check. Some need hardware, a signing key or a live cloud account and should stay manual.
+16 test files are not in [the workflow](../.github/workflows/portfolio-checks.yml) and were not run in the 2026-12-25 check. Some need
+hardware, a signing key or a live cloud account and should stay manual.
 
 ## Where each MSV4 script goes
 
@@ -201,6 +169,16 @@ Two imports to fix during M1: `test_msv4_spectrum_fit.py` is a test that four re
 
 ## Done
 
+- 2026-12-25: the hosted app has the receiver's new cards and History, both built from the receiver page (906b510, Netlify deploy `6b2e2e25`).
+  Opened on a linked browser. Linking a new phone by QR code was tested only against a stand-in for the cloud.
+- 2026-12-25: `receiver-snapshot` and `plant-dashboard` run the code in this repo, and an upload from a receiver was stored afterwards.
+- 2026-12-25: the card redesign and the water-only probe LED are on `main` (90787a7, e18e81d).
+- 2026-12-25: the 16 tests that passed on Windows run on GitHub too, plus a check that the packed phone page is up to date.
+- 2026-12-25: the battery debug print is off unless built with `-DebugReadings`, and two unused functions are gone. In the code only: no
+  receiver has been flashed with it.
+- 2026-12-25: the battery saver test follows the water-only LED rule.
+- 2026-12-25: documents corrected: layout section, receiver and MSV4 READMEs, the header of `msv4_slope_rule.py`,
+  [CURRENT_BEHAVIOR.md](CURRENT_BEHAVIOR.md) added, status handoff moved to the archive.
 - 2026-12-25: the parents' receiver heard both handoff probes and showed both out of the soil. Not tried in soil on this build.
 - 2026-12-24, on both receivers since 2026-12-25: a missed first day no longer leaves a card at 100 % (3ecf347).
 - 2026-12-24, on both receivers since 2026-12-25: soil that dries slowly is no longer taken for a pulled probe (3ecf347).

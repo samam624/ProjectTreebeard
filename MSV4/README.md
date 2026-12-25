@@ -2,7 +2,7 @@
 
 The current probe generation. It measures the soil's impedance with a lock-in front end at eight
 frequencies, carries a soil-temperature sensor at the tip, and charges from a 2 V solar panel. See
-the [main README](../README.md#status-and-next-steps) for where each board is now.
+[`fleet.json`](../MSV3/fleet.json) (`msv4_boards`) for where each board is and what it runs now.
 
 | | |
 | --- | --- |

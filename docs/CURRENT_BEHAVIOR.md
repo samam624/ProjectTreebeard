@@ -1,0 +1,77 @@
+# What the system does now
+
+Checked against the code on 2026-12-25. When behavior changes, change this page in the same commit. For where each probe is, how it is
+powered and which firmware it runs, read [fleet.json](../MSV3/fleet.json).
+
+## When a plant needs water
+
+**MSV4 probes: the receiver decides**, with or without internet. Each plant uses one of two reminders, set on the receiver's phone page
+under Setup, plant, Watering reminders:
+
+| Reminder | WATER NOW when | Starting value |
+| --- | --- | --- |
+| Soil moisture | water left falls to the plant's line | 10 % (can be 5 to 60 %) |
+| Number of days | that many days have passed since the last detected watering, or since the probe went into the pot | 10 days (can be 1 to 60) |
+
+- **Water left** is an electrical estimate, not percent water by weight. 100 % is how wet this pot usually settles after a watering: the
+  median of its last three.
+- **A watering or rain** is a drop in soil resistance to under 60 % of its highest value in the last 24 hours. At most one counts per day,
+  and none in a probe's first day in soil.
+- **WATER NOW ends** at a watering, or when water left climbs 10 points above the line.
+- **OVERDUE** starts 48 hours after WATER NOW, for both reminders.
+- The days reminder still spots waterings with the older drying-speed rule, so the two can disagree about a small watering (R1 in
+  [open work](OPEN_WORK.md)).
+- **After moving a probe to another pot**, tap **Learn this pot again**. The receiver cannot tell a new pot from a watering by itself.
+
+Details, limits and test results: [MSV4 soil reminders](../DisplayCenter/docs/MSV4_LOCAL_WATER_LEFT.md). Code:
+[WaterLeft.h](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/WaterLeft.h).
+
+**MSV2 and MSV3 probes: the cloud decides.** It learns the watering line from the pot's first waterings and then keeps it fixed until a
+calibration reset. The receiver shows the last answer it got. Code: [region.ts](../cloud/supabase/functions/receiver-snapshot/region.ts).
+
+## The receiver's screen
+
+| The card shows | It means |
+| --- | --- |
+| 62 % water left | MSV4 probe, soil reminder. Older probes say "moisture" |
+| 4 days left | The plant is on the days reminder |
+| Water now, yellow | Time to water |
+| Water now, red and blinking | Overdue |
+| Learning | The receiver does not know this pot yet |
+| Not in soil | An MSV4 probe is in air |
+| Uncertain | The probe was disturbed. Clears at the next watering |
+| No reading | The last good reading is older than the receiver's limit, 65 minutes by default |
+| Waiting | Nothing heard since the receiver started |
+
+- Tap a card to see the probe's own numbers. Hold anywhere to open the brightness window.
+- The battery symbol is yellow below 50 % and red below 25 %.
+- **Sound:** the chime plays when a plant becomes overdue, then every hour until it is watered. It does not play at WATER NOW.
+- **Quiet hours:** no sound from 8 pm to 10 am, US Pacific time. An alert that comes due overnight plays at 10 am. Without a clock the
+  receiver stays silent.
+
+## The MSV4 probe
+
+- It measures, sends one report and sleeps, every 10 minutes. Below 3500 mV it does so every 30 minutes, and refuses Bluetooth updates.
+- **The LED means one thing: this plant needs water.** It blinks in groups of three, about every 15 seconds, for WATER NOW and OVERDUE.
+  The only other light is one short flash when the probe starts.
+- The probe does not decide this. The receiver tells it, and the probe believes an answer for about an hour without hearing it again.
+- The LED stays dark from 10 pm to 8 am Pacific time, and whenever the battery is at or below 3800 mV.
+
+Code: [WaterStatus.h](../MSV4/arduino/MSV4_Moisture_BLE_Sleep/WaterStatus.h).
+
+## The phone pages
+
+| Page | Address | What it is for |
+| --- | --- | --- |
+| Receiver page | The receiver's own address, on the same WiFi | Status, History, Setup and Diagnostics |
+| Hosted app | [msv2-plants.netlify.app](https://msv2-plants.netlify.app) | Plants and History, from anywhere. No settings |
+
+- The hosted app is built from the receiver page's Status and History tabs, so its cards follow the same rules. It shows the receiver's
+  answer from the last upload.
+- A phone is linked to one household at a time. Scanning another receiver's QR code switches it.
+- A change to the receiver page reaches the hosted app only after a rebuild and a Netlify deploy. See the [cloud README](../cloud/README.md).
+
+## Without internet
+
+The receiver keeps hearing probes, updating MSV4 cards, deciding when to water and telling the probes. Readings wait on the receiver and are
+uploaded later. History charts need the cloud, on both pages.

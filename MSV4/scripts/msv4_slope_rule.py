@@ -1,4 +1,8 @@
-"""The slope water-now rule as the displays run it: reference for receiver-snapshot slope.ts (2026-12-08).
+"""The previous WATER NOW rule (drying speed, 2026-12-08 to 2026-12-24): builds test data and runs replays.
+
+NOT what the displays run now. MSV4 cards use water left (DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/
+WaterLeft.h, DisplayCenter/docs/MSV4_LOCAL_WATER_LEFT.md). This stays the reference for receiver-snapshot slope.ts
+and the receiver's SlopeRule.h, which the days reminder still uses to spot waterings.
 
     python MSV4/scripts/msv4_slope_rule.py --export-parity cloud/supabase/functions/receiver-snapshot/fixtures
     python MSV4/scripts/msv4_slope_rule.py --show 10      # hour-by-hour verdicts on a sensor's raw cache
