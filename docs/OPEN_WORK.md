@@ -40,7 +40,7 @@ Do not start M until S1 is done. Several sessions share this checkout, and movin
 | F1 | A July battery debug block still prints about 40 times for every probe reading | Receiver sketch, "2026-07-28: temporary debug print" | It is off unless a debug flag is set at build time |
 | F2 | The battery saver test passes while simulating the measurement blink that was removed | [test_msv4_battery_saver.py](../MSV4/scripts/test_msv4_battery_saver.py), the simulated `led` | The simulated LED follows the water-only rule in `WaterStatus.h` |
 | F3 | 32 test files never run on GitHub | [portfolio-checks.yml](../.github/workflows/portfolio-checks.yml) | The [16 that passed here](#tests-to-add-to-github) run on every push |
-| F4 | Unused functions: `setSoundVolumeLocal()`, `lfclkRunning()`, `cardsBySensor()` | Receiver sketch, MSV4 bring-up sketch, `app.v29.js` | Removed. `test_dashboard_link.mjs` cuts the source at the name `cardsBySensor`, so change that test too |
+| F4 | Unused functions: `setSoundVolumeLocal()`, `lfclkRunning()` | Receiver sketch, MSV4 bring-up sketch | Removed |
 | F5 + | Backlight test pages marked temporary since 2026-12-11 | Receiver sketch, `/backlight-probe` and `/backlight-test` | Removed, once the maintainer says the screen stripes are settled |
 
 ### D. Documents that are wrong today

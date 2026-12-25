@@ -1,10 +1,11 @@
-const TREEBEARD_CACHE = "msv2-cloud-app-v29";
+// Named by cloud/scripts/build_dashboard_history.mjs after a hash of the whole app, so any change to it replaces
+// every cached file at once.
+const TREEBEARD_CACHE = "display-center-30b371a911";
 const TREEBEARD_ASSETS = [
   "/",
   "/index.html",
   "/manifest.webmanifest",
   "/app-icon.svg",
-  "/assets/app.v29.js",
   "/assets/jsQR-1.4.0.min.js",
   "/assets/plant_gifs/cactus_cluster.gif",
   "/assets/plant_gifs/cup_plant.gif",
@@ -19,11 +20,12 @@ const TREEBEARD_ASSETS = [
   "/assets/plant_gifs/color_round_pot.gif",
   "/assets/plant_gifs/color_vine_pot.gif",
   "/assets/plant_gifs/color_zigzag_pot.gif",
-  // @@HISTORY_ASSETS_BEGIN (written by cloud/scripts/build_dashboard_history.mjs)
+  // @@GENERATED_ASSETS_BEGIN (written by cloud/scripts/build_dashboard_history.mjs)
   "/history.html",
-  "/assets/history.47bbed6602.css",
-  "/assets/history.47bbed6602.js",
-  // @@HISTORY_ASSETS_END
+  "/assets/history.30b371a911.css",
+  "/assets/history.30b371a911.js",
+  "/assets/plants.30b371a911.js",
+  // @@GENERATED_ASSETS_END
 ];
 
 self.addEventListener("install", (event) => {
@@ -35,13 +37,6 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches.keys().then((keys) =>
       Promise.all(keys.filter((key) => key !== TREEBEARD_CACHE).map((key) => caches.delete(key)))
-    ).then(() => caches.open(TREEBEARD_CACHE)).then((cache) =>
-      // The History assets are content-hashed (cloud/scripts/build_dashboard_history.mjs), so a new
-      // History build does not change the cache name; drop the superseded copies here instead.
-      cache.keys().then((requests) => Promise.all(requests
-        .filter((request) => /^\/assets\/history\.[0-9a-f]+\.(js|css)$/.test(new URL(request.url).pathname) &&
-          !TREEBEARD_ASSETS.includes(new URL(request.url).pathname))
-        .map((request) => cache.delete(request))))
     )
   );
   self.clients.claim();

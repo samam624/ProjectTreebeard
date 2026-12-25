@@ -49,17 +49,17 @@ def main() -> None:
     for phrase, reason in forbidden.items():
         require(phrase not in readme, reason)
 
-    # The version comes from the HTML, so a dashboard release does not have to edit this check (it
-    # required v23 after v24 shipped, 2026-12-08 review); what must hold is that the three agree.
-    versions = re.findall(r'src="assets/app\.v(\d+)\.js"', dashboard_html)
-    require(len(versions) == 1, f"HTML must load exactly one versioned dashboard app, found {len(versions)}")
-    version = versions[0]
-    bundle = ROOT / "cloud" / "web" / "plant-dashboard" / "assets" / f"app.v{version}.js"
-    require(bundle.is_file(), f"the HTML loads app.v{version}.js, which does not exist")
-    require(f'"msv2-cloud-app-v{version}"' in service_worker, f"service-worker cache name must be msv2-cloud-app-v{version}")
-    require(f'"/assets/app.v{version}.js"' in service_worker, f"service worker must cache /assets/app.v{version}.js")
-    stale = sorted(set(re.findall(r"app\.v(\d+)\.js", service_worker)) - {version})
-    require(not stale, f"service worker still caches app v{', v'.join(stale)}")
+    # The hash comes from the HTML, so a dashboard release does not have to edit this check; what must
+    # hold is that the page, the files it loads and the service worker agree.
+    revs = re.findall(r'src="assets/plants\.([0-9a-f]+)\.js"', dashboard_html)
+    require(len(revs) == 1, f"HTML must load exactly one plants.<rev>.js, found {len(revs)}")
+    rev = revs[0]
+    require(f'"display-center-{rev}"' in service_worker, f"service-worker cache name must be display-center-{rev}")
+    for name in (f"plants.{rev}.js", f"history.{rev}.js", f"history.{rev}.css"):
+        require((ROOT / "cloud" / "web" / "plant-dashboard" / "assets" / name).is_file(), f"{name} does not exist")
+        require(f'"/assets/{name}"' in service_worker, f"service worker must cache /assets/{name}")
+    stale = sorted(set(re.findall(r"(?:plants|history)\.([0-9a-f]+)\.", service_worker)) - {rev})
+    require(not stale, f"service worker still caches {', '.join(stale)}")
     require("representative synthetic data, not live measurements" in dashboard_html, "demo must disclose synthetic data")
 
     print("PASS portfolio claims, evidence paths and dashboard asset versions are consistent")

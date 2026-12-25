@@ -14,10 +14,13 @@ const cardUi = (await readFile(join(repoRoot, "arduino", "Treebeard_ESP32_Displa
 const localApp = await readFile(join(repoRoot, "arduino", "Treebeard_ESP32_Display_Runtime", "MobileAppPage.h"), "utf8");
 const dashboardHtml = await readFile(join(cloudRoot, "web", "plant-dashboard", "index.html"), "utf8");
 const serviceWorker = await readFile(join(cloudRoot, "web", "plant-dashboard", "sw.js"), "utf8");
-const appMatch = dashboardHtml.match(/src="assets\/(app\.v(\d+)\.js)"/);
-assert.ok(appMatch, "Dashboard HTML must reference a versioned app.vN.js bundle.");
+// The hosted Plants page carries a copy of the receiver page's own card code (cloud/scripts/build_dashboard_history.mjs),
+// so the two are compared to the firmware the same way.
+const appMatch = dashboardHtml.match(/src="assets\/(plants\.([0-9a-f]+)\.js)"/);
+assert.ok(appMatch, "Dashboard HTML must reference a content-hashed plants.<rev>.js bundle.");
 const appAsset = appMatch[1];
 const appVersion = appMatch[2];
+const dashboardCss = await readFile(join(cloudRoot, "web", "plant-dashboard", "assets", `history.${appVersion}.css`), "utf8");
 const cloudApp = await readFile(join(cloudRoot, "web", "plant-dashboard", "assets", appAsset), "utf8");
 
 // 2026-08-23: 0 is the watering-line inflection point - literally the driest a sensor has
@@ -64,16 +67,11 @@ assert.doesNotMatch(
   /clampInt\([^)]*,\s*0,\s*100\)/,
   "Firmware moisturePercent() must not clamp its lower bound to 0 - it needs to go negative.",
 );
-assert.doesNotMatch(
-  localApp.match(/const pct = \(value, dry, wet\) => \{[\s\S]*?\n {4}\};/)?.[0] ?? "",
-  /Math\.max\(0,/,
-  "Local app's pct() must not clamp its lower bound to 0 - it needs to go negative.",
-);
-assert.doesNotMatch(
-  cloudApp.match(/function percent\(value, dry, wet\) \{[\s\S]*?\n\}/)?.[0] ?? "",
-  /Math\.max\(0,/,
-  "Cloud app's percent() must not clamp its lower bound to 0 - it needs to go negative.",
-);
+for (const [label, source] of [["Local app", localApp], ["Cloud app", cloudApp]]) {
+  const pct = source.match(/const pct = \(value, dry, wet\) => \{[\s\S]*?\n {4}\};/)?.[0];
+  assert.ok(pct, `${label} must define pct().`);
+  assert.doesNotMatch(pct, /Math\.max\(0,/, `${label}'s pct() must not clamp its lower bound to 0 - it needs to go negative.`);
+}
 
 assert.match(
   firmware,
@@ -91,9 +89,7 @@ assert.match(
   "Moisture threshold changes must not silently alter battery colors.",
 );
 assert.ok(
-  localApp.includes('p <= MOISTURE_DANGER_PCT ? "danger" : p < MOISTURE_WATER_LINE_PCT ? "warn"') &&
-    cloudApp.includes("if (pct <= MOISTURE_DANGER_PCT) return \"danger\";") &&
-    cloudApp.includes("if (pct < MOISTURE_WATER_LINE_PCT) return \"warn\";"),
+  [localApp, cloudApp].every((source) => source.includes('p <= MOISTURE_DANGER_PCT ? "danger" : p < MOISTURE_WATER_LINE_PCT ? "warn"')),
   "Local and cloud web apps must use the same three-tier thresholds (0-100 normal, strictly-negative-above-danger warn, at-or-below-danger red).",
 );
 
@@ -124,12 +120,13 @@ for (const [label, source] of [["Local app", localApp], ["Cloud app", cloudApp]]
 // "overdue" is meant to be visually distinct from "just yellow".
 assert.ok(cardUi.includes("m.blinks && (millis() / 500) % 2 != 0 ? slot.mutedColor : m.tone"), "Firmware must still blink the danger state.");
 assert.ok(
-  localApp.includes("animation: moisture-flash") && dashboardHtml.includes("animation: moisture-flash"),
-  "Both web clients must visually flash the danger state (a CSS animation on .fill.danger / .bar.danger span), not just color it red.",
+  localApp.includes("animation: moisture-flash") && dashboardCss.includes("animation: moisture-flash") &&
+    dashboardHtml.includes(`href="assets/history.${appVersion}.css"`),
+  "Both web clients must visually flash the danger state (a CSS animation on .fill.danger), not just color it red.",
 );
 
 assert.ok(
-  serviceWorker.includes(`"msv2-cloud-app-v${appVersion}"`) &&
+  serviceWorker.includes(`"display-center-${appVersion}"`) &&
     serviceWorker.includes(`"/assets/${appAsset}"`),
   "Dashboard HTML and service-worker cache must reference the same cache-busted app version.",
 );

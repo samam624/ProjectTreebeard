@@ -16,7 +16,7 @@
 //                             (the receiver mints its own from its claim code; this page has none)
 
 const SHARE_API_BASE = "https://lyemomfpzkawqecpfufm.supabase.co/functions/v1/plant-dashboard";
-// Same storage as the Plants page (assets/app.vNN.js), so connecting there is enough.
+// Same storage as the Plants page (plants.js), so connecting there is enough.
 const HOUSEHOLD_TOKEN_KEY = "msv2.householdShareToken";
 const HOUSEHOLD_TOKEN_COOKIE = "msv2_share_token";
 const HISTORY_RECEIVER_KEY = "msv2.historyReceiverId";

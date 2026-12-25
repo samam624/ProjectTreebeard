@@ -12,10 +12,11 @@ dashboard.
 | **Tools** | [`scripts/`](scripts/): history export, replays of the moisture calibration, and checks |
 | **Write-ups** | [`docs/`](docs/) |
 
-The dashboard's **History** page (`history.html`) is generated, not hand-written: it is the
-receiver page's own History tab, copied out of `MobileAppPage.h` by
-[`scripts/build_dashboard_history.mjs`](scripts/build_dashboard_history.mjs). After changing a chart
-on the receiver, re-run that script (`--check` says whether it is needed). Every Netlify deploy uses
+Both dashboard pages are generated, not hand-written: **Plants** (`index.html`) uses the cards of the
+receiver page's own Status tab and **History** (`history.html`) is its History tab, copied out of
+`MobileAppPage.h` by [`scripts/build_dashboard_history.mjs`](scripts/build_dashboard_history.mjs). What only
+the hosted app needs, such as connecting a phone, is in [`scripts/dashboard_history/`](scripts/dashboard_history/).
+After changing either, re-run that script (`--check` says whether it is needed). Every Netlify deploy uses
 monthly credits, so test locally and deploy only when the maintainer asks for it:
 `netlify deploy --prod` from the repo root.
 

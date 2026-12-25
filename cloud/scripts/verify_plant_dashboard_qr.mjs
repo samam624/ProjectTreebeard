@@ -26,6 +26,7 @@ const edgeCandidates = [
 const contentTypes = new Map([
   [".html", "text/html; charset=utf-8"],
   [".js", "text/javascript; charset=utf-8"],
+  [".css", "text/css; charset=utf-8"],
   [".json", "application/json; charset=utf-8"],
   [".webmanifest", "application/manifest+json; charset=utf-8"],
   [".svg", "image/svg+xml"],
@@ -161,11 +162,11 @@ async function main() {
   const decoderLicense = await readFile(join(dashboardRoot, "assets", "jsQR-1.4.0.LICENSE.txt"), "utf8");
   const indexSource = await readFile(join(dashboardRoot, "index.html"), "utf8");
   const workerSource = await readFile(join(dashboardRoot, "sw.js"), "utf8");
-  const appMatch = indexSource.match(/src="assets\/(app\.v(\d+)\.js)"/);
-  assert.ok(appMatch, "HTML must reference a versioned app.vN.js bundle.");
+  const appMatch = indexSource.match(/src="assets\/(plants\.([0-9a-f]+)\.js)"/);
+  assert.ok(appMatch, "HTML must reference a content-hashed plants.<rev>.js bundle.");
   const appAsset = appMatch[1];
   const appVersion = appMatch[2];
-  const cacheName = `msv2-cloud-app-v${appVersion}`;
+  const cacheName = `display-center-${appVersion}`;
   const appSource = await readFile(join(dashboardRoot, "assets", appAsset), "utf8");
   const headerSource = await readFile(join(dashboardRoot, "_headers"), "utf8");
   const rootNetlifySource = await readFile(join(projectRoot, "netlify.toml"), "utf8");
@@ -380,13 +381,14 @@ async function main() {
 
     await command("Page.navigate", { url: `${pageUrl}?demo=1` });
     await waitFor(
-      "document.readyState === 'complete' && document.body.classList.contains('demo') && document.querySelectorAll('.plant').length === 4",
+      "document.readyState === 'complete' && document.body.classList.contains('demo') && document.querySelectorAll('.card').length === 4",
       "interactive portfolio demo",
       15000,
     );
     assert.equal(await evaluate("document.getElementById('connectPanel').hidden"), true, "Demo must not ask for pairing credentials.");
     assert.equal(await evaluate("document.getElementById('demoNotice').hidden"), false, "Demo must disclose that its readings are synthetic.");
-    assert.equal(await evaluate("document.getElementById('receivers').textContent.includes('DEMO-RECEIVER')"), true, "Demo receiver should render.");
+    assert.equal(await evaluate("document.getElementById('receivers').textContent.includes('Water now: Monstera')"), true, "Demo should show a plant that needs water.");
+    assert.equal(await evaluate("document.getElementById('pageTabs').hidden"), true, "Demo has no History page.");
     console.log("CHECK read-only portfolio demo rendered synthetic data without pairing");
 
     await command("Page.navigate", { url: pageUrl });

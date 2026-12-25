@@ -71,9 +71,10 @@ trigger a deploy any other way, unless the maintainer asks for that deploy in th
 conversation.** "Fix it", "push it", "ship it" or an earlier approval does not cover it: `git push` is
 free (the site has no GitHub link) and is a separate thing.
 
-When a change touches `cloud/web/plant-dashboard/`, or the receiver's History tab that its History page
-is generated from: regenerate, test locally, and say in the reply that the Netlify copy is
-not deployed yet. Let changes pile up so one deploy covers them all.
+Both hosted pages are generated from the receiver's phone page (`MobileAppPage.h`): Plants from its Status
+tab, History from its History tab. When a change touches those tabs, `cloud/scripts/dashboard_history/` or
+`cloud/web/plant-dashboard/`: run `node cloud/scripts/build_dashboard_history.mjs`, test locally, and say in
+the reply that the Netlify copy is not deployed yet. Let changes pile up so one deploy covers them all.
 
 ## MSV3 nRF52840 builds
 
