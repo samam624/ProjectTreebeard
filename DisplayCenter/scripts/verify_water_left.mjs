@@ -3,10 +3,11 @@
 // and with rain, heat, a pulled probe and a silent receiver added, and compares every hour: which soil, last watering,
 // the 100 % level and water left.  node DisplayCenter/scripts/verify_water_left.mjs   (g++ as verify_slope_local.mjs)
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { cxx, env } from "./slope_host_tools.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const functions = new URL("../../cloud/supabase/functions/", import.meta.url);
@@ -69,8 +70,6 @@ for (const cause of ["gap", "heat", "no evidence", "gradual drying"]) {
   cases.push({ name: cause, air: 15, rows });
 }
 
-const cxx = process.env.CXX ?? (existsSync("C:/msys64/ucrt64/bin/g++.exe") ? "C:/msys64/ucrt64/bin/g++.exe" : "g++");
-const env = { ...process.env, PATH: `C:/msys64/ucrt64/bin;${process.env.PATH}` };
 const exe = join(mkdtempSync(join(tmpdir(), "water-left-")), "water_left_replay.exe");
 execFileSync(cxx, ["-std=c++17", "-O2", "-Wall", "-Wextra", "-Werror", "-o", exe, join(here, "water_left_replay.cpp")], { stdio: "inherit", env });
 const input = cases.map((c, k) => [`case${k} ${c.rows.length} ${c.air} 10`,

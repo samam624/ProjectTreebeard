@@ -17,13 +17,23 @@ jobs:
           python-version: "3.12"
       - uses: actions/setup-node@v4
         with:
-          node-version: "22"
+          node-version: "24"
       - name: Check public claims and evidence paths
         run: python scripts/check_portfolio_claims.py
       - name: Check dashboard JavaScript syntax
         run: node cloud/scripts/test_dashboard_link.mjs
       - name: Verify moisture-alert parity checks
         run: node DisplayCenter/scripts/verify_moisture_alert_thresholds.mjs
+      - name: Check cloud calibration and compact uploads
+        run: |
+          node --test cloud/supabase/functions/*/*.test.ts
+          node cloud/scripts/test_receiver_water_left.mjs
+          node cloud/scripts/build_dashboard_history.mjs --check
+      - name: Replay receiver watering rules, timers and restarts
+        run: |
+          node DisplayCenter/scripts/verify_water_left.mjs
+          node DisplayCenter/scripts/verify_slope_local.mjs
+          node DisplayCenter/scripts/verify_slope_rule_cpp.mjs
       - name: Check export and progress regressions
         run: python scripts/test_review_regressions.py
       - name: Check the SWD flasher's contact gate and HEX parser

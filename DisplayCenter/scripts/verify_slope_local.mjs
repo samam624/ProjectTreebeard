@@ -5,14 +5,14 @@
 // Every scenario starts from an empty receiver, so each runs in its own process, a few at a time.
 //   node DisplayCenter/scripts/verify_slope_local.mjs [-v]
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdtempSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { availableParallelism, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { cxx, env } from "./slope_host_tools.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const cxx = process.env.CXX ?? (existsSync("C:/msys64/ucrt64/bin/g++.exe") ? "C:/msys64/ucrt64/bin/g++.exe" : "g++");
-const env = { ...process.env, PATH: `C:/msys64/ucrt64/bin;${process.env.PATH}` };
+
 const exe = join(mkdtempSync(join(tmpdir(), "slope-local-")), "slope_local_host_test.exe");
 execFileSync(cxx, ["-std=c++17", "-O2", "-Wall", "-Wextra", "-Werror", "-o", exe, join(here, "slope_local_host_test.cpp")],
   { stdio: "inherit", env });

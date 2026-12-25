@@ -8,23 +8,23 @@
 //   node DisplayCenter/scripts/verify_slope_rule_cpp.mjs --shard 0/4 one quarter of them (every record is in one)
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { availableParallelism, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { cxx, env } from "./slope_host_tools.mjs";
 import { autoAirCd, runBalance } from "../../cloud/supabase/functions/receiver-snapshot/water-balance.ts";
 import { applyWaterDays, DEFAULT_AIR_CD_PF, levelOf, SLOPE, slopeBounds, slopeHourly, slopeStatus, WATER_LEFT, WATER_TIMER } from "../../cloud/supabase/functions/receiver-snapshot/slope.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const fixtureDir = resolve(here, "../../cloud/supabase/functions/receiver-snapshot/fixtures");
-const cxx = process.env.CXX ?? (existsSync("C:/msys64/ucrt64/bin/g++.exe") ? "C:/msys64/ucrt64/bin/g++.exe" : "g++");
 const shardArg = process.argv.includes("--shard") ? process.argv[process.argv.indexOf("--shard") + 1] : null;
 let exe = process.env.SLOPE_RULE_HOST_EXE;
 if (!exe) {
   const work = mkdtempSync(join(tmpdir(), "slope-cpp-"));
   exe = join(work, process.platform === "win32" ? "slope_rule_host_test.exe" : "slope_rule_host_test");
   execFileSync(cxx, ["-std=c++17", "-O2", "-Wall", "-Wextra", "-Werror", "-Wno-unused-result", "-o", exe, join(here, "slope_rule_host_test.cpp")],
-    { stdio: "inherit", env: { ...process.env, PATH: `C:/msys64/ucrt64/bin;${process.env.PATH}` } });
+    { stdio: "inherit", env });
 }
 if (shardArg === null) {
   // The whole suite: the records dealt out to a few processes, all with the one build above.
@@ -218,7 +218,7 @@ for (const { name: file, cdAir, rows, cutStep } of cases) {
 }
 input += "END\n";
 
-const out = execFileSync(exe, { input, encoding: "utf8", maxBuffer: 512 * 1024 * 1024 }).trim().split(/\r?\n/);
+const out = execFileSync(exe, { input, env, encoding: "utf8", maxBuffer: 512 * 1024 * 1024 }).trim().split(/\r?\n/);
 assert.equal(out.length, expected.length, "one answer per question");
 const close = (a, b) => (a === null && b === null) || (a !== null && b !== null && Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b)));
 const n = (t) => (t === "NA" ? null : Number(t));

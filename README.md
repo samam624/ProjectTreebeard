@@ -6,15 +6,13 @@
 question: *does this plant need water?***
 
 Project Treebeard watches how the soil in a houseplant's pot dries out and gets watered again. A
-probe in the soil wakes about once a minute, takes a measurement, broadcasts it over Bluetooth LE
+probe in the soil wakes periodically, takes a measurement, broadcasts it over Bluetooth LE
 and goes back to sleep, running on a small battery charged by a solar panel. A receiver on a shelf
 hears every probe, shows each plant on a screen and uploads the history to a phone dashboard. Four
 probe generations, MSV1 to MSV4 ("moisture sensor version"), have been built since April 2026.
-**MSV4 is the final generation.** After a month in two weighed pots, its readings are good enough
-to decide when to water, and since December the receiver says "water now" for MSV4 probes from how
-fast the soil is drying rather than from a fixed level. Three MSV4 probes are now sealed for good
-and sharing one weighed pot at three depths, and the pump board that will do the watering has been
-ordered.
+**MSV4 is the final generation.** Its production firmware sends a fresh measurement every ten
+minutes. The receiver estimates how much water is left relative to the pot's wet level and alerts
+when that estimate reaches the plant's watering line.
 
 **Sam's role:** hardware architecture, Altium schematic and PCB design, hand assembly and rework,
 test planning, bench and field measurement, firmware requirements, and hardware validation.
@@ -88,11 +86,10 @@ flowchart LR
 ```
 
 Plant names, artwork, probe assignments and Wi-Fi are set up from a phone. The receiver keeps raw
-and filtered history and flags probes that have gone quiet. For MSV4 probes it says WATER NOW when
-the soil's drying has slowed to a fifth of its pace after the last watering; older probes keep a
-"water now" region learned from where that plant was actually watered. A receiver set up without
-internet runs the same rule itself, so a home with no Wi-Fi still gets the alert. Probes take signed
-firmware over Bluetooth without leaving their pots.
+and filtered history and flags probes that have gone quiet. For MSV4 probes the receiver decides
+when to show WATER NOW locally, even without Wi-Fi. Each card can use the soil estimate or a
+watering interval in days. Older probes keep a watering region learned from when that plant was
+actually watered. Probes take signed firmware over Bluetooth without leaving their pots.
 
 **Why it is harder than it sounds.** Two electrodes in soil give a number easily. A number that
 means "wet" or "dry" is another matter: the reading also moves with temperature, sunlight on the
@@ -253,8 +250,22 @@ board 3 reached at least 4.09 V. Its current draw has not been measured directly
 
 ## Deciding when to water
 
-A good moisture number is not yet an answer to "water now?". Three approaches were tried against
-the kitchen-scale record, and one is live.
+**Current MSV4 rule.** The receiver uses six hours of temperature-corrected resistance and
+capacitance readings to estimate water left. It learns a wet reference from settled readings
+after watering. A reading of 100% represents that pot's wet level. The default WATER NOW line
+is 10%. An alert becomes OVERDUE after 48 hours and clears on a detected watering or when
+the estimate rises at least ten percentage points above the line.
+[Receiver code](DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/WaterLeft.h) and
+[History calculation](cloud/supabase/functions/plant-dashboard/water-left-history.ts)
+
+**Moving a probe to a new pot.** Start the receiver and verify that it hears the probe. Place
+the probe in its new pot, use **Reset calibration** for that plant, then water thoroughly and
+leave the receiver on overnight. A move while the receiver is off can carry the old pot's wet
+reference into the new one. Starting in dry soil can teach the receiver a dry 100% level.
+
+### Earlier experiments
+
+The kitchen-scale record provided an independent check on three earlier approaches.
 
 - **A fixed level fails after a top-up.** The probe measures how much a watering adds correctly:
   across five Alocasia waterings, top-ups included, the rise matched the weighed share of a full
@@ -264,15 +275,13 @@ the kitchen-scale record, and one is live.
   cloud for a day. Replayed on the record, it said "water" one day after each Alocasia top-up
   because it had learned the watering routine, and that routine has since been judged
   overwatering.
-- **The rate of drying works.** After a watering the soil dries quickly, then slows as the easy
-  water is used up. The receiver takes the drying rate 84 hours after a watering as its reference
-  and says WATER NOW once the rate has stayed at or below a fifth of that for 12 hours, or 14 days
-  after the watering, whichever comes first. OVERDUE follows 48 hours later. The rule ignores the
-  size of the signal on purpose, because the size is the least reliable part of the whole system.
+- **The former drying-rate rule.** This experiment took the drying rate 84 hours after watering
+  as its reference. It triggered after 12 hours at or below a fifth of that rate, or after 14 days.
+  These results describe that earlier rule.
   Replayed on the Begonia, it fired on day 6.4 and day 6.6 of two cycles at nearly the same pot
   weight (1,105 and 1,118 g), about two and a half days before that plant was actually watered.
 
-**Where that sits against the plant.** The scale shows how fast the whole pot was losing water at
+**How those experimental alerts compared with plant water use.** The scale shows how fast the whole pot was losing water at
 the moment the probe fired. In the Begonia the plant's water use had dropped to 0.41-0.53 of its
 early rate: past the point where the FAO-56 irrigation guide says stress begins, well short of
 wilting. That is the slight underwatering this design aims for. In the larger, overwatered Alocasia
@@ -285,10 +294,9 @@ in both Begonia cycles). With the reference taken after that knee, the probe's s
 plant's matched: 0.47 against 0.46. In the Alocasia it never settles, so a probe in a big pot reports
 its own layer of soil rather than the whole pot.
 
-**Is depth the calibration?** The board has depth markings, and the idea is that pushing the probe
-deeper makes the alert come later. That is the open question. Since 2026-12-13 three sealed probes
-have been in one weighed pot with their tips at 7, 5 and 3 cm, with the pass and fail criteria
-written down before the data.
+**Does insertion depth change the alert?** The depth experiment compared three probe positions
+in a single weighed pot, with tips at 7, 5 and 3 cm. The test plan set the criteria before the
+first readings.
 
 Sources: [watering rules against the scale](MSV4/docs/MSV4_WATERING_MODEL_TEST_2026-12-07.md) ·
 [depth test plan](MSV4/docs/MSV4_SLOPE_DEPTH_TEST_PLAN_2026-12-08.md) ·
@@ -333,11 +341,9 @@ Problems that were measured to the bottom rather than patched around.
   against the record and rejected by about 5.7 sigma. These are two pots, not a calibrated accuracy specification.
   [Write-up](MSV4/docs/MSV4_R15_NOISE_SENSOR10_VS_11_2026-11-04.md) ·
   [First eight days](MSV4/docs/MSV4_MOISTURE_SLOPE_AND_THERMAL_FIT_2026-10-17.md)
-- **One watering rule, two places it runs.** The cloud and the receiver each run the WATER NOW
-  rule, the receiver for homes set up without internet. The receiver's C++ copy was checked against
-  the cloud's hour by hour, on 12 real records and 27 deliberately disturbed copies of them (probes
-  pulled out, knocked, left out for days): 33,360 hours and 14,823 answers, all matching.
-  [Write-up](MSV4/docs/MSV4_WATERING_MODEL_TEST_2026-12-07.md#slope-rule-on-the-receiver-2026-12-08-for-the-no-internet-setup)
+- **Water left on the receiver and in History.** A [replay test](DisplayCenter/scripts/verify_water_left.mjs)
+  compares the C++ and TypeScript calculations hour by hour. The two agreed on all 95,365 hours
+  in 100 recorded and simulated cases, including heat, rain, removal and lost readings.
 - **An outdoor probe against the weather.** The one MSV2 probe left outdoors was compared with a
   local rain gauge. Since the first rain in October, every rain of about 3 mm or more produced a
   wetting step (11 of 11), and every sizeable step but one fell during rain; the exception came in
