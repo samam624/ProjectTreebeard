@@ -75,6 +75,7 @@ struct File
     pos += n;
     return n;
   }
+  size_t size() const { return hostFiles[path].size(); }
   size_t write(const uint8_t* buf, size_t len)
   {
     if (hostPoweredOff) return len;

@@ -1,11 +1,14 @@
 // Read completed hourly aggregates from replay_water_left.py and run the
 // actual receiver update. Missing observations remain absent.
+// With --hours (verify_water_left.mjs): every hour's start, last watering, 100 % level and water left instead of alerts.
 #include "slope_local_host_stubs.h"
 #include "../arduino/Treebeard_ESP32_Display_Runtime/SlopeLocal.h"
 #include <iostream>
 
-int main()
+int main(int argc, char** argv)
 {
+  const bool each = argc > 1 && std::string(argv[1]) == "--hours";
+  std::cout.precision(10);
   using namespace slope_rule;
   std::string name;
   int count, line;
@@ -26,7 +29,8 @@ int main()
       auto& m = slot.water;
       const int lastAlert = m.alert;
       waterAdvance(m, slot, r, line);
-      if (m.alert >= 0 && m.alert != lastAlert)
+      if (each) std::cout << "\n" << r.hour << " " << m.start << " " << m.wet << " " << m.floor << " " << m.left;
+      else if (m.alert >= 0 && m.alert != lastAlert)
         std::cout << " " << m.alert << "/" << (m.alert - (m.wet >= 0 ? m.wet : m.start));
 
       // Only the preceding six hours enter the air check. Keep the same

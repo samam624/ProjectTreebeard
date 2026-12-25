@@ -83,7 +83,7 @@ assert.equal(api.msv4DieTempC({ moisture_scale: 1, raw_moisture_khz: 94 }), null
 assert.match(page, /lastHistoryRows = rows;\s*lastHistorySensor = Number\(sensor\);/);
 
 // ---- Reminder line: the card's setting, with the firmware's default, whatever the probe last reported ----
-const lineSource = page.slice(page.indexOf("const DEFAULT_REMINDER_LINE"), page.indexOf("const WATER_LEFT_STEP_TEXT"));
+const lineSource = page.slice(page.indexOf("const DEFAULT_REMINDER_LINE"), page.indexOf("function renderWaterLeftHistory"));
 const lineFor = (cards, sensor = 12) => new Function("config", lineSource + "return reminderLineFor;")({ cards })(sensor);
 const waterLeftHeader = await readFile(join(
   displayCenterRoot, "arduino", "Treebeard_ESP32_Display_Runtime", "WaterLeft.h"), "utf8");

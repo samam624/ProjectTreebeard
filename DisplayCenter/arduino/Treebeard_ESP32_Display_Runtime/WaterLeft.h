@@ -1,5 +1,15 @@
 // MSV4 soil reminders. Advance only on completed receiver hours. A partial
 // hour is a preview on a copy, so one packet cannot reset a stored alert.
+//
+// 2026-12-24 (maintainer: "i just want this to work with simple logic for a majority of real watering conditions"):
+//   1. The level is ln(Rsoil / soil C), temperature corrected: the median of the last six hours.
+//   2. A watering or rain: resistance under 60 % of its highest in the last day, as measured and corrected to 25 C,
+//      so heat alone never counts. At most one a day, and none in a probe's first day in soil.
+//   3. 100 % is the wettest settled level in the day after one; the median of the last three.
+//   4. WATER NOW at the line or below, until a watering or until water left is CLEAR points above the line.
+// Knocks and pushes are not told apart: they move the level until the next watering sets 100 % again. The version before
+// took them out by R x C, and took real rain out with them. plant-dashboard/water-left-history.ts draws the same
+// rule; verify_water_left.mjs compares the two. Record: cloud/docs/HISTORY_WATERING_LINES_2026-12-24.md
 #pragma once
 #include "SlopeRule.h"
 
@@ -7,49 +17,47 @@ namespace water_left {
 using namespace slope_rule;
 
 constexpr int DEFAULT_LINE = 10;
-constexpr double LARGE_FALL = 1.5;   // strong wetting, even across a short restart gap
-constexpr double DEPTH_LIMIT = 3.0;  // larger than the measured depth changes
+constexpr int DAY = 24;
+constexpr double WATERED_BELOW = 0.6;
+constexpr double CLEAR = 10;
+constexpr double SOAKED = 70;        // rain that leaves water left under this is too light to set 100 %
+constexpr double R_TEMP_K = 0.02;    // per C, only to tell water from heat
+constexpr double TEMP_K = 0.033;     // of ln(R / C) per C, and points per unit: slope.ts WATER_LEFT
+constexpr double SPAN = 4.25;
 inline int threshold(int line) { return line ? std::max(5, std::min(60, line)) : DEFAULT_LINE; }
 
-// No pointers in the LittleFS checkpoint. Windows match waterLeftHourly:
-// Three watering references and one six-hour display window.
-struct Reading {
-  double y = NA, product = NA, raw = NA;
-};
+// No pointers in the LittleFS checkpoint. One slot per hour of the last day (tips: three days); NAN = no reading.
 struct Memory {
-  int32_t hour = -1, start = -1, wet = -1, alert = -1, step = -100;
-  int32_t lastGood = -1, pending = -1;
-  double air = NA, floor = NA, left = NA, shift = 0;
-  Reading before;
-  WetReference reference;
-  double recent[6] = {};
-  int32_t recentAt[6] = {};
+  int32_t hour = -1, start = -1, wet = -1, alert = -1, lastGood = -1;
+  double air = NA, floor = NA, left = NA;
+  double refs[3] = {NA, NA, NA};     // settled level after each of the last three waterings, newest last
+  double vote = NA;                  // the latest watering's, while its day runs
+  double lastR = NA, lastR25 = NA;   // the latest reading, for a watering while the receiver was off
+  float y[DAY], r[DAY], r25[DAY];
+  float tips[B::CONTEXT_HOURS];      // soil hours only, for the existing sun/heat check
   uint8_t line = 0;
   bool outside = false, valid = false, needsWatering = false;
-  // Soil tip temperatures for the existing sun/heat check.
-  float tips[B::CONTEXT_HOURS] = {};
-  int32_t tipAt[B::CONTEXT_HOURS] = {};
+  Memory() {
+    for (float* a : {y, r, r25}) std::fill(a, a + DAY, NAN);
+    std::fill(tips, tips + B::CONTEXT_HOURS, NAN);
+  }
 };
 static_assert(sizeof(Memory) <= 1024, "keep the checkpoint small");
 
-inline double median(const double* a, int n) {
-  double copy[24];
-  if (!n || n > 24) return NA;
-  std::copy(a, a+n, copy);
-  std::sort(copy, copy+n);
-  return (copy[(n-1)/2] + copy[n/2]) / 2;
-}
+inline double percentOf(const Memory& m, double y) { return 100 * (1 - (y - m.floor) / SPAN); }
 
 inline void decide(Memory& m, int line) {
   if (m.line != line) {
     m.line = line;
     if (m.left > line) m.alert = -1;
   }
-  if (m.valid && m.alert < 0 && m.left <= line) m.alert = m.hour;
+  if (!m.valid) return;
+  if (m.alert >= 0 && m.left >= line + CLEAR) m.alert = -1;
+  if (m.alert < 0 && m.left <= line) m.alert = m.hour;
 }
 
-// The caller supplies the preceding six hours for the same dry-soil vs
-// air check used by the legacy model. No scan back to the last watering.
+// The caller supplies the preceding six hours for the dry-soil vs air
+// check used by the legacy model. No scan back to the last watering.
 inline void advance(Memory& m, const Row& r, bool outside, int line) {
   const int t = r.hour;
   if (t <= m.hour || !r.n) return;
@@ -61,79 +69,71 @@ inline void advance(Memory& m, const Row& r, bool outside, int line) {
     // dry returning soil as a fresh 100% reference.
     m.needsWatering = !outside;
   }
+  for (int h = std::max<int>(m.hour + 1, t - B::CONTEXT_HOURS + 1); h <= t; ++h) {
+    if (h < 0) continue;
+    m.tips[h % B::CONTEXT_HOURS] = NAN;
+    m.y[h % DAY] = m.r[h % DAY] = m.r25[h % DAY] = NAN;
+  }
   m.hour = t;
   m.outside = outside;
   m.valid = false;
   if (outside || !has(r.tip) || !(r.rsoil > 0)) return;
   const double c = r.csGiven ? r.cs : soilCapacitance(r.cd, r.cm, m.air);
   if (!(c > 0)) return;
-  Vec<double> temperatures;
-  for (int i = 0; i < B::CONTEXT_HOURS; ++i)
-    if (m.tipAt[i] > 0 && t - m.tipAt[i] < B::CONTEXT_HOURS) temperatures.push_back(m.tips[i]);
-  const bool hot = r.tip > B::HOT_ABS_C ||
-      (temperatures.size() >= 12 && r.tip - med(temperatures) > B::HOT_ABOVE_C);
-  // Keep the corrected curve through sun, as in waterLeftHourly. A hot
-  // observation cannot start a segment, prove a step or trigger an alert.
-  if (hot && (m.start < 0 || m.pending >= 0)) return;
-  if (!hot) {
-    m.tips[t % B::CONTEXT_HOURS] = r.tip;
-    m.tipAt[t % B::CONTEXT_HOURS] = t + 1;
-  }
+  Vec<double> tips;
+  for (float v : m.tips) if (std::isfinite(v)) tips.push_back(v);
+  // Sun on the pot: the level stays on the curve but starts no pot, teaches nothing and triggers nothing.
+  const bool hot = r.tip > B::HOT_ABS_C || (tips.size() >= 12 && r.tip - med(tips) > B::HOT_ABOVE_C);
+  if (hot && m.start < 0) return;
+  if (!hot) m.tips[t % B::CONTEXT_HOURS] = (float)r.tip;
   m.lastGood = t;
   if (m.start < 0) m.start = t;
 
-  const WaterLeftParams w;
-  const double raw = std::log(r.rsoil / c);
-  const Reading now{raw + w.tempK * (r.tip - 20), std::log(r.rsoil * c), raw};
-  const double dy = now.y - m.before.y;
-  const double drc = now.product - m.before.product;
-  const bool supported = !hot && has(m.before.product) && dy * (raw - m.before.raw) > 0;
-  // A suspected step is held out until the next usable hour. Compare
-  // across a short restart gap against the last pre-step measurement.
-  if (m.pending >= 0) {
-    const int k = m.pending;
-    m.pending = -1;
-    bool classified = false;
-    // The first day includes packing the blade into the mix. The recorded
-    // Dugtrio repack moved y by 0.35 within two hours of insertion.
-    if (supported && dy <= -w.step && (k - m.start >= 24 || m.needsWatering || dy <= -DEPTH_LIMIT) &&
-        (drc <= -w.rcSteady || dy <= -DEPTH_LIMIT)) {
-      m.needsWatering = false;
-      m.wet = k;
-      m.reference.beginWatering();
-      m.alert = -1;
-      m.left = has(m.floor) ? 100 * (1 - (now.y - m.shift - m.floor) / w.span) : 100;
-      classified = true;
-    } else if (supported && ((std::fabs(dy) >= w.step && std::fabs(drc) < w.rcSteady) ||
-                             (drc >= w.rcGap && dy >= w.gapDy))) {
-      m.shift += dy;
-      classified = true;
+  const double r25 = r.rsoil * std::max(0.25, 1 + R_TEMP_K * (r.tip - 25));
+  const int from = m.wet >= 0 ? m.wet + DAY : m.needsWatering ? m.start : m.start + DAY;
+  double high = m.lastR, high25 = m.lastR25;
+  for (int h = std::max(from, t - DAY + 1); h < t; ++h) {
+    if (!std::isfinite(m.r[h % DAY])) continue;
+    high = has(high) ? std::max(high, (double)m.r[h % DAY]) : m.r[h % DAY];
+    high25 = has(high25) ? std::max(high25, (double)m.r25[h % DAY]) : m.r25[h % DAY];
+  }
+  if (has(high) && r.rsoil < WATERED_BELOW * high && r25 < WATERED_BELOW * high25) {
+    m.wet = t;
+    m.alert = -1;
+    m.needsWatering = false;
+    m.vote = NA;
+    m.lastR = m.lastR25 = NA;
+  } else if (t >= from) {
+    m.lastR = r.rsoil;
+    m.lastR25 = r25;
+  }
+  m.y[t % DAY] = (float)(std::log(r.rsoil / c) + TEMP_K * (r.tip - 20));
+  m.r[t % DAY] = (float)r.rsoil;
+  m.r25[t % DAY] = (float)r25;
+  if (m.needsWatering) return;
+
+  Vec<double> recent;                // from the watering on: the hours before it were another level
+  for (int h = std::max(std::max(0, t - 5), (int)m.wet); h <= t; ++h)
+    if (std::isfinite(m.y[h % DAY])) recent.push_back(m.y[h % DAY]);
+  const double level = med(recent);
+  const int age = t - (m.wet >= 0 ? m.wet : m.start);
+  // The first six hours drain, so the first settled level is the median of hours 6 to 11.
+  if (!hot && age >= 11 && age < DAY && recent.size() >= 3) {
+    if (m.wet < 0) m.floor = has(m.floor) ? std::min(m.floor, level) : level;
+    else if (has(m.vote) ? level < m.vote : !has(m.floor) || percentOf(m, level) >= SOAKED) {
+      if (!has(m.vote)) { m.refs[0] = m.refs[1]; m.refs[1] = m.refs[2]; }
+      m.refs[2] = m.vote = level;
+      Vec<double> refs;
+      for (double v : m.refs) if (has(v)) refs.push_back(v);
+      m.floor = med(refs);
     }
-    if (classified) m.step = k;
-    m.before = now;
-    if (classified) return;
-  } else if (supported && std::fabs(dy) >= w.onset && (t - m.step >= w.refractoryH || dy <= -LARGE_FALL)) {
-    m.pending = t;
+  }
+  if (!has(m.floor)) {
+    if (m.wet >= 0) m.left = 100;
     return;
   }
-  m.before = now;
-  if (hot) m.before.product = NA;
-  const double z = now.y - m.shift;
-  m.recent[t % 6] = z;
-  m.recentAt[t % 6] = t + 1;
-  const int settledFrom = m.wet < 0 ? m.start : m.wet + w.settleH;
-  if (m.needsWatering) return;
-  if (!hot) m.reference.observe(z, m.wet < 0 ? -1 : t - m.wet, w, m.floor);
-  if (!has(m.floor)) return;
-  double shown[6];
-  int n = 0;
-  for (int j = 0; j < 6; ++j) {
-    const int at = m.recentAt[j] - 1;
-    if (at < std::max(0, std::max(t - 5, (int)m.wet))) continue;
-    shown[n++] = m.recent[j];
-  }
-  m.left = 100 * (1 - (median(shown, n) - m.floor) / w.span);
-  m.valid = !hot && t >= settledFrom && n >= 3;
+  m.left = percentOf(m, level);
+  m.valid = !hot && recent.size() >= 3 && (m.wet < 0 || age >= 6);
   decide(m, line);
 }
 

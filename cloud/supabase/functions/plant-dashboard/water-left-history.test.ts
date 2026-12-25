@@ -1,41 +1,29 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { waterLeftHistory } from "./water-left-history.ts";
-import type { BalanceRow } from "../receiver-snapshot/water-balance.ts";
+import { cycleMarks, waterLeftHistory, waterLeftOfRun } from "./water-left-history.ts";
+import { autoAirCd, type BalanceRow, runBalance } from "../receiver-snapshot/water-balance.ts";
 
 const H = 3600000;
 const fixture = (name: string) => {
   const dir = new URL("../receiver-snapshot/fixtures/", import.meta.url);
   const src = JSON.parse(readFileSync(new URL(`water-balance-${name}.json`, dir), "utf8"));
-  const ref = JSON.parse(readFileSync(new URL(`slope-${name}.json`, dir), "utf8"));
   const raw = { sensorId: 11, airCdPf: src.cdAir, balanceRows: src.rows.map((r: BalanceRow) =>
     [r.hour, r.n, r.open, r.y, r.cd, r.cm, r.rsoil, r.tip]) };
-  return { raw, ref, src, first: Math.min(...src.rows.map((r: BalanceRow) => r.hour)) };
+  return { raw, src };
 };
 
-test("history water left is the rule's own value on one scale, hour by hour (Python reference fixture)", async () => {
-  const { raw, ref, src, first } = fixture("sensor11");
+test("history water left is one scale per soil and ends on the card's number", () => {
+  const { raw, src } = fixture("sensor11");
+  const rule = waterLeftOfRun(runBalance(src.rows, src.cdAir ?? autoAirCd(src.rows)));
   const points = waterLeftHistory(raw, 0, Infinity);
-  // Hours the model holds as "paused (return)" are not drawn (as the drying chart).
-  const { runBalance } = await import("../receiver-snapshot/water-balance.ts");
-  const state = runBalance(src.rows, src.cdAir).state;
-  // The Begonia record is one segment: every hour is drawn against its last floor.
-  const floors = ref.floors as (number | null)[];
-  const final = floors.filter(f => f !== null).at(-1) as number;
-  assert.ok(floors.some(f => f !== null && f > final + 0.05), "the fixture's floor drops at least once");
-  const expected = (ref.left as (number | null)[]).flatMap((v, i) => v === null || state[i] === "paused (return)" ? [] :
-    [{ t: (first + i + 1) * H, v: v - 100 * ((floors[i] as number) - final) / ref.waterLeft.SPAN }]);
-  // The last point is the card's number.
-  assert.ok(Math.abs(expected.at(-1)!.v - (ref.left as (number | null)[]).filter(v => v !== null).at(-1)!) < 1e-9);
-  assert.equal(points.length, expected.length);
-  points.forEach((p, k) => {
-    assert.equal(p.t, expected[k].t);
-    assert.ok(Math.abs(p.v - expected[k].v) <= 0.05 + 1e-9, `${new Date(p.t).toISOString()}: ${p.v} vs ${expected[k].v}`);
-  });
-  // every step the rule classified is labelled on the first point after it
-  const labelled = points.flatMap(p => p.steps ?? []);
-  assert.deepEqual(labelled, (ref.events as [number, string, number][]).map(e => e[1]));
+  const floors = rule.floor.filter(f => f !== null) as number[];
+  assert.ok(new Set(floors).size > 1, "the fixture's 100 % level changes at least once");
+  assert.ok(Math.abs(points.at(-1)!.v - (rule.left.at(-1) as number)) <= 0.05 + 1e-9);
+  // One scale: a point's distance from the last one is its level's, whatever counted as 100 % at the time.
+  const levels = rule.level.filter((y, i) => y !== null && rule.stretch[i] === rule.stretch.at(-1)) as number[];
+  assert.equal(points.length, levels.length);
+  points.forEach((p, k) => assert.ok(Math.abs(p.v - points.at(-1)!.v - 100 * (levels.at(-1)! - levels[k]) / 4.25) <= 0.1 + 1e-9));
 });
 
 test("history water left clips to the window and to completed hours", () => {
@@ -52,8 +40,7 @@ test("history water left clips to the window and to completed hours", () => {
 });
 
 test("Board 5's heat excursion stays in Water Left history without starting a step or cycle", async () => {
-  const { cycleMarks } = await import("./water-left-history.ts");
-  const { balanceRowsFrom, runBalance } = await import("../receiver-snapshot/water-balance.ts");
+  const { balanceRowsFrom } = await import("../receiver-snapshot/water-balance.ts");
   const first = Date.parse("2026-12-15T19:00:00Z") / H;
   // Stable in-soil history before the measured Board 5 hours, December 16 from 9 a.m. PST.
   const samples = [
@@ -75,45 +62,81 @@ test("Board 5's heat excursion stays in Water Left history without starting a st
   const since = (first + 25) * H;
   const points = waterLeftHistory(raw, since, Infinity);
   assert.deepEqual(points.map(p => p.t), [25, 26, 27, 28, 29, 30].map(i => (first + i) * H));
-  assert.ok(points.every(p => p.steps === undefined));
   assert.ok(points.at(-1)!.v < points[0].v);
   assert.deepEqual(cycleMarks(raw, since, Infinity).map(m => m.kind), ["in soil"]);
 });
 
-// The hours are the watering model's (where the rule's clock restarts); two sit an hour after the R/C step onset.
-test("cycle marks: the Begonia's four waterings and its insertion; a pushed-in blade is not a watering", async () => {
-  const { cycleMarks } = await import("./water-left-history.ts");
+test("cycle marks: the Begonia's four waterings and its insertion; only a hard push of the blade adds a line", async () => {
   const local = (t: number) => new Date(t).toLocaleString("sv-SE", { timeZone: "America/Los_Angeles" }).slice(5, 16);
   const begonia = cycleMarks(fixture("sensor11").raw, 0, Infinity);
   assert.deepEqual(begonia.filter(m => m.kind === "watering").map(m => local(m.t)),
-    ["10-18 14:00", "10-27 13:00", "11-05 15:00", "11-14 17:00"]);
+    ["10-18 13:00", "10-27 12:00", "11-05 15:00", "11-14 17:00"]);
   assert.ok(begonia.some(m => m.kind === "in soil"));
   // The push fixture carries soil C directly (a simulated record), so run it as slope.test.ts does.
-  const { cycleMarksOfRun } = await import("./water-left-history.ts");
-  const { runBalance } = await import("../receiver-snapshot/water-balance.ts");
   const src = JSON.parse(readFileSync(new URL("../receiver-snapshot/fixtures/water-balance-depth-push-s11-10-31-16.json", import.meta.url), "utf8"));
-  const pushed = cycleMarksOfRun(runBalance(src.rows, src.cdAir));
+  // It cuts the resistance to 59 %, as much as water would: accepted 2026-12-24 (bumps are not sorted out here).
+  const pushed = waterLeftOfRun(runBalance(src.rows, src.cdAir)).marks;
   assert.deepEqual(pushed.filter(m => m.kind === "watering").map(m => local(m.t)),
-    ["10-18 14:00", "10-27 13:00", "11-05 15:00", "11-14 17:00"]);
-  // A watering is only known once the hours after it exist, so the window reaches a day past the last one.
+    ["10-18 13:00", "10-27 12:00", "10-31 16:00", "11-05 15:00", "11-14 17:00"]);
   const window = cycleMarks(fixture("sensor11").raw, begonia[2].t, begonia[3].t + 24 * H);
   // The mark before the window leads, so the page can count days since it.
   assert.deepEqual(window, begonia.slice(1, 4));
 });
 
+// 2026-12-24 (maintainer: "why was this watering on unsealed not picked up anymore"): sensor 14's 12-11 line vanished
+// when its 12-23 23:55 watering was booked late. Every line must show in its own hour and never move or go away.
+test("cycle marks: a later watering never moves or removes an earlier line (sensor 14)", async () => {
+  const local = (t: number) => new Date(t).toLocaleString("sv-SE", { timeZone: "America/Los_Angeles" }).slice(5, 16);
+  const src = JSON.parse(readFileSync(new URL("../receiver-snapshot/fixtures/water-balance-late-watering-s14.json", import.meta.url), "utf8"));
+  const marksTo = (n: number) => waterLeftOfRun(runBalance(src.rows.slice(0, n), src.cdAir)).marks.map(m => `${m.kind} ${local(m.t)}`);
+  const all = marksTo(src.rows.length);
+  assert.deepEqual(all, ["in soil 12-04 22:00", "watering 12-11 18:00", "watering 12-24 00:00"]);
+  let shown: string[] = [];
+  for (let n = 1; n <= src.rows.length; n++) {
+    const now = marksTo(n);
+    assert.deepEqual(now.slice(0, shown.length), shown, `after ${n} rows`);
+    if (now.length > shown.length) assert.equal(now.at(-1)!.slice(-11), local(src.rows[n - 1].hour * H), "shown in its own hour");
+    shown = now;
+  }
+});
+
+test("cycle marks: water in a pour or in slow rain gets one line; heat, cold, air and more water the same day get none", async () => {
+  // Only what the rule reads. null = no readings that hour.
+  const marks = (r: (number | null)[], opts: { air?: number[]; tip?: number[] } = {}) => waterLeftOfRun({
+    first: 0, hours: r.map((rsoil, i) => ({ n: rsoil === null ? 0 : 6, rsoil, cs: 10, tip: rsoil === null ? null : opts.tip?.[i] ?? 20 })),
+    ctx: r.map((v, i) => opts.air?.includes(i) ? "air" : v === null ? "gap" : "soil"),
+  } as never).marks.filter(m => m.kind === "watering").map(m => m.t / H);
+  const dry = Array(30).fill(40000);
+  const wet = Array(60).fill(8000);
+  assert.deepEqual(marks([...dry, ...wet]), [30]);
+  assert.deepEqual(marks([...dry, 25000, 25000]), [], "not enough water");
+  assert.deepEqual(marks([...dry, 30000, 8000]), [31], "the pour began late in the hour before");
+  const rain = (hours: number) => Array.from({ length: hours }, (_, i) => 40000 * Math.exp(Math.log(8000 / 40000) * (i + 1) / hours));
+  for (const hours of [2, 6, 12, 24]) assert.equal(marks([...dry, ...rain(hours), ...wet]).length, 1, `${hours} h of rain`);
+  assert.deepEqual(marks([...dry, ...Array(40).fill(null), 8000]), [70], "the receiver was off");
+  assert.deepEqual(marks([...dry, 20000, 20000, 20000, ...wet]), [30], "a second pour the same day");
+  assert.deepEqual(marks([40000, 40000, ...wet]), [], "the first day in soil already has its line");
+  assert.deepEqual(marks([...dry, 130000, ...wet], { air: [30] }), [], "moved to a wet pot");
+  // A day-night swing of 30 C, in moist soil (3 %/C) and in very dry soil that does not follow it.
+  const tip = Array.from({ length: 240 }, (_, i) => 10 + 30 * Math.max(0, Math.sin(2 * Math.PI * i / 24)));
+  assert.deepEqual(marks(tip.map(t => 9000 * Math.exp(-0.03 * (t - 10))), { tip }), []);
+  assert.deepEqual(marks(tip.map(() => 70000), { tip }), []);
+});
+
 // 2026-12-15 (maintainer: "stranage single dots in the plots messing up scaling"): sensor 10 drew -63 % on 12-12 from
 // a soil-like hour while it sat on the bench between pots (the model held it as "paused (return)"). Real rows,
 // fixtures/water-left-stray-s10-12-12.json (sensor 10 from the Alocasia season to 12-13 12:00 PST).
-test("history water left leaves out hours the model holds as paused (return)", async () => {
+test("history water left leaves out a probe handled on the bench, and draws no line for it", () => {
   const src = JSON.parse(readFileSync(new URL("./fixtures/water-left-stray-s10-12-12.json", import.meta.url), "utf8"));
-  const { runBalance } = await import("../receiver-snapshot/water-balance.ts");
-  const { DEFAULT_AIR_CD_PF, waterLeftHourly } = await import("../receiver-snapshot/slope.ts");
-  const run = runBalance(src.rows, DEFAULT_AIR_CD_PF);
-  const left = waterLeftHourly(run).left;
-  const stray = run.state.flatMap((st, i) => st === "paused (return)" && left[i] !== null ? [i] : []);
-  assert.ok(stray.length > 0, "the rule computes a value on such an hour");
-  const raw = { sensorId: 10, airCdPf: DEFAULT_AIR_CD_PF, balanceRows: src.rows.map((r: BalanceRow) =>
+  const air = 23.7825, run = runBalance(src.rows, air), rule = waterLeftOfRun(run);
+  const stray = rule.stretch.flatMap((start, i) => start >= 0 && run.ctx.slice(start, start + 11).includes("air") ? [i] : []);
+  assert.ok(stray.length > 0, "the record has such an hour");
+  const raw = { sensorId: 10, airCdPf: air, balanceRows: src.rows.map((r: BalanceRow) =>
     [r.hour, r.n, r.open, r.y, r.cd, r.cm, r.rsoil, r.tip]) };
   const drawn = new Set(waterLeftHistory(raw, 0, Infinity).map(p => p.t));
-  for (const i of stray) assert.ok(!drawn.has((run.first + i + 1) * H), "History does not draw it");
+  const lines = new Set(cycleMarks(raw, 0, Infinity).map(m => m.t));
+  for (const i of stray) {
+    assert.ok(!drawn.has((run.first + i + 1) * H), "no point");
+    assert.ok(!lines.has((run.first + i) * H), "no line");
+  }
 });

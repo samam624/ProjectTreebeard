@@ -1808,12 +1808,6 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       return line ? Math.round(Math.max(5, Math.min(60, line))) : DEFAULT_REMINDER_LINE;
     }
 
-    const WATER_LEFT_STEP_TEXT = {
-      wetter: "wetter soil (a watering)",
-      depth: "blade depth changed (taken out)",
-      contact: "blade contact disturbed (taken out)",
-    };
-
     function renderWaterLeftHistory(series, isMsv4, from, until, markers) {
       $("historyWaterLeftSection").classList.toggle("hidden", !isMsv4);
       if (!isMsv4) return;
@@ -1822,9 +1816,8 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       $("historyReminderHelp").textContent = line == null
         ? "This plant is on a watering timer. Its reminder counts days since watering, not water left."
         : "The dashed line is the reminder. The receiver says WATER NOW at " + line + "% or less, and keeps saying it until watering. This chart can differ slightly from the card because it uses uploaded readings.";
-      const detail = (p) => (p.steps || []).map(k => WATER_LEFT_STEP_TEXT[k] || k).join(" · ");
       renderHistoryChart("WaterLeft", points, HISTORY_COLORS.water, "%", {
-        maxGapMs: 3600000, detail, markers, tank: true, tall: true, dayTicks: true,
+        maxGapMs: 3600000, markers, tank: true, tall: true, dayTicks: true,
         refLines: line == null ? [] : [{ v: line, label: "Reminder " + line + "%" }],
         emptyText: series == null ? "Water left is unavailable right now." : "No estimate yet. A new probe needs at least 12 hours in soil.",
       });

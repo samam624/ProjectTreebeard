@@ -146,77 +146,126 @@ static void scenarioWaterLeft()
   CHECK(water_left::status(m, 12, defaultLine).verdict == OK, "above the default threshold");
   m.left = 10;
   CHECK(water_left::status(m, 12, defaultLine).verdict == WATER_NOW, "default includes exactly 10 percent");
-  m = water_left::Memory{};
   Row r;
-  r.n = 6;
-  r.tip = 20;
-  r.csGiven = true;
-  r.cs = 10;
-  r.rsoil = 1000;
-  auto hour = [&](int t) { r.hour = t; water_left::advance(m, r, false, 20); };
+  auto start = [&]() {
+    m = water_left::Memory{};
+    r = Row{};
+    r.n = 6; r.tip = 20; r.csGiven = true; r.cs = 10; r.rsoil = 1000;
+  };
+  auto hour = [&](int t, int line = 20) { r.hour = t; water_left::advance(m, r, false, line); };
+  // Resistance that puts water left at a level, on a pot whose 100 % is 1000 ohm over 10 pF at 20 C.
+  auto at = [&](double left) { r.rsoil = 1000 * std::exp(4.25 * (1 - left / 100)); };
+
+  // A plain dry-down: the six-hour curve and the hour the reminder starts.
+  start();
   for (int t = 0; t < 24; ++t) hour(t);
   CHECK(m.left == 100 && m.alert < 0, "settled wet reference");
-  // Each observation moves less than the disturbance classifier's onset.
   for (int t = 24; t < 80; ++t) {
     r.rsoil = 1000 * std::exp(0.07 * (t - 23));
     hour(t);
     const double expected = 100 * (1 - 0.07 * (t - 25.5) / 4.25);
-    if (t >= 30) CHECK(std::fabs(m.left - expected) < 1e-6, "six-hour curve at %d", t);
+    if (t >= 30) CHECK(std::fabs(m.left - expected) < 1e-4, "six-hour curve at %d", t);
     if (t == 74) CHECK(m.alert < 0, "no early warning");
     if (t == 75) CHECK(m.alert == 75, "first hour at or below 20 percent");
   }
+  CHECK(m.wet < 0, "drying is not a watering");
   CHECK(water_left::status(m, 79, 5).verdict == OK, "lowering the line clears a premature alert");
   CHECK(water_left::status(m, 79, 20).verdict == WATER_NOW, "raising the line rechecks the current level");
-  const int first = m.alert;
   r.rsoil = 1000;
   hour(79);
-  CHECK(m.alert == first && m.pending < 0, "the same hour is never counted twice");
+  CHECK(m.alert == 79 && m.wet < 0, "the same hour is never counted twice");
+  // One wet hour is a watering: the card changes at once.
   hour(80);
-  CHECK(m.alert == first && m.wet < 0, "a single wet hour cannot cancel the alert");
-  hour(82);
-  CHECK(m.alert < 0 && m.wet == 80, "wetting confirmed across a lost hour");
+  CHECK(m.wet == 80 && m.alert < 0 && std::fabs(m.left - 100) < 1e-4, "a watering shows in its first hour");
   const double priorFloor = m.floor;
   r.rsoil = 1200;
-  for (int t = 83; t <= 90; ++t) hour(t);
-  CHECK(m.reference.used == 0 && m.floor == priorFloor, "drainage and five settled samples cannot vote");
+  for (int t = 81; t <= 90; ++t) hour(t);
+  CHECK(m.floor == priorFloor, "the first six hours drain and five samples cannot set 100 percent");
   hour(91);
-  CHECK(m.reference.used == 1 && std::fabs(m.floor - std::log(120.0)) < 1e-9, "first watering replaces insertion");
-  for (int t = 92; t <= 115; ++t) hour(t);
-  CHECK(m.reference.used == 1, "a long watering interval still contributes just one value");
-  r.hour = 116;
+  CHECK(std::fabs(m.floor - std::log(120.0)) < 1e-6, "the first watering replaces the insertion");
+  r.rsoil = 600;
+  hour(100);
+  CHECK(m.wet == 80, "nothing counts for a day after a watering");
+  r.rsoil = 1200;
+  for (int t = 101; t < 130; ++t) hour(t);
+  r.hour = 130;
   water_left::advance(m, r, true, 20);
-  CHECK(water_left::status(m, 116, 20).outOfSoil && !has(m.floor) && !m.reference.used, "air forgets the pot");
+  CHECK(water_left::status(m, 130, 20).outOfSoil && !has(m.floor) && m.wet < 0, "air forgets the pot");
 
-  m = water_left::Memory{};
-  for (int t = 0; t < 40; ++t) hour(t);
-  r.rsoil *= 2;
-  r.cs /= 2;
-  hour(40);
-  hour(41);
-  for (int t = 42; t < 55; ++t) hour(t);
-  CHECK(m.wet < 0 && std::fabs(m.left - 100) < 0.001, "a depth change is removed");
+  // Heat alone: resistance falls to 58 % while the soil warms 20 C. Corrected for heat it falls to 74 %.
+  start();
+  r.tip = 12;
+  for (int t = 0; t < 60; ++t) hour(t);
+  r.rsoil = 580;
+  r.tip = 32;
+  hour(60);
+  CHECK(m.wet < 0, "warming is not a watering");
+
+  // Rain on a pot at WATER NOW. A drizzle over a day counts like a pour.
+  start();
+  for (int t = 0; t < 30; ++t) hour(t);
+  at(8);
+  for (int t = 30; t < 60; ++t) hour(t);
+  CHECK(m.alert >= 0, "dry pot asks for water");
+  at(15);
+  for (int t = 60; t < 70; ++t) hour(t);
+  CHECK(m.alert >= 0 && m.wet < 0, "a few points up do not cancel WATER NOW");
+  for (int t = 70; t < 82; ++t) { at(15 + (95 - 15) * (t - 69) / 12.0); hour(t); }
+  CHECK(m.wet > 60 && m.alert < 0, "a 12 hour drizzle is a watering");
+  for (int t = 82; t < 110; ++t) hour(t);
+  CHECK(m.left > 90 && m.alert < 0, "soaked again (%.1f)", m.left);
+
+  // Light rain clears the reminder but does not become the pot's 100 percent.
+  start();
+  for (int t = 0; t < 30; ++t) hour(t);
+  at(8);
+  for (int t = 30; t < 60; ++t) hour(t);
+  at(50);
+  for (int t = 60; t < 90; ++t) hour(t);
+  CHECK(m.wet == 60 && m.alert < 0 && std::fabs(m.left - 50) < 0.1, "half soaked reads half full (%.1f)", m.left);
+  at(9);
+  for (int t = 90; t < 100; ++t) hour(t);
+  CHECK(m.alert >= 90 && m.alert < 100, "and the reminder comes back at the same dryness");
+
+  // Three waterings are kept, and the median of them is 100 percent.
+  start();
+  int t0 = 0;
+  for (; t0 < 30; ++t0) hour(t0);
+  auto cycle = [&](double left, double expected) {
+    at(10);
+    for (int k = 0; k < 30; ++k) hour(t0++);
+    at(left);
+    for (int k = 0; k < 30; ++k) hour(t0++);
+    CHECK(std::fabs(100 * (1 - (m.floor - std::log(100.0)) / 4.25) - expected) < 0.1, "reference after %.0f is %.1f, expected %.1f",
+          left, 100 * (1 - (m.floor - std::log(100.0)) / 4.25), expected);
+  };
+  cycle(100, 100);
+  cycle(90, 95);
+  cycle(110, 100);   // one extra-heavy watering does not move it
+  cycle(92, 92);     // the oldest leaves: the median of 90, 110 and 92
+  cycle(40, 92);     // too light to count
+
+  // A gap over three days may be another pot: no reminder until the next watering.
+  at(5);
+  t0 += 100;
+  for (int k = 0; k < 40; ++k) hour(t0++);
+  CHECK(m.needsWatering && m.alert < 0 && !has(m.floor), "a long silence waits for a watering");
+  at(100);
+  for (int k = 0; k < 14; ++k) hour(t0++);
+  CHECK(m.wet == t0 - 14 && has(m.floor) && m.left > 99, "then starts again");
   r.tip = NA;
-  hour(55);
+  hour(t0++);
   CHECK(!m.valid && m.alert < 0, "missing temperature cannot trigger");
-  r.tip = 20;
-  m = water_left::Memory{};
-  r.rsoil = 3900;
-  r.cs = 21;
-  hour(0); hour(1);
-  r.rsoil = 3000;
-  r.cs = 26;
-  hour(2); hour(3);
-  CHECK(m.wet < 0, "packing the blade after insertion is not a watering");
 
   fresh();
   for (int k = 0; k < 36; ++k) step(true);
   w = 1;
   for (int k = 0; k < 6 * 60; ++k) step(false);
-  const int at = slot()->water.hour;
+  const int lastHour = slot()->water.hour;
   const double floor = slot()->water.floor;
   CHECK(has(floor), "checkpoint has a wet reference");
   restart(0);
-  CHECK(slot()->water.hour == at && slot()->water.floor == floor, "checkpoint restored exactly");
+  CHECK(slot()->water.hour == lastHour && slot()->water.floor == floor, "checkpoint restored exactly");
   // A reset made before this pot's first hour, heard of only now: nothing to clear.
   const int kept = slot()->count;
   slopeRequestReset(SENSOR, 100);
@@ -242,34 +291,28 @@ static void scenarioWaterLeft()
   step(false);
   CHECK(has(slot()->water.floor), "repeated and older reset timestamps ignored");
 
-  // Save midway through the fourth watering, then finish the very same vote.
+  // Save partway through a watering's first day, then carry on exactly where it was.
   SlopeSlot saved = *slot();
-  auto& ref = saved.water.reference;
-  const WaterLeftParams params;
-  auto vote = [&](double z, double expected) {
-    ref.beginWatering();
-    for (int age = 0; age < 30; ++age)
-      ref.observe(age < 6 ? -10 : age == 7 ? 12 : z, age, params, saved.water.floor);
-    CHECK(saved.water.floor == expected, "rolling reference %.3f, expected %.3f", saved.water.floor, expected);
+  auto run = [&](water_left::Memory& x, int from, int to) {
+    for (int t = from; t < to; ++t) {
+      r = Row{};
+      r.hour = t; r.n = 6; r.tip = 20; r.csGiven = true; r.cs = 10;
+      r.rsoil = t < 60 ? 1000 * std::exp(0.05 * t) : 900 + t;
+      water_left::advance(x, r, false, 10);
+    }
   };
-  vote(4, 4);
-  vote(6, 5);
-  vote(1, 4);  // a single extra-heavy watering
-  ref.beginWatering();
-  for (int age = 6; age < 9; ++age) ref.observe(6, age, params, saved.water.floor);
-  CHECK(slopeSaveSlot(saved), "save three references plus partial fourth");
   saved.water = water_left::Memory{};
-  CHECK(slopeLoadSlot(SENSOR, saved) && ref.used == 3 && ref.count == 3, "restore references and pending samples");
-  for (int age = 9; age < 12; ++age) ref.observe(6, age, params, saved.water.floor);
-  CHECK(saved.water.floor == 6, "fourth vote evicts the oldest and the reference can rise");
-  vote(10, 6); // a single light watering
-  vote(4, 6);
-  vote(4, 4);  // a sustained change adapts in either direction
-  ref.beginWatering();
-  for (int age = 24; age < 48; ++age) ref.observe(12, age, params, saved.water.floor);
-  CHECK(!ref.count && saved.water.floor == 4, "missing the first day cannot teach a dry reference");
+  run(saved.water, 0, 73);
+  CHECK(saved.water.wet == 60 && has(saved.water.vote), "a watering whose level is still settling");
+  auto uninterrupted = saved.water;
+  CHECK(slopeSaveSlot(saved), "save it");
+  saved.water = water_left::Memory{};
+  CHECK(slopeLoadSlot(SENSOR, saved), "load it");
+  run(saved.water, 73, 140);
+  run(uninterrupted, 73, 140);
+  CHECK(!memcmp(&saved.water, &uninterrupted, sizeof(uninterrupted)), "a restart changes nothing");
 
-  // A V1 file retains its rows and reset marker, never its lifetime minimum.
+  // Files from the two older rules keep their rows and reset time, and are run through this rule again.
   char path[24];
   slopeSlotPath(SENSOR, path, sizeof(path));
   auto& bytes = hostFiles[path];
@@ -277,18 +320,20 @@ static void scenarioWaterLeft()
   memcpy(&head, bytes.data(), sizeof(head));
   const size_t rows = head.count * sizeof(SlopeHourRec);
   const size_t offset = sizeof(head) + rows;
-  head.flags = (head.flags & ~SLOPE_FILE_WATER_V2) | SLOPE_FILE_WATER_V1;
-  head.checksum = 0;
-  head.checksum = slopeChecksum((const uint8_t*)&head, sizeof(head)) ^ slopeChecksum(bytes.data()+sizeof(head), rows);
-  memcpy(bytes.data(), &head, sizeof(head));
-  bytes.resize(offset + 936 + 8);
-  const uint32_t checksum = slopeChecksum(bytes.data()+offset, 936) ^ saved.resetAt;
-  memcpy(bytes.data()+offset+936, &saved.resetAt, 4);
-  memcpy(bytes.data()+offset+940, &checksum, 4);
-  CHECK(slopeLoadSlot(SENSOR, saved) && saved.count == head.count && saved.resetAt == resetAt &&
-        !has(saved.water.floor) && !saved.water.reference.used, "V1 retained for replay");
+  for (const auto& [flag, size] : {std::pair<uint16_t, size_t>{SLOPE_FILE_WATER_V1, 936}, {SLOPE_FILE_WATER_V2, 872}}) {
+    head.flags = (head.flags & SLOPE_FILE_CDAIR_LEARNED) | flag;
+    head.checksum = 0;
+    head.checksum = slopeChecksum((const uint8_t*)&head, sizeof(head)) ^ slopeChecksum(bytes.data()+sizeof(head), rows);
+    memcpy(bytes.data(), &head, sizeof(head));
+    bytes.resize(offset + size + 8, 7);
+    const uint32_t checksum = slopeChecksum(bytes.data()+offset, size) ^ saved.resetAt;
+    memcpy(bytes.data()+offset+size, &saved.resetAt, 4);
+    memcpy(bytes.data()+offset+size+4, &checksum, 4);
+    CHECK(slopeLoadSlot(SENSOR, saved) && saved.count == head.count && saved.resetAt == resetAt &&
+          saved.water.hour < 0 && !has(saved.water.floor), "old file (%d bytes) kept for replay", (int)size);
+  }
   bytes.back() ^= 1;
-  CHECK(!slopeLoadSlot(SENSOR, saved), "V1 checksum still enforced");
+  CHECK(!slopeLoadSlot(SENSOR, saved), "an old file's checksum is still enforced");
 }
 
 static void scenarioSilence();
@@ -569,8 +614,8 @@ static void scenarioRestartAfterWatering()
 }
 
 // 2026-12-24 (maintainer: "i watered and it went up to yellow and then back down to red instead of up to 100%"): a
-// watering of an OVERDUE pot reads OK within the hour. If those readings do not last (a glitch), the alert comes back
-// with the hour it started and the last watering untouched, because nothing unconfirmed is stored.
+// watering of an OVERDUE pot reads OK within the hour. If those readings do not make up most of the hour (a glitch), the
+// alert comes back with the hour it started and the last watering untouched: only finished hours are stored.
 static void scenarioWateringShowsAtOnce()
 {
   fresh();
@@ -586,9 +631,9 @@ static void scenarioWateringShowsAtOnce()
   const double dry = w;
   w = 1.0;
   bool shown = false;
-  for (int k = 0; k < 4; k++) { step(false); if (slot()->answer.ready && slot()->verdict == slope_rule::OK) shown = true; }
-  CHECK(shown, "shows at once: wet readings read OK within 40 min, not %s", verdictName());
-  CHECK(slot()->alertHour == started && slot()->lastWateringHour == watered, "shows at once: nothing stored while unconfirmed");
+  for (int k = 0; k < 2; k++) { step(false); if (slot()->answer.ready && slot()->verdict == slope_rule::OK) shown = true; }
+  CHECK(shown, "shows at once: wet readings read OK within 20 min, not %s", verdictName());
+  CHECK(slot()->alertHour == started && slot()->lastWateringHour == watered, "shows at once: nothing stored before the hour ends");
   w = dry;
   for (int k = 0; k < 18; k++) step(false);
   CHECK(slot()->verdict == slope_rule::OVERDUE && slot()->alertHour == started && slot()->lastWateringHour == watered,

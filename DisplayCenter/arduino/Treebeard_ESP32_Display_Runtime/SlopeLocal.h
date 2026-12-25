@@ -95,7 +95,7 @@ struct SlopeClockFile
 
 constexpr uint16_t SLOPE_FILE_WATER_V1 = 0x0002;
 constexpr uint16_t SLOPE_FILE_WATER_V2 = 0x0004;
-constexpr size_t SLOPE_WATER_V1_BYTES = 936;  // original ESP32 checkpoint, including padding
+constexpr uint16_t SLOPE_FILE_WATER_V3 = 0x0008; // 2026-12-24: the simpler rule of WaterLeft.h
 struct SlopeSlot
 {
   water_left::Memory water;
@@ -220,25 +220,28 @@ static bool slopeLoadSlotFrom(const char* path, uint8_t sensorId, SlopeSlot& slo
   }
   water_left::Memory water;
   uint32_t resetAt = 0;
-  if (ok && (header.flags & SLOPE_FILE_WATER_V2))
+  if (ok && (header.flags & SLOPE_FILE_WATER_V3))
   {
     uint32_t sum;
     ok = file.read((uint8_t*)&water, sizeof(water)) == sizeof(water) &&
           file.read((uint8_t*)&resetAt, sizeof(resetAt)) == sizeof(resetAt) &&
           file.read((uint8_t*)&sum, sizeof(sum)) == sizeof(sum) &&
-          sum == (slopeChecksum((const uint8_t*)&water, sizeof(water)) ^ resetAt) &&
-          water.reference.count <= 12 && water.reference.used <= 3;
+          sum == (slopeChecksum((const uint8_t*)&water, sizeof(water)) ^ resetAt);
   }
-  else if (ok && (header.flags & SLOPE_FILE_WATER_V1))
+  else if (ok && (header.flags & (SLOPE_FILE_WATER_V1 | SLOPE_FILE_WATER_V2)))
   {
-    // Preserve the reset timestamp and validated hourly rows. Replay them
-    // once because the old lifetime minimum cannot recover individual cycles.
-    slope_rule::Vec<uint8_t> old(SLOPE_WATER_V1_BYTES);
-    uint32_t sum;
-    ok = file.read(old.data(), old.size()) == old.size() &&
-          file.read((uint8_t*)&resetAt, sizeof(resetAt)) == sizeof(resetAt) &&
-          file.read((uint8_t*)&sum, sizeof(sum)) == sizeof(sum) &&
-          sum == (slopeChecksum(old.data(), old.size()) ^ resetAt);
+    // An older rule's memory: keep only the reset time. The hourly rows are run through the current rule once.
+    const size_t used = sizeof(header) + (size_t)header.count * sizeof(SlopeHourRec) + sizeof(resetAt) + sizeof(uint32_t);
+    ok = file.size() > used && file.size() - used <= 1024;
+    if (ok)
+    {
+      slope_rule::Vec<uint8_t> old(file.size() - used);
+      uint32_t sum;
+      ok = file.read(old.data(), old.size()) == old.size() &&
+            file.read((uint8_t*)&resetAt, sizeof(resetAt)) == sizeof(resetAt) &&
+            file.read((uint8_t*)&sum, sizeof(sum)) == sizeof(sum) &&
+            sum == (slopeChecksum(old.data(), old.size()) ^ resetAt);
+    }
   }
   file.close();
   if (!ok) return false;
@@ -288,7 +291,7 @@ static bool slopeSaveSlot(const SlopeSlot& slot)
   header.alertHourPlus1 = slot.alertHour + 1;
   header.storedCdAir = slot.storedCdAir;
   header.flags = slot.cdAirLearned ? SLOPE_FILE_CDAIR_LEARNED : 0;
-  header.flags |= SLOPE_FILE_WATER_V2;
+  header.flags |= SLOPE_FILE_WATER_V3;
   const uint32_t sum = slopeChecksum((const uint8_t*)&slot.water, sizeof(slot.water)) ^ slot.resetAt;
   const size_t bytes = (size_t)slot.count * sizeof(SlopeHourRec);
   header.checksum = slopeChecksum((const uint8_t*)&header, sizeof(header)) ^ slopeChecksum((const uint8_t*)slot.rows, bytes);
@@ -673,26 +676,7 @@ static slope_rule::Status localWaterStatus(SlopeSlot& slot, int32_t nowHour,
   water_left::decide(m, line);
   if (oldLine != line) slot.dirty = true;
   auto view = m;
-  if (currentCount)
-  {
-    waterAdvance(view, slot, preview, line);
-    // Preview a large, unambiguous wetting immediately, even if the hour
-    // after it hasn't arrived. It cannot change the saved alert or clock.
-    if (view.pending == nowHour && preview.rsoil > 0 && has(preview.tip))
-    {
-      const double c = soilCapacitance(preview.cd, preview.cm, air);
-      if (c > 0) {
-        const double y = std::log(preview.rsoil / c) + WaterLeftParams{}.tempK * (preview.tip - 20);
-        const double dy = y - view.before.y;
-        if (dy <= -water_left::LARGE_FALL && (dy <= -water_left::DEPTH_LIMIT ||
-            (nowHour - view.start >= 24 && std::log(preview.rsoil*c) - view.before.product <= -WaterLeftParams{}.rcSteady))) {
-          view.wet = nowHour;
-          view.alert = -1;
-          view.left = has(view.floor) ? 100 * (1 - (y - view.shift - view.floor) / WaterLeftParams{}.span) : 100;
-        }
-      }
-    }
-  }
+  if (currentCount) waterAdvance(view, slot, preview, line);  // a watering shows at once, on the copy
   auto st = water_left::status(view, nowHour, line);
   st.cdAirDefault = !has(stored) && air == DEFAULT_AIR_CD_PF;
   return st;
