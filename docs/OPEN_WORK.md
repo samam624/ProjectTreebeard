@@ -27,6 +27,7 @@ Several sessions share this checkout. Before moving a file, check that nobody ha
 | ID | What | Where | Done when |
 | --- | --- | --- | --- |
 | F5 | Backlight test pages marked temporary since 2026-12-11 | Receiver sketch, `/backlight-probe` and `/backlight-test` | Removed, once the maintainer says the screen stripes are settled |
+| F6 | The display drawing skill explains the redraw rule with functions that no longer exist (`drawPlantCard()` and three more) | `.claude/skills/display-surgical-redraw/SKILL.md` | It points at `CardUi.h` |
 
 ### M. File moves
 

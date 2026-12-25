@@ -53,7 +53,7 @@ calibration reset. The receiver shows the last answer it got. Code: [region.ts](
 
 - It measures, sends one report and sleeps, every 10 minutes. Below 3500 mV it does so every 30 minutes, and refuses Bluetooth updates.
 - **The LED means one thing: this plant needs water.** It blinks in groups of three, about every 15 seconds, for WATER NOW and OVERDUE.
-  The only other light is one short flash when the probe starts.
+  The only other lights are one short flash when the probe starts, and 3 or 5 slow blinks if it restarts into update mode after a fault.
 - The probe does not decide this. The receiver tells it, and the probe believes an answer for about an hour without hearing it again.
 - The LED stays dark from 10 pm to 8 am Pacific time, and whenever the battery is at or below 3800 mV.
 
