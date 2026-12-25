@@ -1,5 +1,18 @@
 # ESP32 Display Flashing Notes
 
+**FLASHED 2026-12-24 ~23:14 PST, build two** (COM4, MAC `28:84:85:27:9a:d8` read before the write; hash verified; `/device` reports
+it): `Treebeard runtime build 2026-12-24 simple-water-rule-v1`, commit 06c9f27. No home WiFi details in the image; settings kept; still on
+its WiFi setup page. On that page it does not listen for probes, so its two cards have not been seen with the new rule. The same rule
+runs on the main receiver, where the five cards came back within 8 minutes with their stored hours, 0.2 to 0.4 points from the numbers
+before the flash (sensor 14: 100 before, 94 now, because the old rule had moved that pot's scale for bumps it thought it saw).
+
+- One plain watering rule on the plant cards: a watering or rain is soil resistance under 60 % of its highest in the last day. Knocks
+  and moved blades are no longer told apart from water, which took real rain out of the card
+  ([HISTORY_WATERING_LINES_2026-12-24.md](../../cloud/docs/HISTORY_WATERING_LINES_2026-12-24.md)). plant-dashboard v40 has the same rule.
+- Each probe's stored hours are kept, and water left is worked out from them again once.
+- On this chip `int32_t` is `long`, so `std::max(m.hour + 1, some_int)` passes the host tests and fails here. Compile the firmware
+  before calling a header change done.
+
 **FLASHED 2026-12-24, both receivers** (main ~14:52 PST on COM16, MAC `28:84:85:46:70:d8`; build two ~14:53 PST on COM4, MAC
 `28:84:85:27:9a:d8`; each MAC read before the write, hash verified, `/device` reports it, settings kept): `Treebeard runtime build
 2026-12-24 dashboard-cleanup-v1`. The phone page only, rebuilt at the maintainer's request ("clean up the whole dashboard"). The
