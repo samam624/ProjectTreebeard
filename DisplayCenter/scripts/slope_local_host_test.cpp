@@ -409,6 +409,52 @@ static void scenarioDrySoil()
   CHECK(s.answer.outOfSoil && !s.answer.ready && !slope_rule::has(s.water.floor), "real removal still clears the pot");
 }
 
+static void scenarioLongTimer()
+{
+  fresh();
+  auto& s = slopeSlots[0];
+  slopeResetSlot(s, SENSOR);
+  s.storedCdAir = 15;
+  s.latestDisplayValid = true;
+  s.latestDisplayMoisture = 20000;
+  SlopeSample p{};
+  p.parsed = p.tipValid = 1;
+  p.tipQuarterC = 80;
+  p.cdCenti = 2500;
+  p.cmDeci = 300;
+  p.rsoilDeci = 60000;
+  p.moisture = 20000;
+  cardWaterDays[SENSOR] = 40;
+  const int end = 48 * 24;
+  for (int t = 0; t < end; ++t) {
+    slopeAppendHour(s, t, slopeAggregate(&p, 1));
+    if (t % 24 == 23) slopeRunSlot(0, t+1, nullptr, 0);
+  }
+  CHECK(s.truncated && s.verdict == slope_rule::OVERDUE && s.answer.daysSinceLastWatering == 48,
+        "timer starts at insertion and outlives the hourly record");
+  cardWaterDays[SENSOR] = 0;
+  slopeRunSlot(0, end, nullptr, 0);
+  CHECK(s.water.wet < 0 && slopeSaveSlot(s) && slopeLoadSlot(SENSOR, s), "restart in soil mode before any watering");
+  s.latestDisplayValid = true;
+  s.latestDisplayMoisture = 20000;
+  cardWaterDays[SENSOR] = 40;
+  slopeRunSlot(0, end, nullptr, 0);
+  CHECK(s.verdict == slope_rule::OVERDUE && s.answer.daysSinceLastWatering == 48,
+        "switching back must keep 48 elapsed days, got %.2f", s.answer.daysSinceLastWatering);
+  s.lastWateringHour = -1; // old file saved in soil mode without a timer origin
+  slopeRunSlot(0, end, nullptr, 0);
+  CHECK(s.verdict == slope_rule::OVERDUE && s.answer.daysSinceLastWatering == 48,
+        "recover insertion from a soil checkpoint older than the record");
+  cardWaterDays[SENSOR] = 0;
+  p.rsoilDeci = SLOPE_LOCAL_RSOIL_OPEN_DECIOHM;
+  p.cdCenti = 1500;
+  p.cmDeci = 0;
+  p.moisture = 0;
+  slopeAppendHour(s, end, slopeAggregate(&p, 1));
+  slopeRunSlot(0, end+1, nullptr, 0);
+  CHECK(s.answer.outOfSoil && s.lastWateringHour < 0, "removal in soil mode clears the old timer");
+}
+
 static void scenarioPotSwap()
 {
   fresh();
@@ -553,6 +599,7 @@ static const Scenario SCENARIOS[] = {
   {"default-air", scenarioDefaultAir},
   {"kept-time", scenarioKeptTime},
   {"water-timer", scenarioWaterTimer},
+  {"long-timer", scenarioLongTimer},
   {"wet-pot", scenarioWetPot},
   {"alert-outlives-record", scenarioAlertOutlivesRecord},
   {"restart-after-watering", scenarioRestartAfterWatering},
@@ -967,4 +1014,14 @@ static void scenarioWaterTimer()
   for (int k = 0; k < 12; k++) step(false);
   CHECK(slot()->answer.ready && slot()->verdict == slope_rule::OVERDUE, "timer off: the rule's standing alert, not %s", verdictName());
   CHECK(soilAlert > 17 * 24 && slot()->water.alert == soilAlert, "timer off: original soil alert hour was preserved");
+  // Two delayed resets both predate the first retained row. Only the
+  // second postdates the watering on day 17.
+  tellTime(0);
+  const int32_t origin = slot()->lastWateringHour;
+  slopeRequestReset(SENSOR, (uint32_t)(EPOCH_MS / 1000 + 16 * 86400));
+  slopeLocalTick();
+  CHECK(origin >= 17 * 24 && slot()->lastWateringHour == origin, "older reset keeps the day-17 timer");
+  slopeRequestReset(SENSOR, (uint32_t)(EPOCH_MS / 1000 + 19 * 86400));
+  slopeLocalTick();
+  CHECK(slot()->lastWateringHour < 0, "newer reset clears the timer even after the watering left the record");
 }

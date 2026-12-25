@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { slopeBounds, slopeVerdict } from "./slope.ts";
 
 import {
   isValidInt32,
@@ -76,6 +77,44 @@ test("a compact latest-plant entry keeps the fields only a full snapshot sends",
     [{ sensor: 10, moisture: 13807, raw: { batteryMv: 3820 } }],
   );
   assert.deepEqual(merged, [{ sensor: 10, moisture: 13807, received: 500, autoCal, raw: { batteryMv: 3820 } }]);
+});
+
+test("compact MSV4 readings keep the receiver's signed percent until a new decision arrives", () => {
+  for (const [moisture, pct, next] of [[10000, -10, 17000], [17000, 11, 10000], [10000, -21, 28000], [17000, 100, 10000]]) {
+    const bounds = slopeBounds({ ready: true, percent: pct, verdict: slopeVerdict(pct) }, moisture);
+    assert.ok(bounds);
+    const autoCal = { ready: true, region: true, dryBound: bounds.dry, wetBound: bounds.wet, waterLeftLine: 10 };
+    const full = { sensor: 11, moisture, measuredMoisture: moisture, moistureScale: 4, autoCal };
+    let current = full;
+    for (const value of [next, 20000, moisture, next]) {
+      const compact = { sensor: 11, moistureScale: 4, moisture: value, measuredMoisture: value + 1 };
+      const [merged] = mergeLatestPlants<Record<string, unknown>>([current], [compact]);
+      assert.equal(merged.moisture, value);
+      assert.equal(merged.measuredMoisture, value + 1);
+      current = merged as typeof full;
+      const cal = current.autoCal;
+      assert.ok(cal.ready && cal.region && cal.dryBound >= 0 && cal.wetBound <= 65535);
+      assert.equal(cal.waterLeftLine, 10);
+      assert.equal(Math.round(100 * (value - cal.dryBound) / (cal.wetBound - cal.dryBound)), pct);
+    }
+    assert.equal(full.autoCal.dryBound, bounds.dry);
+    assert.deepEqual(mergeLatestPlants([current], [full]), [full]);
+  }
+});
+
+test("compact updates respect scale, uncertainty and explicit calibration", () => {
+  const autoCal = { ready: true, region: true, dryBound: 9000, wetBound: 19000 };
+  const full = { sensor: 11, moisture: 10000, moistureScale: 4, autoCal };
+  const merge = (patch: Record<string, unknown>) =>
+    mergeLatestPlants<Record<string, unknown>>([full], [{ sensor: 11, ...patch }])[0].autoCal;
+  assert.deepEqual(merge({ wake: 5 }), autoCal);
+  assert.equal(merge({ moistureScale: 3, moisture: 7000 }), undefined);
+  assert.equal(merge({ moisture: 0, autoCal: null }), null);
+  assert.deepEqual(merge({ moisture: 0 }), { ready: false, region: false, uncertain: true, dryBound: 0, wetBound: 0 });
+  for (const cal of [{ ...autoCal, region: false }, { ...autoCal, ready: false, outOfSoil: true }]) {
+    assert.deepEqual(mergeLatestPlants<Record<string, unknown>>([{ ...full, autoCal: cal }],
+      [{ sensor: 11, moisture: 18000 }])[0].autoCal, cal);
+  }
 });
 
 test("the range served to the display is written onto the stored snapshot's plants", () => {

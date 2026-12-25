@@ -77,7 +77,7 @@ struct SlopeFileHeader
   int32_t alertHourPlus1;     // hour the standing WATER NOW started, +1; 0 none. Was padding, written 0, before 2026-12-23
   int64_t lastWakeLocalMs;    // local clock when lastWake arrived
   float msPerWake;            // learned cadence, 0 unknown
-  int32_t lastWateringHour;   // most recent watering the rule saw, -1 none
+  int32_t lastWateringHour;   // timer origin (insertion or last wetting), -1 none
   float storedCdAir;          // pF: from the cloud, or learned here from the probe's first air hours; NaN none
   uint32_t checksum;
 };
@@ -701,10 +701,16 @@ static void slopeRunSlot(int s, int32_t nowHour, const SlopeSample* current, int
   const uint8_t waterDays = cardWaterDays[slot.sensorId];   // 2026-12-17: the watering timer, 0 = off
   portEXIT_CRITICAL(&temperatureCompensationMux);
   // Keep learning in timer mode too, so switching back retains the wet reference.
+  const int32_t previousWet = slot.water.wet;
   auto st = localWaterStatus(slot, nowHour, current, currentCount, water_left::threshold(waterLine), stored);
   if (!waterDays)
   {
-    slot.lastWateringHour = slot.water.wet;
+    // The timer can predate every retained row. Keep its origin on a mode
+    // switch, even when the soil rule has never seen a watering. Only a
+    // committed wetting, removal or long silence changes it in soil mode.
+    if (slot.water.outside || (slot.water.needsWatering && slot.lastWateringHour < slot.water.start))
+      slot.lastWateringHour = -1;
+    else if (slot.water.wet > previousWet) slot.lastWateringHour = slot.water.wet;
     slot.alertHour = slot.water.alert;
   }
   else
@@ -729,6 +735,12 @@ static void slopeRunSlot(int s, int32_t nowHour, const SlopeSample* current, int
     {
       const bool edgeOnly = slot.truncated && !st.timerWetted && !rows.empty() &&
                             st.segmentStartHour <= rows.front().hour;
+      // A timer first enabled after 30 days can still use the soil checkpoint.
+      if (edgeOnly && slot.lastWateringHour < 0 && slot.water.start >= 0 && slot.water.start < rows.front().hour)
+      {
+        slot.lastWateringHour = slot.water.wet >= 0 ? slot.water.wet : slot.water.start;
+        slot.dirty = true;
+      }
       if (edgeOnly && slot.lastWateringHour >= 0) st.timerHour = slot.lastWateringHour;
       else if ((int32_t)st.timerHour > slot.lastWateringHour)
       {
@@ -847,7 +859,13 @@ void slopeLocalTick()
         slot.resetAt = slot.requestedReset;
         reset = true;
         slot.dirty = true;
-        if (nothingOlder && slot.truncated) slot.water = water_left::Memory{};
+        if (nothingOlder && slot.truncated)
+        {
+          slot.water = water_left::Memory{};
+          if (slot.lastWateringHour >= 0 &&
+              (int64_t)slot.lastWateringHour * 3600000LL + slopeUtcOffsetMs < (int64_t)slot.resetAt * 1000LL)
+            slot.lastWateringHour = -1;
+        }
         if (!nothingOlder)
         {
           slot.count = 0;

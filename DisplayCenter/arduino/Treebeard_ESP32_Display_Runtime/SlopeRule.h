@@ -1216,17 +1216,7 @@ static inline double jsRound(double x) { return std::floor(x + 0.5); }
 // 2026-12-17 (maintainer): the WATERING TIMER, slope.ts applyWaterDays. A card with moisture.waterDays
 // keeps the rule's watering detection (lastWateredHour) and drops its dryness verdict: WATER NOW once
 // waterDays days have passed since the last detected watering, OVERDUE overdueAfterH after that. Out of
-// soil stays NOT IN SOIL; no watering seen in this pot reads LEARNING until one.
-static const int WATER_DAYS_MIN = 1;
-static const int WATER_DAYS_MAX = 60;
-
-// slope.ts waterDaysOf: whole days 1..60, or 0 (the timer is off).
-static inline int waterDaysOf(double v)
-{
-  if (!has(v) || !(v > 0)) return 0;
-  const double d = jsRound(v);
-  return (int)std::max((double)WATER_DAYS_MIN, std::min((double)WATER_DAYS_MAX, d));
-}
+// soil stays NOT IN SOIL. Before the first watering the timer starts at insertion.
 
 static inline Status applyWaterDays(Status st, int waterDays, double nowHour, const SlopeParams& S = SlopeParams())
 {

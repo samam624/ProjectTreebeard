@@ -1,3 +1,6 @@
+import { MSV4_MOISTURE_SCALE } from "./msv3-diagnostics.ts";
+import { slopeBounds, slopeVerdict } from "./slope.ts";
+
 export const MAX_HISTORY_ROWS_PER_UPLOAD = 128;
 export const MAX_QUEUED_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 export const MAX_ABSOLUTE_HISTORY_AGE_MS = 90 * 24 * 60 * 60 * 1000;
@@ -29,7 +32,39 @@ export type HistoryBatchEnvelope<T> = {
   historyBatch?: T[];
 };
 
-export function mergeLatestPlants<T extends { sensor?: unknown }>(
+type LatestPlant = { sensor?: unknown; moistureScale?: unknown; moisture?: unknown; autoCal?: unknown };
+
+// MSV4 region bounds encode a decision at one reading. As on the receiver,
+// move them with the reading until the next full decision. Keep the actual
+// new sample for raw displays and cards using manual calibration.
+function mergeCompactPlant<T extends LatestPlant>(previous: T, update: T): T {
+  const merged = { ...previous, ...update };
+  if ("autoCal" in update) return merged;
+  if (previous.moistureScale !== merged.moistureScale) {
+    delete merged.autoCal;
+    return merged;
+  }
+  const cal = previous.autoCal;
+  if (merged.moistureScale !== MSV4_MOISTURE_SCALE || previous.moisture === merged.moisture ||
+      !cal || typeof cal !== "object" || !("region" in cal && cal.region === true) ||
+      !("ready" in cal && cal.ready === true)) return merged;
+
+  const { dryBound, wetBound } = cal as Record<string, unknown>;
+  const valid = (n: unknown): n is number => typeof n === "number" && Number.isInteger(n) && n >= 0 && n <= 65535;
+  if (valid(previous.moisture) && valid(merged.moisture) && valid(dryBound) && valid(wetBound) && wetBound > dryBound) {
+    const percent = Math.round((previous.moisture - dryBound) * 100 / (wetBound - dryBound));
+    const bounds = slopeBounds({ ready: true, percent, verdict: slopeVerdict(percent) }, merged.moisture);
+    if (bounds) {
+      merged.autoCal = { ...cal, dryBound: bounds.dry, wetBound: bounds.wet };
+      return merged;
+    }
+  }
+  // An unrepresentable reading must not turn the old range into new advice.
+  merged.autoCal = { ...cal, ready: false, region: false, uncertain: true, dryBound: 0, wetBound: 0 };
+  return merged;
+}
+
+export function mergeLatestPlants<T extends LatestPlant>(
   existingPlants: T[] | null | undefined,
   latestPlants: T[] | null | undefined,
 ): T[] {
@@ -50,7 +85,7 @@ export function mergeLatestPlants<T extends { sensor?: unknown }>(
     if (!isValidInt32(sensorId) || sensorId <= 0) continue;
     const existing = merged.get(sensorId);
     merged.set(sensorId, existing && typeof existing === "object" && plant && typeof plant === "object"
-      ? { ...existing, ...plant }
+      ? mergeCompactPlant(existing, plant)
       : plant);
   }
   return [...merged.entries()].sort(([left], [right]) => left - right).map(([, plant]) => plant);

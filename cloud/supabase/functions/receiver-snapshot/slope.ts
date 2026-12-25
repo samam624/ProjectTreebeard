@@ -551,11 +551,15 @@ export function slopeStatus(rows: BalanceRow[], storedCdAir: number | null, nowH
   };
 }
 
+export function slopeVerdict(pct: number) {
+  return pct <= -21 ? "overdue" : pct < 0 ? "water now" : "ok";
+}
+
 // The receiver and the dashboard compute percent = (reading - dryBound) * 100 / (wetBound - dryBound)
 // from their own latest reading. Bounds placed around the latest reading make that the slope rule's
 // percent with no firmware change. The span is as wide as the 16-bit range allows, so a reading that
 // moves between two pulls barely moves the bar: the rule ignores the signal's size.
-export function slopeBounds(status: SlopeStatus, latestReading: number | null): { dry: number; wet: number } | null {
+export function slopeBounds(status: Pick<SlopeStatus, "ready" | "percent" | "verdict">, latestReading: number | null): { dry: number; wet: number } | null {
   if (!status.ready || status.percent === null || status.verdict === null || latestReading === null) return null;
   const R = latestReading;
   const p = status.percent / 100;
@@ -568,7 +572,7 @@ export function slopeBounds(status: SlopeStatus, latestReading: number | null): 
   const encoded = (R - dry) * 100 / (wet - dry);
   // Both clients must show the verdict at the reading the range was built for (they round negative
   // half-integers differently).
-  const displays = (pct: number) => (pct <= -21 ? "overdue" : pct < 0 ? "water now" : "ok") === status.verdict;
+  const displays = (pct: number) => slopeVerdict(pct) === status.verdict;
   return displays(Math.round(encoded)) && displays(-Math.round(-encoded)) ? { dry, wet } : null;
 }
 
