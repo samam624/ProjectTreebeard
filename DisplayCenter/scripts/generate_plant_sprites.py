@@ -32,6 +32,9 @@ except ImportError as exc:  # pragma: no cover - user-facing dependency guard
 
 
 TRANSPARENT_RGB565 = 0xF81F
+# Heights the cards draw (CardUi.h). At 54 px the 4- and 5-pixel-grid GIFs land on whole source pixels;
+# larger art is the 54 px art doubled or tripled.
+CARD_ART_HEIGHTS = (54, 40, 32)
 MOBILE_ART_BEGIN = "    // TREEBEARD_ART_CATALOG_BEGIN"
 MOBILE_ART_END = "    // TREEBEARD_ART_CATALOG_END"
 
@@ -43,6 +46,7 @@ class Sprite:
     frames: list[Image.Image]
     sequence: list[int]
     durations_ms: list[int]
+    card_frames: dict[int, list[Image.Image]]
 
 
 def slugify(value: str) -> str:
@@ -215,6 +219,24 @@ def fit_sprite_to_target(frames: list[Image.Image], *, target_width: int, target
     return fitted
 
 
+def card_art(frames: list[Image.Image], height: int) -> list[Image.Image]:
+    """The poses at exactly ``height`` px (or as wide as ``height``, for art wider than tall).
+
+    Every plant on a screen must look the same size, so the art is cropped to its content and scaled to
+    the height, not fitted into a padded canvas. Area averaging keeps thin leaves; the outline stays hard.
+    """
+
+    width, full = frames[0].size
+    scale = min(height / full, height / width)
+    size = (max(1, round(width * scale)), max(1, round(full * scale)))
+    result = []
+    for frame in frames:
+        small = frame.convert("RGBa").resize(size, Image.Resampling.BOX).convert("RGBA")
+        small.putalpha(small.getchannel("A").point(lambda v: 255 if v >= 120 else 0))
+        result.append(small)
+    return result
+
+
 def choose_poses(frames: list[Image.Image], max_poses: int) -> tuple[list[Image.Image], list[int]]:
     unique: list[Image.Image] = []
     unique_by_sig: dict[bytes, int] = {}
@@ -261,12 +283,16 @@ def load_sprite(path: Path, *, scale: float, max_poses: int, white_threshold: in
         target_height=target_height,
     )
     poses, sequence = choose_poses(fitted, max_poses)
+    # The cards use the same poses, scaled from the full-size GIF frames.
+    full = normalize_frames(source_frames, white_threshold=white_threshold, scale=1.0)
+    first_use = [sequence.index(pose) for pose in range(len(poses))]
     return Sprite(
         key=key,
         label=label_from_key(key),
         frames=poses,
         sequence=sequence,
         durations_ms=durations_ms,
+        card_frames={height: card_art([full[i] for i in first_use], height) for height in CARD_ART_HEIGHTS},
     )
 
 
@@ -296,29 +322,34 @@ def write_sprite_header(path: Path, sprites: list[Sprite]) -> None:
         "",
         "#define PLANT_TRANSPARENT 0xF81F",
         "",
-        "struct PlantSprite {",
-        "  uint16_t w;",
-        "  uint16_t h;",
-        "  uint8_t frameCount;",
+        "// One plant at one card height: every pose, on one shared canvas.",
+        "struct PlantArtSize {",
+        "  uint8_t w;",
+        "  uint8_t h;",
         "  const uint16_t * const *frames;",
+        "};",
+        "",
+        f"const uint8_t PLANT_ART_SIZES = {len(CARD_ART_HEIGHTS)};",
+        f"const uint8_t PLANT_ART_HEIGHTS[PLANT_ART_SIZES] = {{ {', '.join(map(str, CARD_ART_HEIGHTS))} }};",
+        "",
+        "struct PlantSprite {",
+        "  uint8_t frameCount;",
         "  const uint8_t *sequence;",
         "  const uint16_t *durationsMs;",
+        "  PlantArtSize sizes[PLANT_ART_SIZES]; // in the order of PLANT_ART_HEIGHTS",
         "};",
         "",
     ]
 
     for sprite in sprites:
-        for index, frame in enumerate(sprite.frames):
-            lines.append(f"const uint16_t {sprite.key}_frame_{index}[] PROGMEM = {{")
-            write_values(lines, frame_to_rgb565_values(frame))
-            lines.append("};")
+        for height, frames in sprite.card_frames.items():
+            for index, frame in enumerate(frames):
+                lines.append(f"const uint16_t {sprite.key}_{height}_frame_{index}[] PROGMEM = {{")
+                write_values(lines, frame_to_rgb565_values(frame))
+                lines.append("};")
+            names = ", ".join(f"{sprite.key}_{height}_frame_{index}" for index in range(len(frames)))
+            lines.append(f"const uint16_t* const {sprite.key}_{height}_frames[] PROGMEM = {{ {names} }};")
             lines.append("")
-
-        lines.append(f"const uint16_t* const {sprite.key}_frames[] PROGMEM = {{")
-        for index in range(len(sprite.frames)):
-            lines.append(f"  {sprite.key}_frame_{index},")
-        lines.append("};")
-        lines.append("")
 
         sequence = ", ".join(str(value) for value in sprite.sequence)
         lines.append(f"const uint8_t {sprite.key}_sequence[] PROGMEM = {{ {sequence} }};")
@@ -329,11 +360,13 @@ def write_sprite_header(path: Path, sprites: list[Sprite]) -> None:
         lines.append("")
 
         ident = c_ident(sprite.key)
-        width, height = sprite.frames[0].size
+        sizes = ", ".join(
+            f"{{ {frames[0].width}, {frames[0].height}, {sprite.key}_{height}_frames }}"
+            for height, frames in sprite.card_frames.items()
+        )
         lines.append(
-            f"const PlantSprite SPRITE_{ident} = {{ {width}, {height}, "
-            f"{len(sprite.sequence)}, {sprite.key}_frames, {sprite.key}_sequence, "
-            f"{sprite.key}_durations_ms }};"
+            f"const PlantSprite SPRITE_{ident} = {{ {len(sprite.sequence)}, {sprite.key}_sequence, "
+            f"{sprite.key}_durations_ms, {{ {sizes} }} }};"
         )
         lines.append("")
 

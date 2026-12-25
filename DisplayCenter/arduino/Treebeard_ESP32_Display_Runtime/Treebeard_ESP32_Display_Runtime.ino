@@ -37,7 +37,7 @@
 // own date/suffix rather than reusing the 2026-08-31 one, so the two prefixes never describe
 // the same tag - every historical record at or before 2026-08-31 legitimately reads
 // "MSV2 runtime build ..." because that is what those binaries actually reported.
-#define TREEBEARD_BUILD_TAG "Treebeard runtime build 2026-12-24 simple-water-rule-v1"
+#define TREEBEARD_BUILD_TAG "Treebeard runtime build 2026-12-25 card-redesign-v2"
 
 #ifndef TREEBEARD_FORCE_WIFI_SETUP
 #define TREEBEARD_FORCE_WIFI_SETUP 0
@@ -2976,6 +2976,9 @@ size_t acknowledgeHistoryUploadBatch(const PendingHistoryReading* uploaded, size
   return durableAcknowledged + stagedAcknowledged;
 }
 
+// Separately refreshed parts of one plant card: CardField in CardUi.h, up to 11 rows of a tapped one included.
+const uint8_t CARD_FIELD_COUNT = 15;
+
 struct PlantArtSlot
 {
   bool enabled = false;
@@ -3010,72 +3013,20 @@ struct PlantArtSlot
   uint8_t frame = 0;
   uint16_t frameIntervalMs = 200;
   uint32_t nextFrameMs = 0;
-  // Last-drawn state for drawPlantCardDataOnly()'s moist/batt rows, so a redraw pass that
-  // finds nothing actually different (e.g. a low-moisture blink tick with no new sensor
-  // data) can skip that row entirely instead of clearing and repainting it every time.
-  // metricsInitialized starts false so the first data-only draw after a fresh layout always
-  // paints (cheap, happens once per full renderUi(), and avoids needing to duplicate
-  // drawPlantCard's value computation here just to seed a matching cache).
-  bool metricsInitialized = false;
-  bool lastMoistureStale = true;
-  uint16_t lastMoistureRaw = 0;
-  int16_t lastMoisturePct = 0;
-  bool lastMoistureCalibrated = false;
-  bool lastMoistureRegion = false;
-  bool lastMoisturePending = false;
-  bool lastMoistureUncertain = false;
-  bool lastMoistureOutOfSoil = false;
-  // 2026-12-17: the watering timer's "Water in 4d" changes with the clock, not with the reading.
-  char lastMoistureText[16] = "";
-  uint16_t lastMoistureColor = 0;
-  uint8_t lastBatteryPct = 0;
-  // MSV3-only, nullable - a probe without board-temp diagnostics (every MSV2 sensor, or an
-  // MSV3 still on pre-diagnostics firmware) never sets boardTempValid, so this row simply
-  // never appears for those cards. lastBoardTempInitialized is separate from
-  // metricsInitialized so a probe whose validity flips (diagnostics firmware flashed mid-
-  // session) is picked up as a real change rather than staying stuck on whatever the first
-  // draw happened to see.
-  bool lastBoardTempInitialized = false;
-  bool lastBoardTempValid = false;
-  int16_t lastBoardTempQuarterC = 0;
-  // Last-drawn "Watered Nd ago" row (drawCardWateredRow()); text cached so a redraw happens
-  // only when the words change (once an hour at most).
-  bool lastWateredInitialized = false;
-  char lastWateredText[24] = "";
-  // Last-drawn state for drawPlantCardDetailDataOnly()'s diagnostic rows - same "only
-  // repaint what changed" principle as the fields above, see seedDetailCache() and the
-  // display-surgical-redraw skill. Formatted text is cached (not raw values) so the
-  // comparison is a single strcmp against exactly what's on screen, with no separate
-  // "how is this value bucketed for display" logic to keep in sync in two places.
-  char lastDetailSignalLabel[10] = "";
-  uint16_t lastDetailSignalColor = 0;
-  char lastDetailRssiText[10] = "";
-  char lastDetailAgeText[12] = "";
-  char lastDetailMeasuredText[12] = "";
-  char lastDetailWakeText[12] = "";
-  char lastDetailLossText[8] = "";
-  char lastDetailReceivedText[12] = "";
-  char lastDetailMissedText[12] = "";
-  char lastDetailRawText[16] = "";
-  bool lastDetailCharging = false;
+  // What is on the panel for this card, so that a refresh sends only what changed (paintCard() in
+  // CardUi.h): how it was painted last (0 = not yet), its background tint, and one fingerprint per field.
+  uint8_t paintedAs = 0;
+  uint16_t paintedFill = 0;
+  uint32_t paintedFields[CARD_FIELD_COUNT] = {};
   // See DETAIL_FULL_RESYNC_MS's own comment - set whenever this slot's detail view is
   // (re)opened, checked by renderDashboardDataOnly() to periodically force a full (not
   // data-only) redraw as a self-healing backstop against a stuck partial repaint.
   uint32_t nextDetailFullResyncMs = 0;
 };
 
-// All the formatted text/colors the detail view needs, computed once and shared by both
-// drawPlantCardDetail() (full paint) and drawPlantCardDetailDataOnly() (diff-and-redraw)
-// so the two can never drift out of sync on what a given row's "current value" is. Defined
-// up here (not next to computeDetailStats()/drawPlantCardDetail() where it's actually used)
-// for the same reason as the DashboardGrid/PlantArtSlot prototypes below - see that comment.
-// Room for a card's moisture text: "NOT IN SOIL" (formatMoistureText()) is the longest, 11 characters.
-const size_t MOISTURE_TEXT_SIZE = 16;   // 2026-12-17: "Water in 60d" (12) needs more than "NOT IN SOIL"
-static_assert(MOISTURE_TEXT_SIZE <= sizeof(PlantArtSlot::lastMoistureText), "the slot caches the whole moisture text");
-
 // The brightness hold window's geometry, shared by its paint and its touch hit-tests (see
 // brightnessOverlayLayout()). Defined up here so the Arduino-generated prototype of a function
-// returning it compiles - same reason as PlantDetailStats below.
+// returning it compiles - same reason as the DashboardGrid prototype below.
 struct BrightnessOverlayLayout
 {
   int panelX, panelY, panelW, panelH;
@@ -3087,32 +3038,6 @@ struct BrightnessOverlayLayout
 // Hand-written prototype: with it here, the Arduino builder does not generate its own above the
 // struct (where it would not compile).
 BrightnessOverlayLayout brightnessOverlayLayout();
-
-struct PlantDetailStats
-{
-  bool stale;
-  int16_t moisturePct;
-  uint8_t batteryPct;
-  uint16_t moistureColor;
-  uint16_t batteryColor;
-  uint16_t rawMoisture;
-  char moistureText[MOISTURE_TEXT_SIZE];
-  bool hasSignal;
-  uint16_t signalColor;
-  const char* signalLabel;
-  uint8_t signalBars; // 0 (no data) to 4, drawn by drawSignalBars()
-  char rssiText[10];
-  char ageText[12];
-  char measuredText[12];  // MSV4 only, empty otherwise - see SensorReading::msv4MeasuredMs
-  char wakeText[12];
-  char lossText[8];
-  char receivedText[12];
-  char missedText[12];
-  char probeText[8];
-  bool hasRaw;
-  char rawText[16];
-  bool rawCharging;
-};
 
 struct DashboardGrid
 {
@@ -3151,17 +3076,9 @@ uint8_t artSlotCount = 0;
 // function using DashboardGrid/PlantArtSlot in its signature needs a manual prototype here
 // (after the struct exists) or the sketch fails with "'DashboardGrid' does not name a type".
 DashboardGrid gridForCardCount(size_t count);
-void drawPlantCardDataOnly(PlantArtSlot& slot);
 void restoreCardsFromCache();
-void drawPlantCardDetail(PlantArtSlot& slot);
-void drawPlantCardDetailDataOnly(PlantArtSlot& slot);
 void expandPlantCardInPlace(PlantArtSlot& slot);
 void collapsePlantCardInPlace(PlantArtSlot& slot);
-void computeDetailStats(PlantArtSlot& slot, PlantDetailStats& s);
-void seedDetailDiagnosticCache(PlantArtSlot& slot, const PlantDetailStats& s);
-void seedDetailCache(PlantArtSlot& slot, const PlantDetailStats& s);
-void drawDetailLargeRows(PlantArtSlot& slot, const PlantDetailStats& s, bool changedOnly);
-void drawPlantCardDetailInfoBand(PlantArtSlot& slot, const PlantDetailStats& s);
 void refreshSlotMoistureBounds(PlantArtSlot& slot);
 bool slotNeedsBlink(PlantArtSlot& slot);
 
@@ -5853,9 +5770,7 @@ const char* firstString(JsonObject object, const char* key)
   return nullptr;
 }
 
-// Shared by drawPlantCard() (fresh JSON each full render) and cachePlantArtSlot()
-// (caches the same resolved name onto the PlantArtSlot for later data-only/detail
-// redraws, which no longer have the JsonObject around to re-resolve it from).
+// A card's name, kept on its PlantArtSlot by cachePlantArtSlot(): later paints no longer have the JSON.
 void resolvePlantName(JsonObject card, uint16_t sensorId, char* out, size_t outSize)
 {
   const char* plant = firstString(card, "plant");
@@ -6243,7 +6158,7 @@ void handleDashboardSingleTap(int16_t x, int16_t y)
 // the hold window now steps brightness with two large - and + buttons instead. The value and a
 // 10-segment level bar sit between them; the percentage used to share the top-right corner with
 // the Flip button and was drawn over it. One layout function (BrightnessOverlayLayout, declared
-// near PlantDetailStats) feeds both the paint and the touch hit-tests, so the two cannot drift.
+// near PlantArtSlot) feeds both the paint and the touch hit-tests, so the two cannot drift.
 BrightnessOverlayLayout brightnessOverlayLayout()
 {
   BrightnessOverlayLayout l;
@@ -6988,80 +6903,14 @@ void handleTouchInput(uint32_t now)
   touchWakeOnlyThisGesture = false;
 }
 
-// Resolves the dry/wet bounds to actually use for a card: the self-learned
-// auto-calibration range (when the card has "auto" enabled and enough history has
-// accumulated server-side), otherwise the manual/default thresholds. Used by every
-// moisture-rendering call site (both PlantArtSlot-based and direct) so the web app and
-// physical display never disagree. outCalibrated tells the caller whether the bounds it
-// got back are auto-cal-derived (used to switch the moisture text from raw to percent -
-// see drawPlantCard()) as opposed to the manual/preset fallback.
-void resolveMoistureBounds(
-  JsonObject moistureConfig,
-  JsonObject card,
-  uint8_t sensorId,
-  int defaultDry,
-  int defaultWet,
-  int& outDry,
-  int& outWet,
-  bool& outCalibrated,
-  bool& outPending,
-  bool& outRegion,
-  bool& outUncertain,
-  bool& outOutOfSoil
-)
-{
-  bool autoEnabled = moistureConfig["auto"] | false;
-  bool validSensor = sensorId > 0 && sensorId <= MAX_SENSOR_ID;
-
-  AutoCalState learned;
-  const bool hasLearnedState = validSensor && copyAutoCalState(sensorId, learned);
-  if (autoEnabled && hasLearnedState && learned.ready)
-  {
-    outDry = learned.dryBound;
-    outWet = learned.wetBound;
-    outCalibrated = true;
-    outPending = false;
-    outRegion = learned.region;
-    outUncertain = false;
-    outOutOfSoil = false;
-    return;
-  }
-
-  // Auto mode either off, or on but not enough history yet (the "ready" gate in
-  // msv2_read_sensor_auto_calibration / receiver-snapshot's autocal=1 branch). Either
-  // way, use the manually-configured (or preset-default) range as the working estimate
-  // - unlike the stale-scale bug this replaced, this range is on the CURRENT sensing
-  // scale (the user set it, or picked a preset, after today's oscillator/inversion
-  // changes). Since 2026-12-07 an auto sensor that has not learned shows no percent and
-  // gives no advice (LEARNING, or UNCERTAIN after a disturbance): a manual range is not
-  // this pot's, and an MSV4 number against the 120-175 preset read tens of thousands of %.
-  // Clamped to the domain of the raw moisture value itself (uint16_t) - moisturePercent()'s
-  // ((long)moisture - dry) * 100L intermediate can overflow a 32-bit long (signed-overflow
-  // UB) for a pathological dry/wet value, which requires an already-authenticated admin
-  // write but has no legitimate reason to be outside this range regardless.
-  outDry = clampInt(moistureConfig["dry"] | card["dry"] | defaultDry, 0, 65535);
-  outWet = clampInt(moistureConfig["wet"] | card["wet"] | defaultWet, 0, 65535);
-  outCalibrated = false;
-  outUncertain = autoEnabled && hasLearnedState && learned.uncertain;
-  outPending = autoEnabled && !outUncertain;
-  outOutOfSoil = autoEnabled && hasLearnedState && learned.outOfSoil;
-  outRegion = false;
-}
-
-// Re-runs the auto-cal half of resolveMoistureBounds() against a cached PlantArtSlot,
-// using only fields that were snapshotted from ui.json (autoEnabled/manualDry/manualWet
-// - fixed until the next full renderUi() rebuild) plus the live autoCal[] state (updated
-// on its own ~10-minute cadence by runCloudAutoCalPull(), running on a separate task).
+// The dry and wet readings a card's percent is worked out from: the learned ones when the card is on
+// automatic and they are ready, otherwise the manual (or preset) range from ui.json, which the slot
+// keeps. autoCal[] is live, updated by a background task and by the receiver's own rule, so this runs
+// before every use and not only when the layout is rebuilt.
 //
-// Without this, slot.dry/wet/calibrated were only ever set once, inside
-// cachePlantArtSlot() - itself only called from renderUi(). Ordinary operation almost
-// never triggers another full renderUi() once cards exist (see the displayDirty=true
-// call sites), so a background auto-cal update - the range finishing calibration, or a
-// shifted learned range - could sit applied-but-invisible for arbitrarily long, only
-// surfacing whenever something incidental (e.g. closing the brightness overlay) happened
-// to force a full re-render. Calling this from both the blink-cadence check and the
-// lightweight per-card redraw keeps the fast path honest without needing a JSON re-parse
-// or full screen repaint.
+// Since 2026-12-07 an automatic card that has not learned shows no percent and gives no advice
+// (pending, or uncertain after a disturbance): a manual range is not this pot's, and an MSV4 number
+// against the 120-175 preset read tens of thousands of percent.
 void refreshSlotMoistureBounds(PlantArtSlot& slot)
 {
   bool validSensor = slot.sensorId > 0 && slot.sensorId <= MAX_SENSOR_ID;
@@ -7117,7 +6966,7 @@ int16_t moisturePercent(uint16_t moisture, int dry, int wet)
 // is why color/alerts only escalate there: MOISTURE_DANGER_PERCENT is the overdue boundary -
 // red and actually blinking/buzzing (slotNeedsBlink()), not just a warning. Between 0 and
 // the danger threshold is a quiet yellow warning. MOISTURE_BAR_NEGATIVE_WIDTH_PERCENT is a
-// display-layout constant, not an alert threshold: the bar's dotted marker (drawBar()) and
+// display-layout constant, not an alert threshold: the bar's marker (moistureBarPercent()) and
 // the boundary between its "0-100" region and its open-ended negative region both sit at
 // this fraction of the bar's width, so the unbounded negative range has a fixed, finite
 // strip of the bar to render into before the bar goes fully empty. All of this is shared by
@@ -7135,101 +6984,13 @@ const int16_t MOISTURE_WATER_LINE_PERCENT = 0;
 const int16_t MOISTURE_DANGER_PERCENT = -21;
 const uint8_t MOISTURE_BAR_NEGATIVE_WIDTH_PERCENT = 30;
 
-// What a card's moisture row reads (2026-12-07 wording: the probe learns the owner's own watering
-// routine, so it promises a window, not "the best time for the plant"):
-//   "--"           no recent measurement
-//   LEARNING       auto on, the cloud has not learned this pot yet
-//   NOT IN SOIL    auto on, an MSV4 probe's latest readings are in air (LEARNING once it is back)
-//   UNCERTAIN      auto on, the probe was disturbed after learning; until the next watering
-//   WATER NOW      below the learned watering line (the warning colour arrives with it)
-//   Water in 4d    a card on the watering timer (moisture.waterDays, 2026-12-17) while not yet due
-//   a percent      once learned; the raw number when auto is off
-const char MOISTURE_WATER_NOW_TEXT[] = "WATER NOW";
-const char MOISTURE_LEARNING_TEXT[] = "LEARNING";
-const char MOISTURE_UNCERTAIN_TEXT[] = "UNCERTAIN";
-const char MOISTURE_OUT_OF_SOIL_TEXT[] = "NOT IN SOIL";
-static_assert(sizeof(MOISTURE_OUT_OF_SOIL_TEXT) <= MOISTURE_TEXT_SIZE, "a moisture word is cut short");
-
-// Whether a card's moisture (its number, its colour, its water-now range and its blink) is too old
-// to show. A probe that keeps advertising only FAILED measurements is reachable, but its last
+// Whether a card's moisture (its number, its colour and its blink) is too old to show. A probe that keeps advertising only FAILED measurements is reachable, but its last
 // moisture ages out exactly like a silent probe's: until 2026-12-07 every fault packet refreshed
 // lastSeenMs, so a probe whose last good reading was overdue kept its card blinking while it
 // reported nothing but faults.
 bool moistureStale(const SensorReading* reading)
 {
   return reading == nullptr || !reading->moistureSeen || (millis() - reading->lastMoistureMs > staleSeconds * 1000UL);
-}
-
-const char MOISTURE_TIMER_PREFIX[] = "Water in ";
-
-// 2026-12-17: a card on the watering timer shows the time left to its next watering, from the last
-// detected watering (cloud or SlopeLocal.h answer) plus the time since that answer arrived. Hours
-// under a day, whole days (nearest) after. False when the card has no timer, nothing is known yet, or
-// the time is up (the answer's bounds already say WATER NOW, or will at the next run in <= 10 min).
-bool formatWaterTimer(uint16_t sensorId, char* out, size_t outSize)
-{
-  if (sensorId == 0 || sensorId > MAX_SENSOR_ID) return false;
-  portENTER_CRITICAL(&temperatureCompensationMux);
-  const uint8_t days = cardWaterDays[sensorId];
-  portEXIT_CRITICAL(&temperatureCompensationMux);
-  if (days == 0) return false;
-  AutoCalState learned;
-  if (!copyAutoCalState((uint8_t)sensorId, learned)) return false;
-  if (!learned.ready || learned.daysSinceLastWatering < 0.0f || learned.pulledAtMillis == 0) return false;
-  const double since = (double)learned.daysSinceLastWatering * 24.0 + (double)(uint32_t)(millis() - learned.pulledAtMillis) / 3600000.0;
-  const double left = (double)days * 24.0 - since;
-  if (!(left > 0.0)) return false;
-  if (left < 24.0) snprintf(out, outSize, "%s%ldh", MOISTURE_TIMER_PREFIX, max(1L, (long)ceil(left)));
-  else snprintf(out, outSize, "%s%ldd", MOISTURE_TIMER_PREFIX, (long)floor(left / 24.0 + 0.5));
-  return true;
-}
-
-void formatMoistureText(char* out, size_t outSize, bool stale, bool calibrated, bool region, bool pending, bool uncertain,
-                        bool outOfSoil, int16_t percent, uint16_t rawMoisture, uint16_t sensorId)
-{
-  if (stale)
-  {
-    strlcpy(out, "--", outSize);
-  }
-  else if (outOfSoil)
-  {
-    strlcpy(out, MOISTURE_OUT_OF_SOIL_TEXT, outSize);
-  }
-  else if (uncertain)
-  {
-    strlcpy(out, MOISTURE_UNCERTAIN_TEXT, outSize);
-  }
-  else if (pending)
-  {
-    strlcpy(out, MOISTURE_LEARNING_TEXT, outSize);
-  }
-  else if (calibrated && region && percent < MOISTURE_WATER_LINE_PERCENT)
-  {
-    strlcpy(out, MOISTURE_WATER_NOW_TEXT, outSize);
-  }
-  else if (calibrated && region && formatWaterTimer(sensorId, out, outSize))
-  {
-    // the watering timer's time left, written by formatWaterTimer()
-  }
-  else if (calibrated)
-  {
-    // percent is already signed (moisturePercent() is unclamped below zero).
-    snprintf(out, outSize, "%d%%", percent);
-  }
-  else
-  {
-    snprintf(out, outSize, "%u", rawMoisture);
-  }
-}
-
-// A word state and the row's "Moisture" label do not fit side by side on a four-column card
-// (98 px inside; "WATER NOW" alone is 54 px, "NOT IN SOIL" 66 px), so the label gives way to any of them.
-bool moistureRowShowsLabel(const char* moistureText)
-{
-  return moistureText == nullptr || (strcmp(moistureText, MOISTURE_WATER_NOW_TEXT) != 0 &&
-    strcmp(moistureText, MOISTURE_LEARNING_TEXT) != 0 && strcmp(moistureText, MOISTURE_UNCERTAIN_TEXT) != 0 &&
-    strcmp(moistureText, MOISTURE_OUT_OF_SOIL_TEXT) != 0 &&
-    strncmp(moistureText, MOISTURE_TIMER_PREFIX, sizeof(MOISTURE_TIMER_PREFIX) - 1) != 0);
 }
 
 // Moisture semantics: 0-100 (the full learned dry-to-wet range) is normal, exactly as it has
@@ -7278,301 +7039,14 @@ bool sensorSoonerThanUsual(uint16_t sensorId)
          learned.soonerThanUsual;
 }
 
-// Only the at-or-below-MOISTURE_DANGER_PERCENT red state blinks. The yellow warning band
-// between the danger threshold and the water line stays static.
-uint16_t applyLowMoistureBlink(uint16_t resolvedColor, uint16_t dangerColor, uint16_t mutedColor)
-{
-  if (resolvedColor != dangerColor)
-  {
-    return resolvedColor;
-  }
-  bool blinkOn = (millis() / 500) % 2 == 0;
-  return blinkOn ? dangerColor : mutedColor;
-}
-
-void drawBar(int x, int y, int w, int h, int16_t percent, uint16_t fillColor, uint16_t trackColor)
-{
-  // 0-100 (the learned dry-to-wet range) occupies the right (100 - NEGATIVE_WIDTH)% of the
-  // bar's width; the left MOISTURE_BAR_NEGATIVE_WIDTH_PERCENT is reserved for the open-ended
-  // "drier than ever recorded" extension. percent itself is unclamped below zero (see
-  // moisturePercent()) so the number keeps counting down - only this visual width is
-  // clamped, since a bar obviously can't render negative width. That's the fixed floor
-  // "goes off the end of the bar and can't be displayed anymore".
-  int barPct;
-  if (percent == BATTERY_UNKNOWN)
-  {
-    barPct = 0;
-  }
-  else
-  {
-    const long positiveSpan = 100L - MOISTURE_BAR_NEGATIVE_WIDTH_PERCENT;
-    const long scaled = MOISTURE_BAR_NEGATIVE_WIDTH_PERCENT + (long)percent * positiveSpan / 100L;
-    barPct = clampInt((int)scaled, 0, 100);
-  }
-  int fillW = (w - 4) * barPct / 100;
-
-  tft.drawRoundRect(x, y, w, h, 3, trackColor);
-  tft.fillRoundRect(x + 2, y + 2, w - 4, h - 4, 2, trackColor);
-  if (fillW > 0)
-  {
-    tft.fillRoundRect(x + 2, y + 2, fillW, h - 4, 2, fillColor);
-  }
-
-  // Watering-threshold marker at percent=0 (the driest ever recorded) - i.e. at a fixed
-  // MOISTURE_BAR_NEGATIVE_WIDTH_PERCENT of the bar's width regardless of the current
-  // reading. Every current caller of drawBar() draws a moisture bar - there is no battery
-  // bar on this display, battery is a text/color indicator only (see drawCardHeader()) - so
-  // this couples directly to the moisture layout constant rather than taking it as a
-  // parameter that would only ever be called with one value. Drawn last, on top of the
-  // track/fill, via alternating pixels (TFT_eSPI has no dashed-line primitive) so it reads
-  // as a thin marker rather than a solid full-height divider at this bar's ~5-8px height.
-  // Already covered by drawBar()'s existing "only redraw when value/color changed" callers -
-  // see drawPlantCardDataOnly()'s moistureValueChanged/moistureColorChanged gate - so this
-  // adds no new unconditional repaint of its own.
-  int lineX = x + 2 + (w - 4) * MOISTURE_BAR_NEGATIVE_WIDTH_PERCENT / 100;
-  for (int dy = y + 1; dy < y + h - 1; dy += 2)
-  {
-    tft.drawPixel(lineX, dy, TFT_WHITE);
-  }
-}
-
-// The water-now range, marked under a region-calibrated card's meter (2026-10-11; the
-// maintainer's pick of the two in DisplayCenter/docs/WATER_NOW_METER_MOCKUP_2026-10-11.png). A
-// small bracket from the overdue line (MOISTURE_DANGER_PERCENT) to the watering line
-// (MOISTURE_WATER_LINE_PERCENT, the meter's dotted marker): the stretch of the meter in which
-// the card says WATER NOW.
-//
-// It lies wholly BELOW drawBar()'s own rectangle, so a bar repaint (every blink tick while a
-// card is overdue) never touches it, and it is drawn only where the moisture row has just been
-// painted: once in each full draw, and in the data-only paths only inside the value-changed
-// clear, which reaches down over it for that reason. Regular cards only - a compact card
-// (h < 76, thirteen cards and up) has no rows left under its bar.
-const int MOISTURE_RANGE_MARK_ROWS = 3; // a tick row, then two rows of line
-
-bool moistureRangeMarked(bool stale, bool calibrated, bool region)
-{
-  return !stale && calibrated && region;
-}
-
-void drawWaterNowRange(int barX, int barY, int barW, int barH, uint16_t color)
-{
-  const long positiveSpan = 100L - MOISTURE_BAR_NEGATIVE_WIDTH_PERCENT;
-  const int lowPct = clampInt((int)(MOISTURE_BAR_NEGATIVE_WIDTH_PERCENT + (long)MOISTURE_DANGER_PERCENT * positiveSpan / 100L), 0, 100);
-  const int lowX = barX + 2 + (barW - 4) * lowPct / 100;
-  const int highX = barX + 2 + (barW - 4) * MOISTURE_BAR_NEGATIVE_WIDTH_PERCENT / 100;
-  const int topY = barY + barH;
-  tft.drawFastVLine(lowX, topY, MOISTURE_RANGE_MARK_ROWS, color);
-  tft.drawFastVLine(highX, topY, MOISTURE_RANGE_MARK_ROWS, color);
-  tft.fillRect(lowX, topY + 1, highX - lowX + 1, MOISTURE_RANGE_MARK_ROWS - 1, color);
-}
-
-const PlantSprite* spriteForArt(const char* art)
-{
-  return findPlantSpriteByKey(art);
-}
-
-// Max row width drawPlantSpriteComposited() ever needs to buffer: the panel is 480px wide
-// and a row is clamped to tft.width() below, so this always covers it with no slack needed.
-const int PLANT_SPRITE_MAX_DRAW_W = 480;
-// Static rather than a function-local stack array: drawPlantSpriteComposited() is only ever
-// called from the single-threaded main loop (never reentrantly), so one shared buffer is
-// safe and keeps a 960-byte array off the call stack.
-uint16_t plantSpriteRowBuffer[PLANT_SPRITE_MAX_DRAW_W];
-
-void spriteDrawGeometry(const PlantSprite& sprite, int centerX, int topY, int maxW, int maxH, int& drawW, int& drawH, int& startX, int& startY)
-{
-  if (maxW <= 0 || maxH <= 0 || sprite.w == 0 || sprite.h == 0)
-  {
-    drawW = 0;
-    drawH = 0;
-    startX = centerX;
-    startY = topY;
-    return;
-  }
-
-  // Aspect-fit directly into the available art rectangle. The old whole-number
-  // multiplier/divisor scheme reduced an 84px sprite to 42px when the region was 80px
-  // tall, wasting almost three quarters of the usable area. Direct source-coordinate
-  // mapping remains nearest-neighbor and, because every pose shares one source canvas,
-  // cannot move a pose's anchor between frames.
-  if ((uint32_t)sprite.w * (uint32_t)maxH >= (uint32_t)sprite.h * (uint32_t)maxW)
-  {
-    drawW = maxW;
-    drawH = max(1, (int)((uint32_t)sprite.h * (uint32_t)maxW / sprite.w));
-  }
-  else
-  {
-    drawH = maxH;
-    drawW = max(1, (int)((uint32_t)sprite.w * (uint32_t)maxH / sprite.h));
-  }
-
-  startX = centerX - drawW / 2;
-  startY = topY + max(0, (maxH - drawH) / 2);
-}
-
-uint16_t spriteScaledPixel(const PlantSprite& sprite, const uint16_t* bitmap, int drawW, int drawH, int x, int y)
-{
-  const int sourceX = (int)((uint32_t)x * sprite.w / drawW);
-  const int sourceY = (int)((uint32_t)y * sprite.h / drawH);
-  return pgm_read_word(&bitmap[sourceY * sprite.w + sourceX]);
-}
-
-// Composites one sprite pose across the *entire* maxW x maxH card art area - not just the
-// sprite's own scaled bounding box, which can be smaller than the card - and sends every row
-// as one writeAddrWindow()+writePixels() burst. This replaces the old design, which called
-// tft.writePixel() per pixel (a full column/row-address-set + memory-write command sequence
-// each time, per Arduino_TFT::writePixelPreclipped / Arduino_ST7796::writeAddrWindow),
-// relied on a separate tft.fillRect() to clear the margin around a smaller sprite, and
-// tracked an old-frame/new-frame diff to decide what needed touching at all.
-//
-// This is now the *only* way sprite art gets drawn - both the initial full card layout and
-// every animation-frame update - since a full composite is cheap enough (one burst per row)
-// to just always do in full:
-//   - no separate fillRect() means no visible clear-then-rebuild flash between frames;
-//   - every pixel in the area is unconditionally rewritten from the current pose on every
-//     call, so there's no "the old diff comparison thought this pixel already matched"
-//     failure mode - a previously wrong pixel is corrected the moment this card's pose next
-//     changes, instead of persisting indefinitely;
-//   - command count drops from one per changed/opaque pixel to exactly one per row.
-// See docs/DISPLAY_ANIMATION_ART_CORRUPTION_2026-08-12.md for the investigation this closes
-// out.
-void drawPlantSpriteComposited(const PlantSprite& sprite, int centerX, int topY, int maxW, int maxH, uint8_t frame, uint16_t backgroundColor)
-{
-  int drawW = 0;
-  int drawH = 0;
-  int spriteStartX = 0;
-  int spriteStartY = 0;
-  spriteDrawGeometry(sprite, centerX, topY, maxW, maxH, drawW, drawH, spriteStartX, spriteStartY);
-  if (drawW <= 0 || drawH <= 0)
-  {
-    return;
-  }
-  const uint8_t pose = pgm_read_byte(&sprite.sequence[frame % sprite.frameCount]);
-  const uint16_t* bitmap = (const uint16_t*)pgm_read_ptr(&sprite.frames[pose]);
-
-  const int panelW = tft.width();
-  const int panelH = tft.height();
-  const int areaLeft = centerX - maxW / 2;
-  const int screenXMin = max(0, areaLeft);
-  const int screenXMax = min(panelW, areaLeft + maxW);
-  const int screenYMin = max(0, topY);
-  const int screenYMax = min(panelH, topY + maxH);
-  const int rowWidth = min(screenXMax - screenXMin, PLANT_SPRITE_MAX_DRAW_W);
-  if (rowWidth <= 0)
-  {
-    return;
-  }
-
-  uint16_t* rowBuffer = plantSpriteRowBuffer;
-  tft.startWrite();
-  for (int screenY = screenYMin; screenY < screenYMax; screenY++)
-  {
-    const int localSpriteY = screenY - spriteStartY;
-    const bool rowInSprite = localSpriteY >= 0 && localSpriteY < drawH;
-    for (int i = 0; i < rowWidth; i++)
-    {
-      const int screenX = screenXMin + i;
-      uint16_t color = backgroundColor;
-      const int localSpriteX = screenX - spriteStartX;
-      if (rowInSprite && localSpriteX >= 0 && localSpriteX < drawW)
-      {
-        const uint16_t c = spriteScaledPixel(sprite, bitmap, drawW, drawH, localSpriteX, localSpriteY);
-        if (c != PLANT_TRANSPARENT)
-        {
-          color = c;
-        }
-      }
-      rowBuffer[i] = color;
-    }
-    tftBus.writeAddrWindow(screenXMin, screenY, rowWidth, 1);
-    tftBus.writePixels(rowBuffer, rowWidth);
-  }
-  tft.endWrite();
-}
-
-void drawAsciiPlantArt(int x, int y, const char* art, uint16_t color, uint16_t backgroundColor)
-{
-  const char* line1 = "  /\\";
-  const char* line2 = " /  \\";
-  const char* line3 = "  ||";
-
-  if (art != nullptr && strcmp(art, "leafy") == 0)
-  {
-    line1 = "\\ | /";
-    line2 = " \\|/";
-    line3 = "  |";
-  }
-  else if (art != nullptr && strcmp(art, "tall") == 0)
-  {
-    line1 = "  |";
-    line2 = "\\ |";
-    line3 = " \\|/";
-  }
-
-  drawTextCenter(line1, x, y, 1, color, backgroundColor);
-  drawTextCenter(line2, x, y + 15, 1, color, backgroundColor);
-  drawTextCenter(line3, x, y + 30, 1, color, backgroundColor);
-}
-
 uint16_t artFrameInterval(const char* art, uint8_t frame)
 {
-  const PlantSprite* sprite = spriteForArt(art);
+  const PlantSprite* sprite = findPlantSpriteByKey(art);
   if (sprite == nullptr || sprite->durationsMs == nullptr || sprite->frameCount == 0)
   {
     return ART_FRAME_DEFAULT_MS;
   }
   return pgm_read_word(&sprite->durationsMs[frame % sprite->frameCount]);
-}
-
-void drawPlantArt(int x, int y, int maxW, int maxH, const char* art, uint16_t color, uint16_t backgroundColor, uint8_t frame)
-{
-  const PlantSprite* sprite = spriteForArt(art);
-  if (sprite != nullptr)
-  {
-    drawPlantSpriteComposited(*sprite, x, y, maxW, maxH, frame, backgroundColor);
-    return;
-  }
-
-  // Sprite art self-covers its whole area (see drawPlantSpriteComposited); this ASCII
-  // fallback only paints glyph cells, so it still needs its own clear first.
-  tft.fillRect(x - maxW / 2, y, maxW, maxH, backgroundColor);
-  drawAsciiPlantArt(x, y + max(0, (maxH - 45) / 2), art, color, backgroundColor);
-}
-
-void drawPlantArtInCard(int x, int y, int w, int h, const char* art, uint16_t color, uint16_t surfaceColor, uint8_t frame)
-{
-  const bool compact = h < 76;
-  const int artY = y + (compact ? 15 : 24);
-  const int inset = compact ? 5 : 7;
-  const int artW = w - inset * 2;
-  const int artH = compact ? max(10, h - 29) : max(24, h - 57);
-
-  drawPlantArt(x + w / 2, artY, artW, artH, art, color, surfaceColor, frame);
-}
-
-void drawPlantArtDiffInCard(int x, int y, int w, int h, const char* art, uint16_t color, uint16_t surfaceColor, uint8_t oldFrame, uint8_t newFrame)
-{
-  // Cheap early-exit: if the pose sequence held (consecutive frame ticks can legitimately
-  // map to the same pose), there's nothing to redraw at all. Otherwise fall through to a
-  // full composited redraw of the new pose - see drawPlantSpriteComposited for why this no
-  // longer needs to diff against the old frame to decide what to touch.
-  const PlantSprite* sprite = spriteForArt(art);
-  if (sprite != nullptr)
-  {
-    const uint8_t oldPose = pgm_read_byte(&sprite->sequence[oldFrame % sprite->frameCount]);
-    const uint8_t newPose = pgm_read_byte(&sprite->sequence[newFrame % sprite->frameCount]);
-    if (oldPose == newPose)
-    {
-      return;
-    }
-  }
-
-  const bool compact = h < 76;
-  const int artY = y + (compact ? 15 : 24);
-  const int inset = compact ? 5 : 7;
-  const int artW = w - inset * 2;
-  const int artH = compact ? max(10, h - 29) : max(24, h - 57);
-  drawPlantArt(x + w / 2, artY, artW, artH, art, color, surfaceColor, newFrame);
 }
 
 void cachePlantArtSlot(
@@ -7604,7 +7078,7 @@ void cachePlantArtSlot(
   strlcpy(slot.art, card["art"] | "sprout_pot", sizeof(slot.art));
   JsonObject moistureConfig = card["moisture"].as<JsonObject>();
   slot.autoEnabled = moistureConfig["auto"] | false;
-  // Clamped for the same overflow reason as resolveMoistureBounds() above.
+  // Clamped to the reading's own range (uint16_t), so moisturePercent() cannot overflow.
   slot.manualDry = clampInt(moistureConfig["dry"] | card["dry"] | 120, 0, 65535);
   slot.manualWet = clampInt(moistureConfig["wet"] | card["wet"] | 175, 0, 65535);
   refreshSlotMoistureBounds(slot);
@@ -7620,498 +7094,19 @@ void cachePlantArtSlot(
   slot.warningColor = warningColor;
   slot.dangerColor = dangerColor;
   slot.frame = 0;
-  slot.lastWateredInitialized = false; // a reused slot may hold another card's text
+  slot.paintedAs = 0; // a reused slot may describe another card
   slot.frameIntervalMs = artFrameInterval(slot.art, slot.frame);
   // Randomize only the starting phase so multiple cards do not switch on the same SPI
   // tick. Once started, every pose keeps the source GIF's own deterministic duration.
   slot.nextFrameMs = millis() + random(0, (uint32_t)slot.frameIntervalMs + 1U);
 }
 
-void formatBatteryPercent(uint8_t batteryPct, char* out, size_t outSize)
-{
-  if (batteryPct == BATTERY_UNKNOWN)
-  {
-    strlcpy(out, "--%", outSize);
-  }
-  else
-  {
-    snprintf(out, outSize, "%u%%", batteryPct);
-  }
-}
+// The cards themselves: what they say, their layouts, and the one painter behind every path below.
+#include "CardUi.h"
 
-// 2026-08-31: dropped the "Batt: "/"Temp: " labels that used to live here - see
-// cardInfoColumnLeftX()'s own comment for why. Bare "84%"/"24C" is still unambiguous: this
-// column is always the same two rows in the same corner of every card, battery first then
-// (when present) temperature, so the position alone carries the meaning the label used to.
-void formatBatteryHeader(uint8_t batteryPct, char* out, size_t outSize)
-{
-  formatBatteryPercent(batteryPct, out, outSize);
-}
-
-int cardHeaderInset(int h)
-{
-  return h < 76 ? 5 : 7;
-}
-
-// Widest string either header field can ever produce at size-1 (6px/char): "100%", "-40C",
-// "--%", "--C" are all <=4 chars. Shared by drawCardHeader's name-width budget and both
-// drawCardBatteryHeader/drawCardTempHeader's clear rects via cardInfoColumnLeftX() below, so
-// the three can never independently drift apart the way they used to (a fixed-60px
-// reservation - sized for the old, longer "Batt: 100%" label - meant the plant name and this
-// column were computed from two different formulas that only agreed on wide cards; on a
-// narrow card added by growing the grid past ~5-6 columns, the name's leftover share of the
-// row shrank to 0 characters while this column kept its full width regardless, reading as
-// "the battery/temp text crowded out the name" - field-reported 2026-08-31).
-const int CARD_INFO_COLUMN_WIDTH = 24;
-const int CARD_INFO_GAP = 4;
-
-// Left edge of the header's right-hand info column (battery, and temp one row below it).
-// Clamped to never cross leftX - a future change to grid density/columns must not be able to
-// push this past the card's own left content edge, even though no width on this display's
-// current grid algorithm actually reaches that clamp (verified down to the narrowest
-// realistic card - see the 2026-08-31 consultation this fix came out of).
-int cardInfoColumnLeftX(int x, int w, int h)
-{
-  const int inset = cardHeaderInset(h);
-  const int leftX = x + inset;
-  const int rightX = x + w - inset;
-  return max(leftX, rightX - CARD_INFO_COLUMN_WIDTH);
-}
-
-void drawCardBatteryHeader(int x, int y, int w, int h, uint8_t batteryPct, uint16_t batteryColor, uint16_t surfaceColor, bool clearFirst)
-{
-  char batteryHeader[16];
-  formatBatteryHeader(batteryPct, batteryHeader, sizeof(batteryHeader));
-  const int inset = cardHeaderInset(h);
-  const int rightX = x + w - inset;
-  const int infoLeft = cardInfoColumnLeftX(x, w, h);
-  const int infoWidth = rightX - infoLeft;
-  if (clearFirst)
-  {
-    // Always exactly CARD_INFO_COLUMN_WIDTH wide (already covers the longest possible
-    // value), except on a card too narrow even for that - see cardInfoColumnLeftX()'s clamp -
-    // where infoWidth shrinks below it instead of ever extending further left.
-    tft.fillRect(infoLeft, y + 5, infoWidth, 10, surfaceColor);
-  }
-  if (infoWidth >= CARD_INFO_COLUMN_WIDTH)
-  {
-    drawTextRight(batteryHeader, rightX, y + 6, 1, batteryColor, surfaceColor);
-  }
-}
-
-// MSV3-only board (die) temperature, quarter-degree C -> whole C for display. Raw/uncompensated
-// - see docs/MSV3_SOFTWARE_TEMPERATURE_TANK_REFERENCE_2026-08-25.md. Returns false (nothing to
-// draw) when the sensor never reported a valid reading, same nullable convention as the History
-// tab's own board-temp chart.
-bool formatBoardTempHeader(bool valid, int16_t tempQuarterC, char* out, size_t outSize)
-{
-  if (!valid) return false;
-  // Matches the nRF52840 die-temp sensor's real spec range, same bounds
-  // cloud/supabase/functions/receiver-snapshot/msv3-diagnostics.ts already validates
-  // server-side (MSV3_BOARD_TEMP_MIN_Q4C/MAX_Q4C) - but that check happens after this data
-  // already reached the display, so a corrupted-but-valid-flagged BLE packet is still
-  // possible here. Reject to a neutral sentinel instead of formatting (and, worse, silently
-  // saturating into a believable-looking but wrong) an out-of-spec value - this also
-  // guarantees the formatted string can never exceed CARD_INFO_COLUMN_WIDTH's 4-char budget.
-  if (tempQuarterC < -160 || tempQuarterC > 340)
-  {
-    strlcpy(out, "--C", outSize);
-    return true;
-  }
-  // Plain ASCII, deliberately no degree symbol - this project uses the GFX library's default
-  // built-in font (no setFont() call anywhere in this file), which does not reliably render a
-  // UTF-8 degree sign (0xC2 0xB0 came out as garbage glyphs on real hardware) or any other
-  // single-byte code point above plain printable ASCII without visually verifying that font's
-  // actual glyph table first - not worth the risk for one character.
-  snprintf(out, outSize, "%dC", (int)(tempQuarterC / 4));
-  return true;
-}
-
-// Second header line directly below the battery row, right-aligned at the same rightX. Only
-// present for MSV3 probes with board-temp diagnostics live - absent (nothing drawn, no
-// reserved blank row) for every other sensor, so this never costs vertical space on a card
-// that can't fill it in.
-void drawCardTempHeader(int x, int y, int w, int h, bool valid, int16_t tempQuarterC, uint16_t textColor, uint16_t surfaceColor, bool clearFirst)
-{
-  const int inset = cardHeaderInset(h);
-  const int rightX = x + w - inset;
-  // One size-1 text line below the battery row (which sits at y+6) - 9px matches this
-  // firmware's existing size-1 line spacing elsewhere (see the detail-view row pitch).
-  const int rowY = y + 15;
-  const int infoLeft = cardInfoColumnLeftX(x, w, h);
-  const int infoWidth = rightX - infoLeft;
-  char tempHeader[16];
-  const bool hasText = formatBoardTempHeader(valid, tempQuarterC, tempHeader, sizeof(tempHeader));
-  if (clearFirst)
-  {
-    // Same fixed-width clear rationale as drawCardBatteryHeader.
-    tft.fillRect(infoLeft, rowY - 1, infoWidth, 10, surfaceColor);
-  }
-  if (hasText && infoWidth >= CARD_INFO_COLUMN_WIDTH)
-  {
-    drawTextRight(tempHeader, rightX, rowY, 1, textColor, surfaceColor);
-  }
-}
-
-// 2026-11-19: time since the cloud's last detected watering (region.ts; rain counts for an
-// outdoor probe), so a card still works as a watering timer where the level is doubtful.
-// Region-calibrated sensors only, and only after a cloud pull this boot (the cache does not
-// keep it). Hours under a day, whole days after; no clock, so rolling 24 h days, never
-// "today"/"yesterday". Writes "" when there is nothing to show or it does not fit maxChars.
-void formatWateredAgo(uint16_t sensorId, size_t maxChars, char* out, size_t outSize)
-{
-  out[0] = '\0';
-  AutoCalState learned;
-  if (sensorId == 0 || sensorId > MAX_SENSOR_ID || !copyAutoCalState(sensorId, learned)) return;
-  if (!learned.ready || !learned.region || learned.daysSinceLastWatering < 0.0f || learned.pulledAtMillis == 0) return;
-  const double hours = (double)learned.daysSinceLastWatering * 24.0 + (double)(uint32_t)(millis() - learned.pulledAtMillis) / 3600000.0;
-  const long whole = hours < 24.0 ? (long)hours : (long)(hours / 24.0);
-  const char unit = hours < 24.0 ? 'h' : 'd';
-  char text[24];
-  if (learned.soonerThanUsual)
-  {
-    // Sooner than this pot's usual cadence: say how recent the watering was.
-    snprintf(text, sizeof(text), "Only %ld%c since water", whole, unit);
-    if (strlen(text) > maxChars) snprintf(text, sizeof(text), "Only %ld%c ago", whole, unit);
-  }
-  else
-  {
-    snprintf(text, sizeof(text), "Watered %ld%c ago", whole, unit);
-  }
-  if (strlen(text) > maxChars) snprintf(text, sizeof(text), "%ld%c ago", whole, unit);
-  if (strlen(text) <= maxChars) strlcpy(out, text, outSize);
-}
-
-// The row under the plant name (y+15, the temp header's row), left of the info column. Free on
-// every regular card: the art band starts at y+24.
-void drawCardWateredRow(int x, int y, int w, int h, uint16_t sensorId, uint16_t textColor, uint16_t surfaceColor, bool clearFirst, char* drawn, size_t drawnSize)
-{
-  const int leftX = x + cardHeaderInset(h);
-  const int rowWidth = max(0, cardInfoColumnLeftX(x, w, h) - CARD_INFO_GAP - leftX);
-  char text[24];
-  formatWateredAgo(sensorId, (size_t)(rowWidth / 6), text, sizeof(text));
-  if (drawn != nullptr && drawnSize > 0)
-  {
-    if (strcmp(drawn, text) == 0) return;
-    strlcpy(drawn, text, drawnSize);
-  }
-  if (clearFirst && rowWidth > 0)
-  {
-    tft.fillRect(leftX, y + 14, rowWidth, 10, surfaceColor);
-  }
-  if (text[0] != '\0')
-  {
-    drawTextLeft(text, leftX, y + 15, 1, textColor, surfaceColor);
-  }
-}
-
-void drawCardHeader(int x, int y, int w, int h, const char* plant, uint8_t batteryPct, uint16_t textColor, uint16_t batteryColor, uint16_t surfaceColor)
-{
-  char batteryHeader[16];
-  formatBatteryHeader(batteryPct, batteryHeader, sizeof(batteryHeader));
-  const int inset = cardHeaderInset(h);
-  const int leftX = x + inset;
-  const int rightX = x + w - inset;
-  const int infoLeft = cardInfoColumnLeftX(x, w, h);
-  const int infoWidth = rightX - infoLeft;
-  // Always reserve the maximum header width, even while the current value is the shorter
-  // "--%" form. A later data-only update to "100%" must not grow leftward across a
-  // plant-name glyph painted during the full render - infoLeft is the exact same boundary
-  // drawCardBatteryHeader/drawCardTempHeader clear against, via cardInfoColumnLeftX(), so
-  // this can never drift out of sync with them again.
-  const int nameWidth = max(0, infoLeft - CARD_INFO_GAP - leftX);
-  const size_t maxChars = min((size_t)23, (size_t)(nameWidth / 6));
-  char clippedPlant[24];
-  if (maxChars == 0 || plant == nullptr)
-  {
-    clippedPlant[0] = '\0';
-  }
-  else
-  {
-    strlcpy(clippedPlant, plant, maxChars + 1);
-  }
-  drawTextLeft(clippedPlant, leftX, y + 6, 1, textColor, surfaceColor);
-  // Same width guard as drawCardBatteryHeader's data-only redraw - keeps this consistent
-  // with the clamp in cardInfoColumnLeftX() rather than assuming infoWidth is always the
-  // full CARD_INFO_COLUMN_WIDTH just because that's true for every width this display's
-  // current grid algorithm actually produces.
-  if (infoWidth >= CARD_INFO_COLUMN_WIDTH)
-  {
-    drawTextRight(batteryHeader, rightX, y + 6, 1, batteryColor, surfaceColor);
-  }
-}
-
-void drawCompactCardMetrics(
-  int x,
-  int y,
-  int w,
-  int h,
-  const char* moistureText,
-  uint8_t moisturePct,
-  uint16_t moistureColor,
-  uint16_t mutedColor,
-  uint16_t surfaceColor,
-  uint16_t backgroundColor
-)
-{
-  int moistY = y + max(18, h - 25);
-  int moistBarY = moistY + 13;
-  if (moistBarY + 5 > y + h - 4)
-  {
-    int shift = moistBarY + 5 - (y + h - 4);
-    moistY -= shift;
-    moistBarY -= shift;
-  }
-  moistY = max(y + 17, moistY);
-  moistBarY = max(moistY + 11, moistBarY);
-
-  tft.fillRect(x + 5, moistY - 1, w - 10, min(h - (moistY - y) - 3, 22), surfaceColor);
-  if (moistureRowShowsLabel(moistureText))
-  {
-    drawTextLeft("Moisture", x + 5, moistY, 1, mutedColor, surfaceColor);
-  }
-  drawTextRight(moistureText, x + w - 5, moistY, 1, moistureColor, surfaceColor);
-  drawBar(x + 5, moistBarY, w - 10, 5, moisturePct, moistureColor, backgroundColor);
-}
-
-void drawPlantCard(
-  int x,
-  int y,
-  int w,
-  int h,
-  JsonObject card,
-  bool showArt,
-  uint16_t backgroundColor,
-  uint16_t surfaceColor,
-  uint16_t textColor,
-  uint16_t mutedColor,
-  uint16_t accentColor,
-  uint16_t warningColor,
-  uint16_t dangerColor
-)
-{
-  uint16_t sensorId = card["sensor"] | 0;
-  char plantName[24];
-  resolvePlantName(card, sensorId, plantName, sizeof(plantName));
-  const char* plant = plantName;
-  const char* art = card["art"] | "sprout";
-  JsonObject moistureConfig = card["moisture"].as<JsonObject>();
-  int dry;
-  int wet;
-  bool calibrated;
-  bool pending;
-  bool region;
-  bool uncertain;
-  bool outOfSoil;
-  resolveMoistureBounds(moistureConfig, card, sensorId, 120, 175, dry, wet, calibrated, pending, region, uncertain, outOfSoil);
-
-  const bool validSensor = sensorId > 0 && sensorId <= MAX_SENSOR_ID;
-  SensorReading readingSnapshot;
-  const SensorReading* reading = validSensor && copySensorReading(sensorId, readingSnapshot) ? &readingSnapshot : nullptr;
-  const bool stale = moistureStale(reading);
-  int16_t moisturePct = stale || pending || uncertain ? BATTERY_UNKNOWN : moisturePercent(reading->moisture, dry, wet);
-  uint8_t batteryPct = (reading == nullptr || reading->batteryPercent == BATTERY_UNKNOWN) ? BATTERY_UNKNOWN : reading->batteryPercent;
-  uint16_t moistureColor = moistureHealthColor(moisturePct, accentColor, warningColor, dangerColor, mutedColor);
-  if (!stale && !sensorSoonerThanUsual(sensorId))
-  {
-    moistureColor = applyLowMoistureBlink(moistureColor, dangerColor, mutedColor);
-  }
-  uint16_t batteryColor = batteryHealthColor(batteryPct, accentColor, warningColor, dangerColor, mutedColor);
-
-  tft.fillRoundRect(x, y, w, h, 5, surfaceColor);
-  tft.drawRoundRect(x, y, w, h, 5, stale ? mutedColor : moistureColor);
-
-  drawCardHeader(x, y, w, h, plant, batteryPct, textColor, batteryColor, surfaceColor);
-
-  // Auto-cal-derived bounds in use: show percent instead of the raw sensor value, as a
-  // visual "calibration done" signal (see docs/STATUS_HANDOFF.md's redesign item 5).
-  char moistureText[MOISTURE_TEXT_SIZE];
-  formatMoistureText(moistureText, sizeof(moistureText), stale, calibrated, region, pending, uncertain, outOfSoil, moisturePct, stale ? 0 : reading->moisture, sensorId);
-
-  if (h < 76)
-  {
-    drawCompactCardMetrics(x, y, w, h, moistureText, moisturePct, moistureColor, mutedColor, surfaceColor, backgroundColor);
-    return;
-  }
-
-  // Compact cards skip this entirely - h<76 doesn't leave reliable clearance between the
-  // header and drawCompactCardMetrics' moisture row (see that function's own y math), and
-  // this is a secondary diagnostic stat, not worth the collision risk on the tightest layout.
-  const bool boardTempValid = reading != nullptr && reading->boardTempValid;
-  drawCardTempHeader(x, y, w, h, boardTempValid, boardTempValid ? reading->rawBoardTempQuarterC : 0, mutedColor, surfaceColor, false);
-  drawCardWateredRow(x, y, w, h, sensorId, mutedColor, surfaceColor, false, nullptr, 0);
-
-  if (showArt)
-  {
-    drawPlantArtInCard(x, y, w, h, art, stale ? mutedColor : accentColor, surfaceColor, 0);
-  }
-
-  if (moistureRowShowsLabel(moistureText))
-  {
-    drawTextLeft("Moisture", x + 7, y + h - 29, 1, mutedColor, surfaceColor);
-  }
-  drawTextRight(moistureText, x + w - 7, y + h - 29, 1, moistureColor, surfaceColor);
-  drawBar(x + 7, y + h - 14, w - 14, 8, moisturePct, moistureColor, backgroundColor);
-  if (moistureRangeMarked(stale, calibrated, region))
-  {
-    drawWaterNowRange(x + 7, y + h - 14, w - 14, 8, warningColor);
-  }
-}
-
-void drawPlantCardDataOnly(PlantArtSlot& slot)
-{
-  refreshSlotMoistureBounds(slot);
-  const int x = slot.x;
-  const int y = slot.y;
-  const int w = slot.w;
-  const int h = slot.h;
-  const bool validSensor = slot.sensorId > 0 && slot.sensorId <= MAX_SENSOR_ID;
-  SensorReading readingSnapshot;
-  const SensorReading* reading = validSensor && copySensorReading(slot.sensorId, readingSnapshot) ? &readingSnapshot : nullptr;
-  const bool stale = moistureStale(reading);
-  int16_t moisturePct = stale || slot.pending || slot.uncertain ? BATTERY_UNKNOWN : moisturePercent(reading->moisture, slot.dry, slot.wet);
-  uint8_t batteryPct = (reading == nullptr || reading->batteryPercent == BATTERY_UNKNOWN) ? BATTERY_UNKNOWN : reading->batteryPercent;
-  uint16_t moistureColor = moistureHealthColor(moisturePct, slot.activeColor, slot.warningColor, slot.dangerColor, slot.mutedColor);
-  if (!stale && !sensorSoonerThanUsual(slot.sensorId))
-  {
-    moistureColor = applyLowMoistureBlink(moistureColor, slot.dangerColor, slot.mutedColor);
-  }
-  uint16_t batteryColor = batteryHealthColor(batteryPct, slot.activeColor, slot.warningColor, slot.dangerColor, slot.mutedColor);
-
-  tft.drawRoundRect(x, y, w, h, 5, stale ? slot.mutedColor : moistureColor);
-
-  char moistureText[MOISTURE_TEXT_SIZE];
-  formatMoistureText(moistureText, sizeof(moistureText), stale, slot.calibrated, slot.region, slot.pending, slot.uncertain, slot.outOfSoil, moisturePct, stale ? 0 : reading->moisture, slot.sensorId);
-
-  const bool moistureValueChanged = !slot.metricsInitialized || stale != slot.lastMoistureStale ||
-    slot.calibrated != slot.lastMoistureCalibrated ||
-    slot.region != slot.lastMoistureRegion ||
-    slot.pending != slot.lastMoisturePending || slot.uncertain != slot.lastMoistureUncertain ||
-    slot.outOfSoil != slot.lastMoistureOutOfSoil ||
-    (!stale && (reading->moisture != slot.lastMoistureRaw || moisturePct != slot.lastMoisturePct)) ||
-    strcmp(moistureText, slot.lastMoistureText) != 0;
-  const bool moistureColorChanged = moistureColor != slot.lastMoistureColor;
-  const bool batteryValueChanged = !slot.metricsInitialized || batteryPct != slot.lastBatteryPct;
-
-  if (h < 76)
-  {
-    if (batteryValueChanged)
-    {
-      drawCardBatteryHeader(x, y, w, h, batteryPct, batteryColor, slot.surfaceColor, true);
-    }
-    drawCompactCardMetrics(x, y, w, h, moistureText, moisturePct, moistureColor, slot.mutedColor, slot.surfaceColor, slot.backgroundColor);
-    slot.metricsInitialized = true;
-    slot.lastMoistureStale = stale;
-    slot.lastMoistureRaw = stale ? slot.lastMoistureRaw : reading->moisture;
-    slot.lastMoisturePct = moisturePct;
-    slot.lastMoistureCalibrated = slot.calibrated;
-    slot.lastMoistureRegion = slot.region;
-    slot.lastMoisturePending = slot.pending;
-    slot.lastMoistureUncertain = slot.uncertain;
-    slot.lastMoistureOutOfSoil = slot.outOfSoil;
-    strlcpy(slot.lastMoistureText, moistureText, sizeof(slot.lastMoistureText));
-    slot.lastMoistureColor = moistureColor;
-    slot.lastBatteryPct = batteryPct;
-    return;
-  }
-
-  // Only touch a row if something about it actually needs to change. Without this, every
-  // low-moisture blink tick (every 500ms, see anyLowMoistureCardVisible) repainted every
-  // metric field in full - including battery, which has nothing to do with the moisture
-  // alert - producing a visible flash on fields whose values hadn't moved at all.
-  //
-  // The moist row's *color* legitimately needs to update every blink tick (that's the
-  // alert), even when the reading itself hasn't changed, so it's gated separately from the
-  // reading/text/bar-width content. The fillRect clear is only needed when the content
-  // could have changed width (new value or stale-state flip, e.g. "175" -> "88" or "--") -
-  // skipping it on a color-only blink tick avoids the clear-then-redraw flash entirely,
-  // since drawTextRight/drawBar always fully repaint their own fixed-size cells anyway.
-  if (moistureValueChanged || moistureColorChanged)
-  {
-    if (moistureValueChanged)
-    {
-      // Reach exactly to the art band's bottom edge so no uncovered strip can retain a
-      // stale sprite pixel after a value-width change.
-      const int artBottomY = y + 24 + max(24, h - 57);
-      const int moistRowBottom = y + h - 6 + MOISTURE_RANGE_MARK_ROWS; // over the range mark too
-      const int moistRowTop = min(y + h - 30, artBottomY);
-      tft.fillRect(x + 7, moistRowTop, w - 14, max(1, moistRowBottom - moistRowTop), slot.surfaceColor);
-      if (moistureRowShowsLabel(moistureText))
-      {
-        drawTextLeft("Moisture", x + 7, y + h - 29, 1, slot.mutedColor, slot.surfaceColor);
-      }
-      if (moistureRangeMarked(stale, slot.calibrated, slot.region))
-      {
-        drawWaterNowRange(x + 7, y + h - 14, w - 14, 8, slot.warningColor);
-      }
-    }
-    drawTextRight(moistureText, x + w - 7, y + h - 29, 1, moistureColor, slot.surfaceColor);
-    drawBar(x + 7, y + h - 14, w - 14, 8, moisturePct, moistureColor, slot.backgroundColor);
-  }
-
-  if (batteryValueChanged)
-  {
-    drawCardBatteryHeader(x, y, w, h, batteryPct, batteryColor, slot.surfaceColor, true);
-  }
-
-  // MSV3-only, nullable - see drawCardTempHeader()'s own comment. Gated the same way as every
-  // other row here: only clear+redraw when the value (or its presence) actually changed.
-  const bool boardTempValid = reading != nullptr && reading->boardTempValid;
-  const int16_t boardTempQuarterC = boardTempValid ? reading->rawBoardTempQuarterC : 0;
-  const bool boardTempChanged = !slot.lastBoardTempInitialized ||
-    boardTempValid != slot.lastBoardTempValid ||
-    (boardTempValid && boardTempQuarterC != slot.lastBoardTempQuarterC);
-  if (boardTempChanged)
-  {
-    drawCardTempHeader(x, y, w, h, boardTempValid, boardTempQuarterC, slot.mutedColor, slot.surfaceColor, true);
-    slot.lastBoardTempInitialized = true;
-    slot.lastBoardTempValid = boardTempValid;
-    slot.lastBoardTempQuarterC = boardTempQuarterC;
-  }
-
-  // Cleared and redrawn only when its words change (drawCardWateredRow compares the cache).
-  if (!slot.lastWateredInitialized)
-  {
-    slot.lastWateredText[0] = '\x01'; // matches no real text: forces one paint
-    slot.lastWateredInitialized = true;
-  }
-  drawCardWateredRow(x, y, w, h, slot.sensorId, slot.mutedColor, slot.surfaceColor, true, slot.lastWateredText, sizeof(slot.lastWateredText));
-
-  slot.metricsInitialized = true;
-  slot.lastMoistureStale = stale;
-  slot.lastMoistureRaw = stale ? slot.lastMoistureRaw : reading->moisture;
-  slot.lastMoisturePct = moisturePct;
-  slot.lastMoistureCalibrated = slot.calibrated;
-  slot.lastMoistureRegion = slot.region;
-  slot.lastMoisturePending = slot.pending;
-  slot.lastMoistureUncertain = slot.uncertain;
-  slot.lastMoistureOutOfSoil = slot.outOfSoil;
-  strlcpy(slot.lastMoistureText, moistureText, sizeof(slot.lastMoistureText));
-  slot.lastMoistureColor = moistureColor;
-  slot.lastBatteryPct = batteryPct;
-}
-
-// 2026-08-30: restores every visible card's on-screen content from PlantArtSlot's own cache -
-// no ui.json re-read, no full-screen clear, no header/title redraw - for use whenever
-// something else painted over the dashboard while the normal render loop was paused (currently
-// just the brightness overlay closing). renderDashboardDataOnly()'s per-tick path can't be
-// reused as-is here: it deliberately only repaints a field when its tracked *value* changed,
-// which is correct for its normal job but wrong here, since the actual on-screen pixels (not
-// any cached value) are what changed underneath. This forces the interior background, plant
-// name header, and art fully back first, then invalidates the metrics/temp cache sentinels so
-// drawPlantCardDataOnly()'s own field-by-field redraw repaints everything on top of it instead
-// of skipping fields whose value happens to be unchanged.
-//
-// 2026-08-30 gap-fill fix, field-reported twice: this only repainted each card's own x/y/w/h
-// rect. The brightness overlay's panel rect doesn't line up with the card grid - it clips
-// each card's edge (the grid has a top/bottom/left/right margin the modal doesn't reach) but
-// DOES paint straight across the gutters between cards, in the modal's own surfaceColor rather
-// than the dashboard's actual backgroundColor. Restoring only card rects left that gutter
-// residue sitting there indefinitely (it's not part of any card, so drawPlantCardDataOnly()
-// never touches it either) until a later, unrelated full renderUi() happened to fillScreen()
-// over it - which read as "the old menu stays up until the default display eventually gets
-// written over it." Painting the overlay's own known panel rect with the real background
-// color first, before any card redraws itself on top, closes that gap.
+// Puts every card back after something else painted over the dashboard while the render loop was
+// paused (the brightness window closing): no ui.json re-read, no full-screen clear, no title redraw.
+// The window's rectangle does not line up with the grid, so the gaps between cards are filled first.
 void restoreCardsFromCache()
 {
   if (artSlotCount > 0)
@@ -8124,680 +7119,11 @@ void restoreCardsFromCache()
   }
   for (uint8_t i = 0; i < artSlotCount; i++)
   {
-    if (!artSlots[i].enabled)
+    if (artSlots[i].enabled)
     {
-      continue;
-    }
-    if (i == expandedCardSlot)
-    {
-      // The full detail painter, not expandPlantCardInPlace(): that one assumes the card's
-      // header, border and moisture row are still on screen and paints only the diagnostic band
-      // (on a compact card, only the signal dot). The modal and the fill above just erased them
-      // (2026-12-12 review: open diagnostics, long-press, close -> a damaged expanded card).
-      drawPlantCardDetail(artSlots[i]);
-      continue;
-    }
-    PlantArtSlot& slot = artSlots[i];
-    tft.fillRoundRect(slot.x, slot.y, slot.w, slot.h, 5, slot.surfaceColor);
-    // Plant name is only ever drawn once by the full drawPlantCard() path and is never
-    // touched again by drawPlantCardDataOnly() - see drawCardHeader()'s own comment about
-    // reserving header width so a later battery update can't grow across it. The battery
-    // value passed here is a throwaway placeholder; metricsInitialized=false below makes
-    // drawPlantCardDataOnly() redraw the real one immediately after.
-    drawCardHeader(slot.x, slot.y, slot.w, slot.h, slot.plant, BATTERY_UNKNOWN, slot.textColor, slot.mutedColor, slot.surfaceColor);
-    if (slot.artEnabled && slot.h >= 76)
-    {
-      drawPlantArtInCard(slot.x, slot.y, slot.w, slot.h, slot.art, slot.activeColor, slot.surfaceColor, slot.frame);
-    }
-    slot.metricsInitialized = false;
-    slot.lastBoardTempInitialized = false;
-    slot.lastWateredInitialized = false;
-    drawPlantCardDataOnly(slot);
-  }
-}
-
-void formatAgeText(uint32_t ms, char* out, size_t outSize)
-{
-  uint32_t seconds = ms / 1000UL;
-  if (seconds < 60)
-  {
-    snprintf(out, outSize, "%lus", (unsigned long)seconds);
-    return;
-  }
-  uint32_t minutes = seconds / 60UL;
-  if (minutes < 60)
-  {
-    snprintf(out, outSize, "%lum", (unsigned long)minutes);
-    return;
-  }
-  snprintf(out, outSize, "%luh", (unsigned long)(minutes / 60UL));
-}
-
-void drawDetailStatRow(int leftX, int rightX, int y, const char* label, const char* value, uint16_t labelColor, uint16_t valueColor, uint16_t backgroundColor)
-{
-  drawTextLeft(label, leftX, y, 1, labelColor, backgroundColor);
-  drawTextRight(value, rightX, y, 1, valueColor, backgroundColor);
-}
-
-// Four bars rising left to right, bottom-aligned with a text row at y (glyphs 8 px high times the
-// text size), ending at rightX. Lit bars take the signal colour, the rest the muted colour, so "no data"
-// still shows the empty outline of the icon.
-const int SIGNAL_BARS_W = 15; // 4 bars x 3 px + 3 gaps x 1 px, at text size 1
-
-void drawSignalBars(int rightX, int y, uint8_t size, uint8_t bars, uint16_t litColor, uint16_t unlitColor)
-{
-  const int left = rightX - SIGNAL_BARS_W * size;
-  for (uint8_t i = 0; i < 4; i++)
-  {
-    const int barH = 2 * (i + 1) * size;
-    tft.fillRect(left + i * 4 * size, y + 8 * size - barH, 3 * size, barH, i < bars ? litColor : unlitColor);
-  }
-}
-
-// The Signal row: label left, then the bars, then the dBm value right-aligned. The label falls
-// back to "RSSI" where the column is too narrow for "Signal" beside the icon and the value.
-void drawSignalStatRow(int leftX, int rightX, int y, uint8_t size, const char* rssiText, uint8_t bars, uint16_t labelColor, uint16_t valueColor, uint16_t backgroundColor)
-{
-  const int valueW = textPixelWidth(rssiText, size);
-  const int barsRight = rightX - valueW - 4 * size;
-  const char* label = leftX + textPixelWidth("Signal", size) + 4 * size <= barsRight - SIGNAL_BARS_W * size ? "Signal" : "RSSI";
-  drawTextLeft(label, leftX, y, size, labelColor, backgroundColor);
-  drawSignalBars(barsRight, y, size, bars, valueColor, labelColor);
-  drawTextRight(rssiText, rightX, y, size, valueColor, backgroundColor);
-}
-
-void drawSignalStatRowIfChanged(bool changed, int leftX, int rightX, int y, const char* rssiText, uint8_t bars, uint16_t labelColor, uint16_t valueColor, uint16_t backgroundColor)
-{
-  if (!changed)
-  {
-    return;
-  }
-  tft.fillRect(leftX, y - 1, rightX - leftX, 10, backgroundColor);
-  drawSignalStatRow(leftX, rightX, y, 1, rssiText, bars, labelColor, valueColor, backgroundColor);
-}
-
-// Data-only counterpart to drawDetailStatRow() - see the display-surgical-redraw skill.
-// Only clears+redraws this one row's own rect, and only when `changed` is true, so a
-// periodic refresh never touches a row whose value didn't move.
-void drawDetailStatRowIfChanged(bool changed, int leftX, int rightX, int y, const char* label, const char* value, uint16_t labelColor, uint16_t valueColor, uint16_t backgroundColor)
-{
-  if (!changed)
-  {
-    return;
-  }
-  tft.fillRect(leftX, y - 1, rightX - leftX, 10, backgroundColor);
-  drawDetailStatRow(leftX, rightX, y, label, value, labelColor, valueColor, backgroundColor);
-}
-
-void computeDetailStats(PlantArtSlot& slot, PlantDetailStats& s)
-{
-  const bool validSensor = slot.sensorId > 0 && slot.sensorId <= MAX_SENSOR_ID;
-  SensorReading readingSnapshot;
-  const SensorReading* reading = validSensor && copySensorReading(slot.sensorId, readingSnapshot) ? &readingSnapshot : nullptr;
-  s.stale = moistureStale(reading);
-  s.rawMoisture = reading != nullptr ? reading->moisture : 0;
-  s.moisturePct = s.stale || slot.pending || slot.uncertain ? BATTERY_UNKNOWN : moisturePercent(s.rawMoisture, slot.dry, slot.wet);
-  s.batteryPct = (reading == nullptr || reading->batteryPercent == BATTERY_UNKNOWN) ? BATTERY_UNKNOWN : reading->batteryPercent;
-  s.moistureColor = moistureHealthColor(s.moisturePct, slot.activeColor, slot.warningColor, slot.dangerColor, slot.mutedColor);
-  if (!s.stale && !sensorSoonerThanUsual(slot.sensorId))
-  {
-    s.moistureColor = applyLowMoistureBlink(s.moistureColor, slot.dangerColor, slot.mutedColor);
-  }
-  s.batteryColor = batteryHealthColor(s.batteryPct, slot.activeColor, slot.warningColor, slot.dangerColor, slot.mutedColor);
-  formatMoistureText(s.moistureText, sizeof(s.moistureText), s.stale, slot.calibrated, slot.region, slot.pending, slot.uncertain, slot.outOfSoil, s.moisturePct, s.rawMoisture, slot.sensorId);
-  s.hasSignal = reading != nullptr && reading->seen;
-  const int rssi = s.hasSignal ? reading->rssi : 0;
-  s.signalColor = !s.hasSignal ? slot.mutedColor : (rssi >= -75 ? slot.activeColor : (rssi >= -90 ? slot.warningColor : slot.dangerColor));
-  s.signalLabel = !s.hasSignal ? "No data" : (rssi >= -75 ? "Strong" : (rssi >= -90 ? "Usable" : "Weak"));
-  // 2026-12-11: phone-style bars beside the dBm value. The -75/-90 edges are the same ones the
-  // colour and the label above already use; -65 splits "Strong" into three and four bars.
-  s.signalBars = !s.hasSignal ? 0 : (rssi >= -65 ? 4 : (rssi >= -75 ? 3 : (rssi >= -90 ? 2 : 1)));
-  if (s.hasSignal)
-  {
-    snprintf(s.rssiText, sizeof(s.rssiText), "%ddBm", rssi);
-  }
-  else
-  {
-    strlcpy(s.rssiText, "--", sizeof(s.rssiText));
-  }
-  if (s.hasSignal)
-  {
-    formatAgeText(millis() - reading->lastSeenMs, s.ageText, sizeof(s.ageText));
-  }
-  else
-  {
-    strlcpy(s.ageText, "--", sizeof(s.ageText));
-  }
-  s.measuredText[0] = '\0';
-  if (reading != nullptr && reading->msv4 && reading->moistureSeen)
-  {
-    s.measuredText[0] = '>';
-    char* age = s.measuredText + (reading->msv4MeasuredAtLeast ? 1 : 0);
-    formatAgeText(millis() - reading->msv4MeasuredMs, age, sizeof(s.measuredText) - 1);
-  }
-  snprintf(s.wakeText, sizeof(s.wakeText), "%lu", reading != nullptr ? (unsigned long)reading->wake : 0UL);
-  uint32_t expected = reading != nullptr ? reading->received + reading->missedTotal : 0;
-  if (expected > 0)
-  {
-    snprintf(s.lossText, sizeof(s.lossText), "%lu%%", (unsigned long)(reading->missedTotal * 100UL / expected));
-  }
-  else
-  {
-    strlcpy(s.lossText, "--", sizeof(s.lossText));
-  }
-  snprintf(s.receivedText, sizeof(s.receivedText), "%lu", reading != nullptr ? (unsigned long)reading->received : 0UL);
-  snprintf(s.missedText, sizeof(s.missedText), "%lu", reading != nullptr ? (unsigned long)reading->missedTotal : 0UL);
-  snprintf(s.probeText, sizeof(s.probeText), "%u", slot.sensorId);
-  s.hasRaw = reading != nullptr && reading->hasRaw;
-  if (s.hasRaw && reading->wideRaw && reading->msv4)
-  {
-    // MSV4: soil resistance as sent (0.1 ohm, not temperature-corrected). The saturated value
-    // means nothing is conducting, which a number would misrepresent.
-    if (reading->rawFdcCounts >= MSV4_RSOIL_DECIOHM_MAX)
-      strlcpy(s.rawText, "open", sizeof(s.rawText));
-    else
-      snprintf(s.rawText, sizeof(s.rawText), "%lu.%lu ohm",
-               (unsigned long)(reading->rawFdcCounts / 10UL),
-               (unsigned long)(reading->rawFdcCounts % 10UL));
-  }
-  else if (s.hasRaw && reading->wideRaw)
-  {
-    // MSV3: FDC2214 raw counts, not an oscillator kHz - no "kHz" suffix here.
-    snprintf(s.rawText, sizeof(s.rawText), "%lu", (unsigned long)reading->rawFdcCounts);
-  }
-  else if (s.hasRaw)
-  {
-    snprintf(s.rawText, sizeof(s.rawText), "%ukHz", reading->rawMoistureKHz);
-  }
-  else
-  {
-    s.rawText[0] = '\0';
-  }
-  s.rawCharging = reading != nullptr && reading->rawCharging;
-}
-
-void seedDetailDiagnosticCache(PlantArtSlot& slot, const PlantDetailStats& s)
-{
-  strlcpy(slot.lastDetailSignalLabel, s.signalLabel, sizeof(slot.lastDetailSignalLabel));
-  slot.lastDetailSignalColor = s.signalColor;
-  strlcpy(slot.lastDetailRssiText, s.rssiText, sizeof(slot.lastDetailRssiText));
-  strlcpy(slot.lastDetailAgeText, s.ageText, sizeof(slot.lastDetailAgeText));
-  strlcpy(slot.lastDetailMeasuredText, s.measuredText, sizeof(slot.lastDetailMeasuredText));
-  strlcpy(slot.lastDetailWakeText, s.wakeText, sizeof(slot.lastDetailWakeText));
-  strlcpy(slot.lastDetailLossText, s.lossText, sizeof(slot.lastDetailLossText));
-  strlcpy(slot.lastDetailReceivedText, s.receivedText, sizeof(slot.lastDetailReceivedText));
-  strlcpy(slot.lastDetailMissedText, s.missedText, sizeof(slot.lastDetailMissedText));
-  strlcpy(slot.lastDetailRawText, s.rawText, sizeof(slot.lastDetailRawText));
-  slot.lastDetailCharging = s.rawCharging;
-}
-
-// Seeds every cache field drawPlantCardDetailDataOnly() diffs against, so the very next
-// data-only refresh has an accurate baseline instead of relying on whatever this slot
-// index last held (see the moist/batt fields, shared with the normal card's own cache).
-void seedDetailCache(PlantArtSlot& slot, const PlantDetailStats& s)
-{
-  slot.metricsInitialized = true;
-  slot.lastMoistureStale = s.stale;
-  slot.lastMoistureRaw = s.stale ? slot.lastMoistureRaw : s.rawMoisture;
-  slot.lastMoisturePct = s.moisturePct;
-  slot.lastMoistureCalibrated = slot.calibrated;
-  slot.lastMoistureRegion = slot.region;
-  slot.lastMoisturePending = slot.pending;
-  slot.lastMoistureUncertain = slot.uncertain;
-  slot.lastMoistureOutOfSoil = slot.outOfSoil;
-  strlcpy(slot.lastMoistureText, s.moistureText, sizeof(slot.lastMoistureText));
-  slot.lastMoistureColor = s.moistureColor;
-  slot.lastBatteryPct = s.batteryPct;
-  seedDetailDiagnosticCache(slot, s);
-}
-
-// With one or two plants on the screen a card is 280 px tall, and the size-1 rows below filled only
-// its top half (maintainer, 2026-12-23: "doesnt look like its scaling properly"). Those cards get
-// the same rows in size-2 text, spread over the whole sprite band: one column at two plants, two
-// at one. Three or more plants keep the size-1 rows.
-const uint8_t DETAIL_LARGE_ROWS = 10;
-const int DETAIL_LARGE_ROW_MIN = 20; // 16 px glyphs plus a 4 px gap
-
-// Columns of size-2 rows that fit this card's band; 0 when only the size-1 rows do.
-uint8_t detailLargeColumns(int w, int infoH)
-{
-  if (w >= 420 && infoH >= DETAIL_LARGE_ROWS / 2 * DETAIL_LARGE_ROW_MIN)
-  {
-    return 2;
-  }
-  return w >= 210 && infoH >= DETAIL_LARGE_ROWS * DETAIL_LARGE_ROW_MIN ? 1 : 0;
-}
-
-// Both paint paths of the large layout, so its geometry exists once. changedOnly = false paints
-// every row onto a band the caller just cleared; true clears and redraws only the rows whose value
-// differs from the slot's cache (see the display-surgical-redraw skill).
-void drawDetailLargeRows(PlantArtSlot& slot, const PlantDetailStats& s, bool changedOnly)
-{
-  const int infoY = slot.y + 24;
-  const int infoH = max(24, slot.h - 57);
-  const uint8_t columns = detailLargeColumns(slot.w, infoH);
-  if (columns == 0)
-  {
-    return;
-  }
-  const int rowStep = infoH / (DETAIL_LARGE_ROWS / columns);
-  const int colW = (slot.w - 14) / columns;
-  const bool rawChanged = strcmp(s.rawText, slot.lastDetailRawText) != 0 || s.rawCharging != slot.lastDetailCharging;
-  const struct
-  {
-    const char* label;
-    const char* value; // empty = this probe does not report it, so the row stays blank
-    bool changed;
-  } rows[DETAIL_LARGE_ROWS] = {
-    // The probe number cannot change without a config reload, which repaints everything.
-    {"Probe", s.probeText, false},
-    {"Signal", s.rssiText, strcmp(s.rssiText, slot.lastDetailRssiText) != 0 ||
-      strcmp(s.signalLabel, slot.lastDetailSignalLabel) != 0 || s.signalColor != slot.lastDetailSignalColor},
-    {"Age", s.ageText, strcmp(s.ageText, slot.lastDetailAgeText) != 0},
-    {"Wake", s.wakeText, strcmp(s.wakeText, slot.lastDetailWakeText) != 0},
-    {"Received", s.receivedText, strcmp(s.receivedText, slot.lastDetailReceivedText) != 0},
-    {"Missed", s.missedText, strcmp(s.missedText, slot.lastDetailMissedText) != 0},
-    {"Loss", s.lossText, strcmp(s.lossText, slot.lastDetailLossText) != 0},
-    // "Raw", not "Raw osc": a dry pot's "79000.0 ohm" leaves no room for the longer label.
-    {"Raw", s.rawText, rawChanged},
-    {"Charging", s.hasRaw ? (s.rawCharging ? "Yes" : "No") : "", rawChanged},
-    // Last because only MSV4 reports it: any other probe leaves the end blank, not a gap.
-    {"Measured", s.measuredText, strcmp(s.measuredText, slot.lastDetailMeasuredText) != 0},
-  };
-
-  for (uint8_t i = 0; i < DETAIL_LARGE_ROWS; i++)
-  {
-    if (changedOnly && !rows[i].changed)
-    {
-      continue;
-    }
-    const uint8_t col = i % columns;
-    const int leftX = slot.x + 7 + col * colW + (col > 0 ? 6 : 0);
-    const int rightX = col + 1 < columns ? slot.x + 7 + (col + 1) * colW - 6 : slot.x + slot.w - 7;
-    const int rowY = infoY + (i / columns) * rowStep + (rowStep - 16) / 2;
-    if (changedOnly)
-    {
-      tft.fillRect(leftX, rowY, rightX - leftX, 16, slot.surfaceColor);
-    }
-    if (rows[i].value[0] == '\0')
-    {
-      continue;
-    }
-    if (rows[i].value == s.rssiText)
-    {
-      drawSignalStatRow(leftX, rightX, rowY, 2, s.rssiText, s.signalBars, slot.mutedColor, s.signalColor, slot.surfaceColor);
-      continue;
-    }
-    drawTextLeft(rows[i].label, leftX, rowY, 2, slot.mutedColor, slot.surfaceColor);
-    drawTextRight(rows[i].value, rightX, rowY, 2, slot.textColor, slot.surfaceColor);
-  }
-}
-
-// Paints only the region that changes when a normal plant card flips to diagnostics:
-// the former sprite band. The card background, border, header, and moisture row stay
-// untouched.
-void drawPlantCardDetailInfoBand(PlantArtSlot& slot, const PlantDetailStats& s)
-{
-  const int x = slot.x;
-  const int y = slot.y;
-  const int w = slot.w;
-  const int h = slot.h;
-  const int infoY = y + 24;
-  const int infoH = max(24, h - 57);
-  const int infoBottom = infoY + infoH;
-  const int rightX = x + w - 7;
-
-  // This is the exact region previously owned by the animated sprite. Clearing only
-  // this band removes the old pose without touching any neighboring card or metric row.
-  tft.fillRect(x + 7, infoY, w - 14, infoH, slot.surfaceColor);
-  if (detailLargeColumns(w, infoH) > 0)
-  {
-    drawDetailLargeRows(slot, s, false);
-  }
-  else if (w < 200)
-  {
-    const int rowStep = clampInt(infoH / 6, 12, 20);
-    int rowY = infoY;
-    drawSignalStatRow(x + 7, rightX, rowY, 1, s.rssiText, s.signalBars, slot.mutedColor, s.signalColor, slot.surfaceColor);
-    rowY += rowStep;
-    if (rowY + 8 <= infoBottom)
-    {
-      drawDetailStatRow(x + 7, rightX, rowY, "Age", s.ageText, slot.mutedColor, slot.textColor, slot.surfaceColor);
-      rowY += rowStep;
-    }
-    if (rowY + 8 <= infoBottom)
-    {
-      drawDetailStatRow(x + 7, rightX, rowY, "Wake", s.wakeText, slot.mutedColor, slot.textColor, slot.surfaceColor);
-      rowY += rowStep;
-    }
-    if (rowY + 8 <= infoBottom)
-    {
-      drawDetailStatRow(x + 7, rightX, rowY, "Loss", s.lossText, slot.mutedColor, slot.textColor, slot.surfaceColor);
-      rowY += rowStep;
-    }
-    if (rowY + 8 <= infoBottom)
-    {
-      drawDetailStatRow(x + 7, rightX, rowY, "Probe", s.probeText, slot.mutedColor, slot.textColor, slot.surfaceColor);
-      rowY += rowStep;
-    }
-    if (s.measuredText[0] != '\0' && rowY + 8 <= infoBottom)
-    {
-      drawDetailStatRow(x + 7, rightX, rowY, "Measured", s.measuredText, slot.mutedColor, slot.textColor, slot.surfaceColor);
+      paintCard(artSlots[i], i == expandedCardSlot, true);
     }
   }
-  else
-  {
-    const int colW = (w - 14) / 2;
-    const int col2X = x + 7 + colW + 6;
-    const int col1RightX = x + 7 + colW - 6;
-    const int rowStep = clampInt(infoH / 5, 14, 30);
-    int rowY = infoY + 2;
-    drawDetailStatRow(x + 7, col1RightX, rowY, "Probe", s.probeText, slot.mutedColor, slot.textColor, slot.surfaceColor);
-    drawSignalStatRow(col2X, rightX, rowY, 1, s.rssiText, s.signalBars, slot.mutedColor, s.signalColor, slot.surfaceColor);
-    rowY += rowStep;
-    if (rowY + 8 <= infoBottom)
-    {
-      drawDetailStatRow(x + 7, col1RightX, rowY, "Age", s.ageText, slot.mutedColor, slot.textColor, slot.surfaceColor);
-      drawDetailStatRow(col2X, rightX, rowY, "Wake", s.wakeText, slot.mutedColor, slot.textColor, slot.surfaceColor);
-      rowY += rowStep;
-    }
-    if (rowY + 8 <= infoBottom)
-    {
-      drawDetailStatRow(x + 7, col1RightX, rowY, "Received", s.receivedText, slot.mutedColor, slot.textColor, slot.surfaceColor);
-      drawDetailStatRow(col2X, rightX, rowY, "Missed", s.missedText, slot.mutedColor, slot.textColor, slot.surfaceColor);
-      rowY += rowStep;
-    }
-    if (rowY + 8 <= infoBottom)
-    {
-      drawDetailStatRow(x + 7, col1RightX, rowY, "Loss", s.lossText, slot.mutedColor, slot.textColor, slot.surfaceColor);
-      if (s.measuredText[0] != '\0')
-      {
-        drawDetailStatRow(col2X, rightX, rowY, "Measured", s.measuredText, slot.mutedColor, slot.textColor, slot.surfaceColor);
-      }
-      rowY += rowStep;
-    }
-    if (s.hasRaw && rowY + 8 <= infoBottom)
-    {
-      drawDetailStatRow(x + 7, col1RightX, rowY, "Raw osc", s.rawText, slot.mutedColor, slot.textColor, slot.surfaceColor);
-      drawDetailStatRow(col2X, rightX, rowY, "Charging", s.rawCharging ? "Yes" : "No", slot.mutedColor, slot.textColor, slot.surfaceColor);
-    }
-  }
-}
-
-// Tap-to-expand detail view, full paint: replaces one plant card in place with a richer
-// readout (signal, age, wake/loss counters) similar to the phone app's
-// Diagnostics tab - see handleDashboardSingleTap(). Reuses the exact art-region geometry
-// drawPlantArtInCard() would have used (y + 24, height max(24, h - 57)) so the extra rows
-// sit exactly where the sprite used to be, instead of inventing a separate layout system -
-// the same "more room at this card size" scaling drawPlantArtInCard/drawCompactCardMetrics
-// already rely on is what decides how many diagnostic rows fit here too.
-//
-// Paints unconditionally and is only called during a genuine full layout rebuild (see
-// renderUi()). A tap transition uses expandPlantCardInPlace() instead, so it never routes
-// through this whole-card/full-dashboard path - see display-surgical-redraw skill.
-// The periodic refresh path (renderDashboardDataOnly()) calls drawPlantCardDetailDataOnly()
-// instead, which diffs against the cache this function seeds via seedDetailCache().
-void drawPlantCardDetail(PlantArtSlot& slot)
-{
-  refreshSlotMoistureBounds(slot);
-  PlantDetailStats s;
-  computeDetailStats(slot, s);
-  const int x = slot.x;
-  const int y = slot.y;
-  const int w = slot.w;
-  const int h = slot.h;
-
-  tft.fillRoundRect(x, y, w, h, 5, slot.surfaceColor);
-  tft.drawRoundRect(x, y, w, h, 5, s.stale ? slot.mutedColor : s.moistureColor);
-  drawCardHeader(x, y, w, h, slot.plant, s.batteryPct, slot.textColor, s.batteryColor, slot.surfaceColor);
-
-  if (h < 76)
-  {
-    // Too small for extra rows - same layout as the normal compact card, plus a small
-    // signal-quality dot in the corner where the name row would otherwise leave blank
-    // space, so even the smallest grid size shows *something* extra on tap.
-    drawCompactCardMetrics(x, y, w, h, s.moistureText, s.moisturePct, s.moistureColor, slot.mutedColor, slot.surfaceColor, slot.backgroundColor);
-    tft.fillCircle(x + w - 8, y + 22, 3, s.signalColor);
-    seedDetailCache(slot, s);
-    return;
-  }
-
-  const int rightX = x + w - 7;
-  drawPlantCardDetailInfoBand(slot, s);
-
-  if (moistureRowShowsLabel(s.moistureText))
-  {
-    drawTextLeft("Moisture", x + 7, y + h - 29, 1, slot.mutedColor, slot.surfaceColor);
-  }
-  drawTextRight(s.moistureText, rightX, y + h - 29, 1, s.moistureColor, slot.surfaceColor);
-  drawBar(x + 7, y + h - 14, w - 14, 8, s.moisturePct, s.moistureColor, slot.backgroundColor);
-  if (moistureRangeMarked(s.stale, slot.calibrated, slot.region))
-  {
-    drawWaterNowRange(x + 7, y + h - 14, w - 14, 8, slot.warningColor);
-  }
-
-  seedDetailCache(slot, s);
-}
-
-void expandPlantCardInPlace(PlantArtSlot& slot)
-{
-  refreshSlotMoistureBounds(slot);
-  PlantDetailStats s;
-  computeDetailStats(slot, s);
-  // See DETAIL_FULL_RESYNC_MS's own comment. (Re)schedule on every genuine open, not just the
-  // first one after boot, so re-tapping a card back open after collapsing it restarts the
-  // window rather than potentially forcing a resync immediately on the next tick.
-  slot.nextDetailFullResyncMs = millis() + DETAIL_FULL_RESYNC_MS;
-
-  if (slot.h < 76)
-  {
-    // Compact cards have no sprite band to replace; the diagnostic view adds only
-    // this small signal dot, so that is the only region touched on expansion.
-    tft.fillCircle(slot.x + slot.w - 8, slot.y + 22, 3, s.signalColor);
-    seedDetailDiagnosticCache(slot, s);
-    return;
-  }
-
-  drawPlantCardDetailInfoBand(slot, s);
-  // Moisture/battery cache fields already describe the unchanged normal-card fields.
-  // Seed only the newly painted diagnostic fields so pending sensor data still causes
-  // those existing rows to update on the next data-only pass.
-  seedDetailDiagnosticCache(slot, s);
-}
-
-void collapsePlantCardInPlace(PlantArtSlot& slot)
-{
-  const int x = slot.x;
-  const int y = slot.y;
-  const int w = slot.w;
-  const int h = slot.h;
-
-  if (h < 76)
-  {
-    tft.fillCircle(x + w - 8, y + 22, 3, slot.surfaceColor);
-    return;
-  }
-
-  const int infoY = y + 24;
-  const int infoH = max(24, h - 57);
-
-  // Remove the one region diagnostics owned, then restore the sprite into its original
-  // band. All normal-card chrome and metrics remain exactly as drawn.
-  tft.fillRect(x + 7, infoY, w - 14, infoH, slot.surfaceColor);
-  if (slot.artEnabled)
-  {
-    const bool validSensor = slot.sensorId > 0 && slot.sensorId <= MAX_SENSOR_ID;
-    SensorReading readingSnapshot;
-    const SensorReading* reading = validSensor && copySensorReading(slot.sensorId, readingSnapshot) ? &readingSnapshot : nullptr;
-    const bool stale = reading == nullptr || !reading->seen || (millis() - reading->lastSeenMs > staleSeconds * 1000UL);
-    drawPlantArtInCard(x, y, w, h, slot.art, stale ? slot.mutedColor : slot.activeColor, slot.surfaceColor, slot.frame);
-  }
-  slot.nextFrameMs = millis() + slot.frameIntervalMs;
-}
-
-// Tap-to-expand detail view, data-only: the periodic-refresh counterpart to
-// drawPlantCardDetail(), called every render-gate tick while a card is expanded (see
-// loop()'s `detailOpen` gate and renderDashboardDataOnly()). Never fills the card
-// background or the whole info band - only the border re-strokes unconditionally
-// (cheap, matches drawPlantCardDataOnly()'s own precedent), everything else is diffed
-// against the cache drawPlantCardDetail() seeds via seedDetailCache() and only
-// clears+redraws the one row that actually changed. See the display-surgical-redraw
-// skill for why this split exists.
-void drawPlantCardDetailDataOnly(PlantArtSlot& slot)
-{
-  refreshSlotMoistureBounds(slot);
-  PlantDetailStats s;
-  computeDetailStats(slot, s);
-  const int x = slot.x;
-  const int y = slot.y;
-  const int w = slot.w;
-  const int h = slot.h;
-
-  tft.drawRoundRect(x, y, w, h, 5, s.stale ? slot.mutedColor : s.moistureColor);
-
-  const bool signalChanged = strcmp(s.signalLabel, slot.lastDetailSignalLabel) != 0 || s.signalColor != slot.lastDetailSignalColor;
-  const bool moistureValueChanged = !slot.metricsInitialized || s.stale != slot.lastMoistureStale ||
-    slot.calibrated != slot.lastMoistureCalibrated ||
-    slot.region != slot.lastMoistureRegion ||
-    slot.pending != slot.lastMoisturePending || slot.uncertain != slot.lastMoistureUncertain ||
-    slot.outOfSoil != slot.lastMoistureOutOfSoil ||
-    (!s.stale && (s.rawMoisture != slot.lastMoistureRaw || s.moisturePct != slot.lastMoisturePct)) ||
-    strcmp(s.moistureText, slot.lastMoistureText) != 0;
-  const bool moistureColorChanged = s.moistureColor != slot.lastMoistureColor;
-  const bool batteryValueChanged = !slot.metricsInitialized || s.batteryPct != slot.lastBatteryPct;
-
-  if (h < 76)
-  {
-    if (moistureValueChanged || moistureColorChanged || batteryValueChanged)
-    {
-      drawCompactCardMetrics(x, y, w, h, s.moistureText, s.moisturePct, s.moistureColor, slot.mutedColor, slot.surfaceColor, slot.backgroundColor);
-    }
-    if (batteryValueChanged)
-    {
-      drawCardBatteryHeader(x, y, w, h, s.batteryPct, s.batteryColor, slot.surfaceColor, true);
-    }
-    if (signalChanged)
-    {
-      tft.fillCircle(x + w - 8, y + 22, 3, s.signalColor);
-    }
-    seedDetailCache(slot, s);
-    return;
-  }
-
-  const int infoY = y + 24;
-  const int infoH = max(24, h - 57);
-  const int infoBottom = infoY + infoH;
-  const int rightX = x + w - 7;
-
-  const bool rssiChanged = strcmp(s.rssiText, slot.lastDetailRssiText) != 0;
-  const bool ageChanged = strcmp(s.ageText, slot.lastDetailAgeText) != 0;
-  const bool measuredChanged = s.measuredText[0] != '\0' && strcmp(s.measuredText, slot.lastDetailMeasuredText) != 0;
-  const bool wakeChanged = strcmp(s.wakeText, slot.lastDetailWakeText) != 0;
-  const bool lossChanged = strcmp(s.lossText, slot.lastDetailLossText) != 0;
-  const bool receivedChanged = strcmp(s.receivedText, slot.lastDetailReceivedText) != 0;
-  const bool missedChanged = strcmp(s.missedText, slot.lastDetailMissedText) != 0;
-  const bool rawChanged = strcmp(s.rawText, slot.lastDetailRawText) != 0 || s.rawCharging != slot.lastDetailCharging;
-
-  if (detailLargeColumns(w, infoH) > 0)
-  {
-    drawDetailLargeRows(slot, s, true);
-  }
-  else if (w < 200)
-  {
-    const int rowStep = clampInt(infoH / 6, 12, 20);
-    int rowY = infoY;
-    drawSignalStatRowIfChanged(rssiChanged || signalChanged, x + 7, rightX, rowY, s.rssiText, s.signalBars, slot.mutedColor, s.signalColor, slot.surfaceColor);
-    rowY += rowStep;
-    if (rowY + 8 <= infoBottom)
-    {
-      drawDetailStatRowIfChanged(ageChanged, x + 7, rightX, rowY, "Age", s.ageText, slot.mutedColor, slot.textColor, slot.surfaceColor);
-      rowY += rowStep;
-    }
-    if (rowY + 8 <= infoBottom)
-    {
-      drawDetailStatRowIfChanged(wakeChanged, x + 7, rightX, rowY, "Wake", s.wakeText, slot.mutedColor, slot.textColor, slot.surfaceColor);
-      rowY += rowStep;
-    }
-    if (rowY + 8 <= infoBottom)
-    {
-      drawDetailStatRowIfChanged(lossChanged, x + 7, rightX, rowY, "Loss", s.lossText, slot.mutedColor, slot.textColor, slot.surfaceColor);
-      rowY += rowStep;
-    }
-    if (rowY + 8 <= infoBottom)
-    {
-      // Probe # never changes for a live slot without a full config reload, which
-      // always re-enters through drawPlantCardDetail() (full paint) anyway. Last row since the
-      // Range row was removed 2026-12-11 (the maintainer called it a relic).
-      rowY += rowStep;
-    }
-    if (rowY + 8 <= infoBottom)
-    {
-      drawDetailStatRowIfChanged(measuredChanged, x + 7, rightX, rowY, "Measured", s.measuredText, slot.mutedColor, slot.textColor, slot.surfaceColor);
-    }
-  }
-  else
-  {
-    const int colW = (w - 14) / 2;
-    const int col2X = x + 7 + colW + 6;
-    const int col1RightX = x + 7 + colW - 6;
-    const int rowStep = clampInt(infoH / 5, 14, 30);
-    int rowY = infoY + 2;
-    drawSignalStatRowIfChanged(rssiChanged || signalChanged, col2X, rightX, rowY, s.rssiText, s.signalBars, slot.mutedColor, s.signalColor, slot.surfaceColor);
-    rowY += rowStep;
-    if (rowY + 8 <= infoBottom)
-    {
-      drawDetailStatRowIfChanged(ageChanged, x + 7, col1RightX, rowY, "Age", s.ageText, slot.mutedColor, slot.textColor, slot.surfaceColor);
-      drawDetailStatRowIfChanged(wakeChanged, col2X, rightX, rowY, "Wake", s.wakeText, slot.mutedColor, slot.textColor, slot.surfaceColor);
-      rowY += rowStep;
-    }
-    if (rowY + 8 <= infoBottom)
-    {
-      drawDetailStatRowIfChanged(receivedChanged, x + 7, col1RightX, rowY, "Received", s.receivedText, slot.mutedColor, slot.textColor, slot.surfaceColor);
-      drawDetailStatRowIfChanged(missedChanged, col2X, rightX, rowY, "Missed", s.missedText, slot.mutedColor, slot.textColor, slot.surfaceColor);
-      rowY += rowStep;
-    }
-    if (rowY + 8 <= infoBottom)
-    {
-      drawDetailStatRowIfChanged(lossChanged, x + 7, col1RightX, rowY, "Loss", s.lossText, slot.mutedColor, slot.textColor, slot.surfaceColor);
-      drawDetailStatRowIfChanged(measuredChanged, col2X, rightX, rowY, "Measured", s.measuredText, slot.mutedColor, slot.textColor, slot.surfaceColor);
-      rowY += rowStep;
-    }
-    if (s.hasRaw && rowY + 8 <= infoBottom)
-    {
-      drawDetailStatRowIfChanged(rawChanged, x + 7, col1RightX, rowY, "Raw osc", s.rawText, slot.mutedColor, slot.textColor, slot.surfaceColor);
-      drawDetailStatRowIfChanged(rawChanged, col2X, rightX, rowY, "Charging", s.rawCharging ? "Yes" : "No", slot.mutedColor, slot.textColor, slot.surfaceColor);
-    }
-  }
-
-  // Moisture row and battery header use the same diff-and-redraw idiom as
-  // drawPlantCardDataOnly(); neither touches the expanded diagnostic band.
-  if (moistureValueChanged || moistureColorChanged)
-  {
-    if (moistureValueChanged)
-    {
-      const int artBottomY = y + 24 + max(24, h - 57);
-      const int moistRowBottom = y + h - 6 + MOISTURE_RANGE_MARK_ROWS; // over the range mark too
-      const int moistRowTop = min(y + h - 30, artBottomY);
-      tft.fillRect(x + 7, moistRowTop, w - 14, max(1, moistRowBottom - moistRowTop), slot.surfaceColor);
-      if (moistureRowShowsLabel(s.moistureText))
-      {
-        drawTextLeft("Moisture", x + 7, y + h - 29, 1, slot.mutedColor, slot.surfaceColor);
-      }
-      if (moistureRangeMarked(s.stale, slot.calibrated, slot.region))
-      {
-        drawWaterNowRange(x + 7, y + h - 14, w - 14, 8, slot.warningColor);
-      }
-    }
-    drawTextRight(s.moistureText, rightX, y + h - 29, 1, s.moistureColor, slot.surfaceColor);
-    drawBar(x + 7, y + h - 14, w - 14, 8, s.moisturePct, s.moistureColor, slot.backgroundColor);
-  }
-
-  if (batteryValueChanged)
-  {
-    drawCardBatteryHeader(x, y, w, h, s.batteryPct, s.batteryColor, slot.surfaceColor, true);
-  }
-
-  seedDetailCache(slot, s);
 }
 
 // Shared by anyLowMoistureCardVisible() (does ANY card need the fast blink cadence) and
@@ -8864,7 +7190,7 @@ void renderDashboardDataOnly(bool blinkOnly)
       }
       else
       {
-        drawPlantCardDetailDataOnly(artSlots[i]);
+        paintCard(artSlots[i], true, false);
       }
       continue;
     }
@@ -8872,7 +7198,12 @@ void renderDashboardDataOnly(bool blinkOnly)
     {
       continue;
     }
-    drawPlantCardDataOnly(artSlots[i]);
+    paintCard(artSlots[i], false, false);
+  }
+  paintHeaderStatus(false);
+  if (artSlotCount > 0)
+  {
+    paintHeaderAddress(false, artSlots[0].mutedColor, artSlots[0].backgroundColor);
   }
 }
 
@@ -8881,8 +7212,8 @@ void renderDashboardDataOnly(bool blinkOnly)
 // every wake - would make a "blinking" low-moisture alert change color only once a
 // minute rather than actually blink. This checks whether any currently-visible,
 // non-stale card is low enough to need that blink, so the caller can force a much
-// faster redraw cadence just while it's needed (see applyLowMoistureBlink's 500ms
-// phase and the render-gate call site in loop()).
+// faster redraw cadence just while it's needed (see buildCard()'s 500ms phase
+// and the render-gate call site in loop()).
 // 2026-12-11 review: a card's reading goes stale by the clock alone (moistureStale()), but the
 // render gate only ran on new sensor data, a blink or an open detail view. With no other traffic a
 // card kept showing its last number, blinking or not, long after it should have read "--". This
@@ -9096,23 +7427,8 @@ void renderUi()
   setCheckpoint("render: header draw");
   tft.fillScreen(backgroundColor);
   const char* title = doc["title"] | DEFAULT_UI_TITLE;
-  drawTextLeft(title, 8, 8, 2, textColor, backgroundColor);
-#if TREEBEARD_ENABLE_WIFI
-  if (!wifiSetupPortalActive)
-  {
-    char appAddress[36];
-    if (wifiStationDesired && !wifiStationConnected)
-    {
-      strlcpy(appAddress, "WiFi reconnecting", sizeof(appAddress));
-    }
-    else
-    {
-      String ipText = currentIpAddress().toString();
-      snprintf(appAddress, sizeof(appAddress), "App %s", ipText.c_str());
-    }
-    drawTextRight(appAddress, tft.width() - 8, 12, 1, mutedColor, backgroundColor);
-  }
-#endif
+  paintHeaderTitle(title, textColor, backgroundColor);
+  paintHeaderAddress(true, mutedColor, backgroundColor);
   setCheckpoint("render: cards draw");
   JsonArray cards = doc["cards"].as<JsonArray>();
   artSlotCount = 0;
@@ -9134,7 +7450,6 @@ void renderUi()
     int cardW = (tft.width() - padding * 2 - gap * (columns - 1)) / columns;
     int cardH = (tft.height() - top - padding - gap * (rows - 1)) / rows;
     int visibleCount = min((int)cards.size(), columns * rows);
-    bool showCardArt = visibleCount <= 8;
     int index = 0;
 
     for (JsonVariant cardValue : cards)
@@ -9159,31 +7474,11 @@ void renderUi()
       int rowOffset = ((columns - rowItems) * (cardW + gap)) / 2;
       int x = padding + rowOffset + col * (cardW + gap);
       int y = top + row * (cardH + gap);
-      cachePlantArtSlot(x, y, cardW, cardH, card, showCardArt, backgroundColor, surfaceColor, textColor, accentColor, mutedColor, warningColor, dangerColor);
-      if (index == expandedCardSlot)
-      {
-        drawPlantCardDetail(artSlots[index]);
-      }
-      else
-      {
-        drawPlantCard(
-          x,
-          y,
-          cardW,
-          cardH,
-          card,
-          showCardArt,
-          backgroundColor,
-          surfaceColor,
-          textColor,
-          mutedColor,
-          accentColor,
-          warningColor,
-          dangerColor
-        );
-      }
+      cachePlantArtSlot(x, y, cardW, cardH, card, true, backgroundColor, surfaceColor, textColor, accentColor, mutedColor, warningColor, dangerColor);
+      paintCard(artSlots[index], index == expandedCardSlot, true);
       index++;
     }
+    paintHeaderStatus(true);
   }
   else
   {
@@ -9249,26 +7544,14 @@ bool renderAnimatedPlantArt()
     {
       continue;
     }
-    if (!slot.artEnabled || slot.h < 76)
+    if (slot.paintedAs == 0 || !cardShowsArt(slot) || (int32_t)(now - slot.nextFrameMs) < 0)
     {
       continue;
     }
-    if ((int32_t)(now - slot.nextFrameMs) < 0)
-    {
-      continue;
-    }
-
-    uint16_t sensorId = slot.sensorId;
-    const bool validSensor = sensorId > 0 && sensorId <= MAX_SENSOR_ID;
-    SensorReading readingSnapshot;
-    const SensorReading* reading = validSensor && copySensorReading(sensorId, readingSnapshot) ? &readingSnapshot : nullptr;
-    const bool stale = reading == nullptr || !reading->seen || (millis() - reading->lastSeenMs > staleSeconds * 1000UL);
-
-    uint8_t oldFrame = slot.frame;
     slot.frame += ART_FRAME_STEP;
     slot.frameIntervalMs = artFrameInterval(slot.art, slot.frame);
     slot.nextFrameMs = now + slot.frameIntervalMs;
-    drawPlantArtDiffInCard(slot.x, slot.y, slot.w, slot.h, slot.art, stale ? slot.mutedColor : slot.activeColor, slot.surfaceColor, oldFrame, slot.frame);
+    paintCardArt(slot);
     drew = true;
   }
   return drew;
@@ -12087,7 +10370,7 @@ void parseBenchAdvertisement(const uint8_t* buffer, size_t len, int packetRssi)
 }
 
 // Whether this receiver has a WATER NOW answer for an MSV4 probe, and what it is: the card's own
-// (formatMoistureText()), from the same bounds, so the probe's LED and the card cannot disagree.
+// (readCardMoisture()), from the same bounds, so the probe's LED and the card cannot disagree.
 // No answer while the card reads "--", LEARNING or UNCERTAIN.
 bool waterNowAnswer(uint8_t sensorId, bool& waterNow)
 {
@@ -14227,7 +12510,7 @@ void loop()
   // that otherwise never repaint.
   serviceBootRepaint(now);
   serviceBacklightFrequencyCycle(now);
-  // A low-moisture card needs to actually blink (see applyLowMoistureBlink), which
+  // A low-moisture card needs to actually blink (see buildCard()), which
   // needs redraws roughly every 500ms - much faster than the normal dirty-data-gated
   // cadence, since the probe's new adaptive advertising means sensorDataDirty can go a
   // full minute between updates otherwise. 2026-12-11 review: evaluated (and the water alert

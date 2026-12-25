@@ -1,5 +1,28 @@
 # ESP32 Display Flashing Notes
 
+**FLASHED 2026-12-25 ~00:17 PST, main receiver** (COM16, MAC `28:84:85:46:70:d8` read before the write; hash verified; `/device` reports
+it; cards, brightness, rotation and sound settings unchanged): `Treebeard runtime build 2026-12-25 card-redesign-v2`, the same image as
+build two below. Both receivers now run one build.
+
+**FLASHED 2026-12-25 ~00:11 PST, build two** (COM4, MAC `28:84:85:27:9a:d8` read before the write; hash verified; `/device` reports it;
+cards, sound off and brightness unchanged): `Treebeard runtime build 2026-12-25 card-redesign-v2`, commit 0c9a7fd plus the then-uncommitted
+card redesign. No home WiFi details in the image. Exact source and image: `.arduino-build/parents-card-redesign-v2/` (local only). It heard both
+of its probes in local-only mode (sensor 11 at -58 dBm, sensor 13 at -62 dBm, both shown out of the soil), then went back to its WiFi setup page at 00:31.
+
+- Over `card-redesign-v1` it adds the fixes in 3ecf347 and 0aa69ae: gradual drying no longer reads as a pulled probe,
+  a missed first day no longer leaves the card at 100 %, a days timer survives a switch to soil and back, and the phone page says when a
+  "Learn this pot again" is saved on the receiver. `/data` shows `autoCal.receiverSlope.waterRuleVersion` 4 once a probe is heard.
+
+**FLASHED 2026-12-24 ~23:25 PST, main receiver only** (COM16, MAC `28:84:85:46:70:d8` read before the write; hash verified; `/device`
+reports it; cards, title, theme, brightness and touch calibration kept): `Treebeard runtime build 2026-12-24 card-redesign-v1`, commit
+06c9f27 (so it includes simple-water-rule-v1 below) plus the then-uncommitted card redesign. Build two does not have the redesign: the maintainer
+sees it on the main receiver first.
+
+- New plant cards and title bar: [DISPLAY_CARD_REDESIGN_2026-12-24.md](DISPLAY_CARD_REDESIGN_2026-12-24.md). Smooth text, a large number, the battery
+  as icon and percent, art of one height, an amber card when a plant needs water, and which plant that is in the title bar.
+- Fixed on the way: names cut at 7 or more plants, a full bar on a plant that needs water at 13 or more, and overlapping text on a tapped card.
+- 2,357,346 bytes, 111 KB less than the build before it: the art is stored at the sizes it is drawn.
+
 **FLASHED 2026-12-24 ~23:14 PST, build two** (COM4, MAC `28:84:85:27:9a:d8` read before the write; hash verified; `/device` reports
 it): `Treebeard runtime build 2026-12-24 simple-water-rule-v1`, commit 06c9f27. No home WiFi details in the image; settings kept; still on
 its WiFi setup page. On that page it does not listen for probes, so its two cards have not been seen with the new rule. The same rule

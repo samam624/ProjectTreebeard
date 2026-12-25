@@ -10,6 +10,7 @@ const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const cloudRoot = resolve(repoRoot, "..", "cloud");
 
 const firmware = await readFile(join(repoRoot, "arduino", "Treebeard_ESP32_Display_Runtime", "Treebeard_ESP32_Display_Runtime.ino"), "utf8");
+const cardUi = (await readFile(join(repoRoot, "arduino", "Treebeard_ESP32_Display_Runtime", "CardUi.h"), "utf8")).replace(/\r\n/g, "\n");
 const localApp = await readFile(join(repoRoot, "arduino", "Treebeard_ESP32_Display_Runtime", "MobileAppPage.h"), "utf8");
 const dashboardHtml = await readFile(join(cloudRoot, "web", "plant-dashboard", "index.html"), "utf8");
 const serviceWorker = await readFile(join(cloudRoot, "web", "plant-dashboard", "sw.js"), "utf8");
@@ -96,18 +97,21 @@ assert.ok(
   "Local and cloud web apps must use the same three-tier thresholds (0-100 normal, strictly-negative-above-danger warn, at-or-below-danger red).",
 );
 
-// The water-now range is marked under the meter on all three surfaces, between the same two
-// constants, and only for a region-calibrated sensor.
+// The display's cards (CardUi.h, 2026-12-24 redesign) draw the same bar as the apps, with its mark at the
+// watering line. What a card says, its colour and its blink come from the same two constants.
 assert.match(
-  firmware,
-  /void drawWaterNowRange[\s\S]*?MOISTURE_BAR_NEGATIVE_WIDTH_PERCENT \+ \(long\)MOISTURE_DANGER_PERCENT \* positiveSpan \/ 100L/,
-  "Firmware must mark the water-now range from the danger threshold to the watering line.",
+  cardUi,
+  /int moistureBarPercent\(int16_t percent\)\n\{\n  const long positiveSpan = 100L - MOISTURE_BAR_NEGATIVE_WIDTH_PERCENT;\n  return clampInt\(\(int\)\(MOISTURE_BAR_NEGATIVE_WIDTH_PERCENT \+ \(long\)percent \* positiveSpan \/ 100L\), 0, 100\);/,
+  "The display's bar must leave the same strip below the watering line as the apps.",
 );
-assert.equal(
-  firmware.match(/if \(moistureRangeMarked\(/g)?.length,
-  4,
-  "The range mark belongs to the two full draws and the two value-changed clears of a regular card, and nowhere else.",
+assert.ok(
+  cardUi.includes("m.barMark = waterLeftCard ? line : MOISTURE_BAR_NEGATIVE_WIDTH_PERCENT;") &&
+    cardUi.includes("m.waterNow = slot.region && percent < MOISTURE_WATER_LINE_PERCENT;") &&
+    cardUi.includes("m.blinks = percent <= MOISTURE_DANGER_PERCENT && !learned.soonerThanUsual;"),
+  "A card must mark the watering line, say \"Water now\" below it, and blink only at the danger threshold.",
 );
+
+// Both apps also mark the water-now range under the meter, for a region-calibrated sensor only.
 for (const [label, source] of [["Local app", localApp], ["Cloud app", cloudApp]]) {
   assert.ok(
     source.includes("barPercent(MOISTURE_DANGER_PCT)") && source.includes("barPercent(MOISTURE_WATER_LINE_PCT) - rangeLow") &&
@@ -118,7 +122,7 @@ for (const [label, source] of [["Local app", localApp], ["Cloud app", cloudApp]]
 
 // The three surfaces must actually flash/blink the danger state, not just color it red -
 // "overdue" is meant to be visually distinct from "just yellow".
-assert.match(firmware, /applyLowMoistureBlink/, "Firmware must still blink the danger state.");
+assert.ok(cardUi.includes("m.blinks && (millis() / 500) % 2 != 0 ? slot.mutedColor : m.tone"), "Firmware must still blink the danger state.");
 assert.ok(
   localApp.includes("animation: moisture-flash") && dashboardHtml.includes("animation: moisture-flash"),
   "Both web clients must visually flash the danger state (a CSS animation on .fill.danger / .bar.danger span), not just color it red.",

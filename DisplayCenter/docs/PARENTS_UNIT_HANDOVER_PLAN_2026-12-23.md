@@ -5,7 +5,7 @@ cards (10 days). Sound is off.** The timer is live in both cloud functions. No p
 Ready by the end of 2026-12-24.
 
 Update, 2026-12-24 ~12:53 PST: at the maintainer's word both cards now use the soil rule (WATER NOW at 10 % water left) instead of
-the 10-day timer, and the receiver runs `simple-water-rule-v1` (since ~23:14 PST). Setup, plant, Watering reminders switches a card back to days.
+the 10-day timer, and the receiver runs `card-redesign-v2` (since 2026-12-25 ~00:11 PST). Setup, plant, Watering reminders switches a card back to days.
 
 Goal (maintainer): build two (`MSV2D89A27858428`) and 2 probes, used outdoors, on the watering timer
 ("time since last watering") instead of the slope rule.
@@ -91,9 +91,11 @@ no probe there, so step 8 needs it on a network, or in local-only mode, first.
    and fixed on the way: `ESP32_DISPLAY_FLASHING.md`.
 4. DONE 12-23. On WiFi. Air values: see below.
 5. DONE 12-23. Two cards, automatic, 10 days: sensor 13 and sensor 11, named Plant 1 and Plant 2 (renamed 12-24). Sound read back off.
-6. Weigh the Dugtrio pot, pull board 2 without disturbing the other two, close the hole, weigh again.
-7. Pull board 4. Rinse and dry both blades. Check the epoxy on board 4: its cure was never confirmed.
-8. End to end on build two: both probes in damp soil, both cards on the timer, water one, see the clock restart.
+6. DONE 12-25 (maintainer). 2131 g with board 2 in, 2103 g without. Weigh the Dugtrio pot, pull board 2 without disturbing the other two, close the hole, weigh again.
+7. DONE 12-25: epoxy good on both (maintainer). Pull board 4. Rinse and dry both blades. Check the epoxy on board 4: its cure was never confirmed.
+8. PARTLY DONE 12-25 00:30 PST: build two heard both probes in air (-58 and -62 dBm) and showed both out of the soil. Not tried in soil or with a
+   watering on this build. The receiver was reset before it saved a full hour in air, so **Learn this pot again** is required for both plants at setup.
+   The original step: both probes in damp soil, both cards on the timer, water one, see the clock restart.
 9. Remove the home WiFi. At the parents', check signal at the real spots: board 4 was lost for hours outdoors on
    12-17 at about -97 dBm.
 
