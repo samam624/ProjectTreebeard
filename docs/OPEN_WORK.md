@@ -26,7 +26,7 @@ Several sessions share this checkout. Before moving a file, check that nobody ha
 
 | ID | What | Where | Done when |
 | --- | --- | --- | --- |
-| F5 | Backlight test pages marked temporary since 2026-12-11 | Receiver sketch, `/backlight-probe` and `/backlight-test` | Removed, once the maintainer says the screen stripes are settled |
+| F5 | Stripes roll across the older receiver's dimmed screen, still there on 2026-12-25. The parents' unit has the same R8 value on paper and was clean at 10 %, so suspect this unit's power supply or its own parts first | [Earlier tests](../DisplayCenter/docs/DISPLAY_TOUCH_BRIGHTNESS_IMPLEMENTATION.md). Next: run it from the other receiver's supply and cable | No stripes at 10 %. Then remove the temporary `/backlight-probe` and `/backlight-test` pages |
 | F6 | The display drawing skill explains the redraw rule with functions that no longer exist (`drawPlantCard()` and three more) | `.claude/skills/display-surgical-redraw/SKILL.md` | It points at `CardUi.h` |
 
 ### M. File moves
