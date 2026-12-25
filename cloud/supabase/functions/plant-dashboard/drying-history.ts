@@ -1,5 +1,19 @@
-import { autoAirCd, balanceRowsFrom, runBalance, type BalanceRawSensor } from "../receiver-snapshot/water-balance.ts";
+import { autoAirCd, balanceRowsFrom, runBalance, type BalanceRawSensor, type BalanceRun } from "../receiver-snapshot/water-balance.ts";
 import { DEFAULT_AIR_CD_PF, levelOf, SLOPE, slopeHourly } from "../receiver-snapshot/slope.ts";
+import { waterLeftCharts } from "./water-left-history.ts";
+
+const hourMs = 3600000;
+
+// One model run per History request. Clip before running the model so the
+// selected end time also limits which waterings can set the wet reference.
+export function historyCharts(raw: BalanceRawSensor | undefined, sinceMs: number, untilMs: number, waterLine: unknown = null) {
+  const rows = raw && balanceRowsFrom(raw).filter(r => (r.hour + 1) * hourMs <= untilMs);
+  if (!raw || !rows?.length) return { dryingRate: [], waterLeft: [], cycleMarks: [] };
+  const air = raw.airCdPf ?? autoAirCd(rows) ??
+    autoAirCd(balanceRowsFrom({ ...raw, balanceRows: raw.airRows })) ?? DEFAULT_AIR_CD_PF;
+  const run = runBalance(rows, air);
+  return { dryingRate: dryingPoints(run, sinceMs, waterLine), ...waterLeftCharts(run, sinceMs) };
+}
 
 // Soil capacitance rises with temperature. Use its own log coefficient (Alocasia scale fit, cycles 1–2,
 // MSV4_RC_TEMPCO_VS_SCALE_2026-12-16.md) and express the chart's capacitance at 20 °C.
@@ -7,17 +21,9 @@ const soilCapTempK = 0.0143;
 
 // One point per completed UTC hour. Use the model's spliced, in-soil capacitance
 // before clipping to the viewport so even the 6 h History view has yesterday's data.
-// 2026-12-17 (maintainer: "which one of these signals is actually used for water now? ... where the water now threshold
-// is gonna get hit on the y axis"): every point also carries the production rule's own state and water left, run with
-// the card's water-now line. `ratio` is the rule's own drying speed / fastest speed this cycle.
-export function dryingHistory(raw: BalanceRawSensor, sinceMs: number, untilMs: number, waterLine: unknown = null) {
-  const hourMs = 3600000;
-  const rows = balanceRowsFrom(raw).filter(r => (r.hour + 1) * hourMs <= untilMs);
-  if (!rows.length) return [];
-  const air = raw.airCdPf ?? autoAirCd(rows) ??
-    autoAirCd(balanceRowsFrom({ ...raw, balanceRows: raw.airRows })) ?? DEFAULT_AIR_CD_PF;
-  const run = runBalance(rows, air);
-  // trackAfterAlert: the speed line goes on past WATER NOW; the state is the card's own.
+// Keep the legacy slope state and ratio for the drying chart. The separate
+// water-left series uses the current receiver rule.
+function dryingPoints(run: BalanceRun, sinceMs: number, waterLine: unknown) {
   const line = levelOf(waterLine);
   const rule = slopeHourly(run, SLOPE, true, line);
   const starts = new Set(run.segments.flatMap(s => [s.start, ...s.waterings.map(w => w.i)]));

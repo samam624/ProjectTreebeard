@@ -1,5 +1,4 @@
-import { autoAirCd, balanceRowsFrom, BALANCE, med, runBalance, type BalanceRawSensor, type BalanceRun } from "../receiver-snapshot/water-balance.ts";
-import { DEFAULT_AIR_CD_PF } from "../receiver-snapshot/slope.ts";
+import { BALANCE, med, type BalanceRun } from "../receiver-snapshot/water-balance.ts";
 
 // Water left and the watering lines on the History charts: the receiver's own rule (WaterLeft.h, which decides
 // the card), run on the cloud's hourly rows. DisplayCenter/scripts/verify_water_left.mjs runs both on the same pots and
@@ -115,22 +114,16 @@ export function waterLeftOfRun({ first, hours, ctx }: Pick<BalanceRun, "first" |
   return out;
 }
 
-// The rule run on the completed hours up to untilMs, with the same air reference as dryingHistory.
-function runOf(raw: BalanceRawSensor, untilMs: number) {
-  const rows = balanceRowsFrom(raw).filter(r => (r.hour + 1) * hourMs <= untilMs);
-  if (!rows.length) return null;
-  const air = raw.airCdPf ?? autoAirCd(rows) ??
-    autoAirCd(balanceRowsFrom({ ...raw, balanceRows: raw.airRows })) ?? DEFAULT_AIR_CD_PF;
-  const run = runBalance(rows, air);
-  return { first: run.first, rule: waterLeftOfRun(run) };
+export function waterLeftCharts(run: BalanceRun, sinceMs: number) {
+  const rule = waterLeftOfRun(run);
+  return { waterLeft: waterLeftPoints(run.first, rule, sinceMs), cycleMarks: cycleMarks(rule.marks, sinceMs) };
 }
 
 // 2026-12-15 (maintainer: "is there a way for the new metrics to add a vertical 'watering detected' line"): the
 // vertical lines on the charts. The last mark before sinceMs comes first when there is one, so the page can count days
 // since the watering on a range that starts after it (maintainer 2026-12-15: day ticks along the water-left chart);
 // the page draws no line for it.
-export function cycleMarks(raw: BalanceRawSensor, sinceMs: number, untilMs: number) {
-  const all = runOf(raw, untilMs)?.rule.marks ?? [];
+function cycleMarks(all: Mark[], sinceMs: number) {
   const before = all.filter(m => m.t < sinceMs).pop();
   return [...(before ? [before] : []), ...all.filter(m => m.t >= sinceMs)];
 }
@@ -141,15 +134,12 @@ export function cycleMarks(raw: BalanceRawSensor, sinceMs: number, untilMs: numb
 // every hour in one soil is drawn against that soil's latest 100 % level, so it is one scale and the last point is the
 // card's number. As the median of three waterings changes, earlier points move up or down together. A probe pulled out
 // before its level settled is never drawn: such an hour on the bench drew sensor 10 at -63 % on 12-12.
-export function waterLeftHistory(raw: BalanceRawSensor, sinceMs: number, untilMs: number) {
-  const run = runOf(raw, untilMs);
-  if (!run) return [];
-  const { level, floor, stretch } = run.rule;
+function waterLeftPoints(first: number, { level, floor, stretch }: WaterLeftRun, sinceMs: number) {
   const latest = new Map<number, number>();
   floor.forEach((f, i) => { if (f !== null) latest.set(stretch[i], f); });
   const points: { t: number; v: number }[] = [];
   level.forEach((y, i) => {
-    const t = (run.first + i + 1) * hourMs, f = latest.get(stretch[i]);
+    const t = (first + i + 1) * hourMs, f = latest.get(stretch[i]);
     if (y === null || f === undefined || t < sinceMs) return;
     points.push({ t, v: Math.round(1000 * (1 - (y - f) / SPAN)) / 10 });
   });

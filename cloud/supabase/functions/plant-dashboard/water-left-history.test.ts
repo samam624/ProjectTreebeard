@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { cycleMarks, waterLeftHistory, waterLeftOfRun } from "./water-left-history.ts";
+import { historyCharts } from "./drying-history.ts";
+import { waterLeftOfRun } from "./water-left-history.ts";
 import { autoAirCd, type BalanceRow, runBalance } from "../receiver-snapshot/water-balance.ts";
 
 const H = 3600000;
@@ -41,7 +42,7 @@ test("first-day gaps and heat recover from settled hours, never from later dry s
 test("history water left is one scale per soil and ends on the card's number", () => {
   const { raw, src } = fixture("sensor11");
   const rule = waterLeftOfRun(runBalance(src.rows, src.cdAir ?? autoAirCd(src.rows)));
-  const points = waterLeftHistory(raw, 0, Infinity);
+  const { waterLeft: points } = historyCharts(raw, 0, Infinity);
   const floors = rule.floor.filter(f => f !== null) as number[];
   assert.ok(new Set(floors).size > 1, "the fixture's 100 % level changes at least once");
   assert.ok(Math.abs(points.at(-1)!.v - (rule.left.at(-1) as number)) <= 0.05 + 1e-9);
@@ -53,13 +54,13 @@ test("history water left is one scale per soil and ends on the card's number", (
 
 test("history water left clips to the window and to completed hours", () => {
   const { raw } = fixture("sensor11");
-  const all = waterLeftHistory(raw, 0, Infinity);
+  const { waterLeft: all } = historyCharts(raw, 0, Infinity);
   const from = all[200].t, until = all[300].t + H / 2;
-  const part = waterLeftHistory(raw, from, until);
+  const { waterLeft: part } = historyCharts(raw, from, until);
   assert.ok(part.length > 0 && part[0].t >= from && part[part.length - 1].t <= until);
   // Later waterings can change the display scale. Compare against the
   // same completed hours, and check timestamps against the full record.
-  const complete = waterLeftHistory(raw, 0, all[300].t);
+  const { waterLeft: complete } = historyCharts(raw, 0, all[300].t);
   assert.deepEqual(part.map(p => p.t), all.filter(p => p.t >= from && p.t <= until).map(p => p.t));
   assert.deepEqual(part.map(p => p.v), complete.filter(p => p.t >= from).map(p => p.v));
 });
@@ -85,15 +86,15 @@ test("Board 5's heat excursion stays in Water Left history without starting a st
   const run = runBalance(balanceRowsFrom(raw), raw.airCdPf);
   assert.deepEqual(run.ctx.slice(24, 28), ["soil", "hot", "hot", "soil"]);
   const since = (first + 25) * H;
-  const points = waterLeftHistory(raw, since, Infinity);
+  const { waterLeft: points, cycleMarks } = historyCharts(raw, since, Infinity);
   assert.deepEqual(points.map(p => p.t), [25, 26, 27, 28, 29, 30].map(i => (first + i) * H));
   assert.ok(points.at(-1)!.v < points[0].v);
-  assert.deepEqual(cycleMarks(raw, since, Infinity).map(m => m.kind), ["in soil"]);
+  assert.deepEqual(cycleMarks.map(m => m.kind), ["in soil"]);
 });
 
 test("cycle marks: the Begonia's four waterings and its insertion; only a hard push of the blade adds a line", async () => {
   const local = (t: number) => new Date(t).toLocaleString("sv-SE", { timeZone: "America/Los_Angeles" }).slice(5, 16);
-  const begonia = cycleMarks(fixture("sensor11").raw, 0, Infinity);
+  const begonia = historyCharts(fixture("sensor11").raw, 0, Infinity).cycleMarks;
   assert.deepEqual(begonia.filter(m => m.kind === "watering").map(m => local(m.t)),
     ["10-18 13:00", "10-27 12:00", "11-05 15:00", "11-14 17:00"]);
   assert.ok(begonia.some(m => m.kind === "in soil"));
@@ -103,7 +104,7 @@ test("cycle marks: the Begonia's four waterings and its insertion; only a hard p
   const pushed = waterLeftOfRun(runBalance(src.rows, src.cdAir)).marks;
   assert.deepEqual(pushed.filter(m => m.kind === "watering").map(m => local(m.t)),
     ["10-18 13:00", "10-27 12:00", "10-31 16:00", "11-05 15:00", "11-14 17:00"]);
-  const window = cycleMarks(fixture("sensor11").raw, begonia[2].t, begonia[3].t + 24 * H);
+  const window = historyCharts(fixture("sensor11").raw, begonia[2].t, begonia[3].t + 24 * H).cycleMarks;
   // The mark before the window leads, so the page can count days since it.
   assert.deepEqual(window, begonia.slice(1, 4));
 });
@@ -158,8 +159,9 @@ test("history water left leaves out a probe handled on the bench, and draws no l
   assert.ok(stray.length > 0, "the record has such an hour");
   const raw = { sensorId: 10, airCdPf: air, balanceRows: src.rows.map((r: BalanceRow) =>
     [r.hour, r.n, r.open, r.y, r.cd, r.cm, r.rsoil, r.tip]) };
-  const drawn = new Set(waterLeftHistory(raw, 0, Infinity).map(p => p.t));
-  const lines = new Set(cycleMarks(raw, 0, Infinity).map(m => m.t));
+  const { waterLeft, cycleMarks } = historyCharts(raw, 0, Infinity);
+  const drawn = new Set(waterLeft.map(p => p.t));
+  const lines = new Set(cycleMarks.map(m => m.t));
   for (const i of stray) {
     assert.ok(!drawn.has((run.first + i + 1) * H), "no point");
     assert.ok(!lines.has((run.first + i) * H), "no line");
