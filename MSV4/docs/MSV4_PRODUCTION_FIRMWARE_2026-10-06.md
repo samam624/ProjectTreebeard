@@ -755,7 +755,7 @@ to both messages.
 
 | Level | Battery, falling (back at) | On the receiver's battery scale | What changes |
 |---|---|---:|---|
-| Full | — | above 3 % | Nothing. The LED blinks twice before each sweep |
+| Full | — | above 3 % | Nothing |
 | Saving | below 3500 mV (3550 mV) | 3 % (4 %) | No LED. Moisture on every 30th wake at most; the connectable window only ever opens on a measurement wake, so it thins out with it |
 
 - **The level changes only on two wakes in a row** past the threshold: single battery readings
@@ -782,7 +782,8 @@ Modelled (`msv4_power_budget.py`; no current has been measured), mAh/day with sl
 10 / 15 µA: Full on the production build 0.57 / 0.69, Full on the one-minute test build
 2.26 / 2.38, Saving on either 0.44 / 0.56.
 
-**The LED.** Two 30 ms blinks 120 ms apart, finished before the front end's first sample: D1
+**The LED (REMOVED in 262208, 2026-12-24).** The maintainer wants it lit only when the plant needs
+water, so a wake no longer marks its reading. One blink still means a boot. What it was: two 30 ms blinks 120 ms apart, finished before the front end's first sample: D1
 draws about 1 mA through R10 from the rail the sweep is measured on. Not on a boot's first wake,
 where `setup()` has just blinked once and three flashes together would read as the boot guard's
 escape. **One blink is a boot; two are a measurement.** Until now the start-up blink was the

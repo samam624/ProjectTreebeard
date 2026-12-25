@@ -1,0 +1,30 @@
+[23:27:00] board 4: prod10-v6-b4-2026-12-24 (262208)
+Package   MSV4_Moisture_BLE_Sleep-v262208-prod10-v6-b4-2026-12-24-signed-ota.zip
+  build MSV4-BUILD:prod10-v6-b4-2026-12-24, application version 262208 (installed 262206), 162216 bytes
+  identity MSV4-MOISTURE-013
+  signature and hash verify against bootloader msv3-1.0.3
+Target    board 4 at C1:63:B3:84:D7:D2 (recovery C1:63:B3:84:D7:D3)
+Waiting up to 3700s for a connectable advertisement from C1:63:B3:84:D7:D2...
+  found C1:63:B3:84:D7:D2 (rssi -76)
+  application is 'production packet'
+  connected in 3.38s
+  running build   MSV4-BUILD:prod10-v5-b4-2026-12-24
+  jump: write acknowledged in 0.03s
+Waiting up to 60s for the DFU bootloader at C1:63:B3:84:D7:D2 or C1:63:B3:84:D7:D3...
+  found the DFU bootloader at C1:63:B3:84:D7:D2 (rssi -84)
+Transferring MSV4_Moisture_BLE_Sleep-v262208-prod10-v6-b4-2026-12-24-signed-ota.zip to C1:63:B3:84:D7:D2...
+Transfer: 100%
+Transfer completed in 2m 17s.
+Listening up to 720s for the new application to boot...
+BOOTED: the new application is advertising. Now prove its build with msv4_adv_scan.py --read-build.
+[23:34:37] updater exit 0
+Waiting up to 1330s for a connectable advertisement from C1:63:B3:84:D7:D2...
+firmware revision: MSV4-BUILD:prod10-v6-b4-2026-12-24
+software revision: 262208
+hardware revision: Cp 8.95 pF default; boot open 8.95 pF
+mask check: A -4.4 mV (within the switch's own 11.2 mV); B -4.4 mV (within the switch's own 11.2 mV); check 1 of this boot (one a day)
+ADC calibration: zero -10 LSB (-17.6 mV, taken off the battery reading), 1 calibration(s) this wake; this boot 0 of 1 wakes needed more than one and 0 ended off the learned level
+ADC zero learned: -9.4 LSB, where 10 of 12 calibrations landed when it was learned
+calibration experiment: not offered by this build (BleakCharacteristicNotFoundError)
+water blink: hold 0, heard 0, silent 0
+[23:34:42] BOARD 4 RUNS 262208 (second wake still to confirm)

@@ -43,16 +43,12 @@ for line in (
     "if (++g_powerPendingWakes >= SAVER_CONFIRM_WAKES)",
     "const uint8_t floorWakes = g_powerLevel == PowerLevel::Saving ? SAVER_SAVING_EVERY_N_WAKES : 0;",
     "return MOISTURE_EVERY_N_WAKES > floorWakes ? MOISTURE_EVERY_N_WAKES : floorWakes;",
-    "if (!g_powerLevelSet || g_powerLevel != PowerLevel::Full || g_wakesSinceBoot <= 1) return;",
     "if (g_wakesSinceBoot < 255) g_wakesSinceBoot++;",
     "saverJudge(vbatOk, vbatMv);",
     "const uint8_t moistureEvery = saverMoistureEveryWakes();",
     "if (g_wakesUntilMoisture > moistureEvery - 1) g_wakesUntilMoisture = moistureEvery - 1;",
     "const bool longWindow = g_wakesUntilMoisture == 0 || g_wakesSinceBoot < LONG_WINDOW_BOOT_WAKES;",
-    # The LED and front end share a rail. The indication must follow the analog result it
-    # announces; 262165 had these in the opposite order and made Rsoil and Cm noisy.
     "g_reading = takeMoistureReading();\n    fresh = g_reading.valid;",
-    "ledAnnounceMeasurement();\n    // A failed sweep is retried on the next wake",
     "g_wakesUntilMoisture = g_reading.valid && !FRESH_ONLY ? moistureEvery - 1 : 0;",
     "const uint8_t nextWakeMinutes = FRESH_ONLY && advertised ? moistureEvery : 1;",
     "g_advertStallLimitMs = ADVERT_STALL_RESET_MS + (nextWakeMinutes - 1) * WAKE_PERIOD_MS;",
@@ -65,8 +61,12 @@ for line in (
     _require(line)
 
 loop = fit.SKETCH.split("void loop()", 1)[1]
-if loop.index("g_reading = takeMoistureReading();") > loop.index("ledAnnounceMeasurement();"):
-    raise SystemExit("LED is back ahead of the analog measurement")
+# The LED means water and nothing else (maintainer, 2026-12-24). A wake may only light it through
+# sleepToNextWake()'s WATER NOW pattern, never from the loop itself.
+if "ledWrite" in loop:
+    raise SystemExit("the wake loop lights the LED again; it is for WATER NOW only")
+if fit.SKETCH.count("ledAnnounceMeasurement"):
+    raise SystemExit("the measurement blink is back")
 
 FULL, SAVING = "Full", "Saving"
 

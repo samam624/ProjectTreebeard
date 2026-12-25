@@ -1,0 +1,18 @@
+Package   MSV4_Moisture_BLE_Sleep-v262208-prod10-v6-b4-2026-12-24-signed-ota.zip
+  build MSV4-BUILD:prod10-v6-b4-2026-12-24, application version 262208 (installed 262206), 162216 bytes
+  identity MSV4-MOISTURE-013
+  signature and hash verify against bootloader msv3-1.0.3
+Target    board 4 at C1:63:B3:84:D7:D2 (recovery C1:63:B3:84:D7:D3)
+Waiting up to 3700s for a connectable advertisement from C1:63:B3:84:D7:D2...
+  found C1:63:B3:84:D7:D2 (rssi -76)
+  application is 'production packet'
+  connected in 3.38s
+  running build   MSV4-BUILD:prod10-v5-b4-2026-12-24
+  jump: write acknowledged in 0.03s
+Waiting up to 60s for the DFU bootloader at C1:63:B3:84:D7:D2 or C1:63:B3:84:D7:D3...
+  found the DFU bootloader at C1:63:B3:84:D7:D2 (rssi -84)
+Transferring MSV4_Moisture_BLE_Sleep-v262208-prod10-v6-b4-2026-12-24-signed-ota.zip to C1:63:B3:84:D7:D2...
+Transfer:   0%Transfer:   1%Transfer:   2%Transfer:   3%Transfer:   4%Transfer:   5%Transfer:   6%Transfer:   7%Transfer:   8%Transfer:   9%Transfer:  10%Transfer:  11%Transfer:  12%Transfer:  13%Transfer:  14%Transfer:  15%Transfer:  16%Transfer:  17%Transfer:  18%Transfer:  19%Transfer:  20%Transfer:  21%Transfer:  22%Transfer:  23%Transfer:  24%Transfer:  25%Transfer:  26%Transfer:  27%Transfer:  28%Transfer:  29%Transfer:  30%Transfer:  31%Transfer:  32%Transfer:  33%Transfer:  34%Transfer:  35%Transfer:  36%Transfer:  37%Transfer:  38%Transfer:  39%Transfer:  40%Transfer:  41%Transfer:  42%Transfer:  43%Transfer:  44%Transfer:  45%Transfer:  46%Transfer:  47%Transfer:  48%Transfer:  49%Transfer:  50%Transfer:  51%Transfer:  52%Transfer:  53%Transfer:  54%Transfer:  55%Transfer:  56%Transfer:  57%Transfer:  58%Transfer:  59%Transfer:  60%Transfer:  61%Transfer:  62%Transfer:  63%Transfer:  64%Transfer:  65%Transfer:  66%Transfer:  67%Transfer:  68%Transfer:  69%Transfer:  70%Transfer:  71%Transfer:  72%Transfer:  73%Transfer:  74%Transfer:  75%Transfer:  76%Transfer:  77%Transfer:  78%Transfer:  79%Transfer:  80%Transfer:  81%Transfer:  82%Transfer:  83%Transfer:  84%Transfer:  85%Transfer:  86%Transfer:  87%Transfer:  88%Transfer:  89%Transfer:  90%Transfer:  91%Transfer:  92%Transfer:  93%Transfer:  94%Transfer:  95%Transfer:  96%Transfer:  97%Transfer:  98%Transfer:  99%Transfer: 100%
+Transfer completed in 2m 17s.
+Listening up to 720s for the new application to boot...
+BOOTED: the new application is advertising. Now prove its build with msv4_adv_scan.py --read-build.

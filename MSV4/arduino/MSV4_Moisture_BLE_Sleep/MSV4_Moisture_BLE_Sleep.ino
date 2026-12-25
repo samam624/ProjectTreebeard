@@ -1919,10 +1919,10 @@ const uint32_t DFU_RESPONSE_SETTLE_MS = 150;
 // should be at the 3500 mv range, and there should be no critical"):
 //
 //   level     battery, falling (back at)   what changes
-//   Full      --                           nothing. The LED blinks twice before each sweep.
-//   Saving    below 3500 mV (3550)         no LED. Moisture on every 30th wake at most: the
-//                                          sweep and fit, and with them the connectable window,
-//                                          which only opens on that wake.
+//   Full      --                           nothing.
+//   Saving    below 3500 mV (3550)         Moisture on every 30th wake at most: the sweep and
+//                                          fit, and with them the connectable window, which
+//                                          only opens on that wake.
 //
 // NOT touched at either level: the one-minute wake and its packet (the receiver and the History
 // page date a boot by counting wakes of one minute), the +8 dBm transmit power, the short bursts,
@@ -1982,30 +1982,11 @@ static uint8_t saverMoistureEveryWakes()
   return MOISTURE_EVERY_N_WAKES > floorWakes ? MOISTURE_EVERY_N_WAKES : floorWakes;
 }
 
-// Two short blinks after a completed sweep, at Full with a battery reading to say so. One blink is
-// a boot; two are a measurement. D1 draws about 1 mA through R10 (470 ohm) from the same rail the
-// sweep is measured on. Application 262165 blinked immediately BEFORE the sweep and had no rail
-// settling interval after the second falling edge. Measured after installing it on board 1, local
-// reading-to-reading scatter rose from 5.97 to 18.18 ohm in Rsoil and from 0.233 to 0.701 pF in Cm;
-// 262163 already had the checked ADC calibration and was quiet. Blinking after takeMoistureReading()
-// makes the indication unable to disturb the reading it announces and leaves nearly a minute for
-// the rail and electrode to settle before the next one. Lit through a whole one-second measurement
-// would add over a quarter to that measurement's charge (modelled); these two blinks add about 2 %.
-// Not on a boot's first wake. That wake always measures and setup() has just blinked once: three
-// flashes together would read as the boot guard's three-blink escape.
-constexpr uint32_t LED_MEASURE_BLINK_MS = 30;
-constexpr uint32_t LED_MEASURE_GAP_MS = 120;
-static void ledAnnounceMeasurement()
-{
-  if (!g_powerLevelSet || g_powerLevel != PowerLevel::Full || g_wakesSinceBoot <= 1) return;
-  ledWrite(true);
-  delay(LED_MEASURE_BLINK_MS);
-  ledWrite(false);
-  delay(LED_MEASURE_GAP_MS);
-  ledWrite(true);
-  delay(LED_MEASURE_BLINK_MS);
-  ledWrite(false);
-}
+// The LED never marks a measurement. Up to 262206 it flashed twice after each sweep, which read as a
+// stray heartbeat; the maintainer (2026-12-24) wants it lit only when the plant needs water. What is
+// left: WATER NOW below, one blip at boot, and the 3 and 5 blink DFU escapes. If a blink is ever
+// added to a wake, keep it AFTER the sweep: D1 draws about 1 mA from the rail the sweep is measured
+// on, and 262165, which blinked just before it, tripled the scatter in Rsoil and Cm.
 
 // ------------------------------------------------------------------- WATER NOW on the LED ----
 // Only in an image built with -WaterBlink. After its advertising window a reporting wake listens up
@@ -2152,17 +2133,10 @@ static void sleepToNextWake(uint32_t ms)
   const uint32_t gone = millis() - start;
   sleepFeeding(gone < ms ? ms - gone : 1);
 }
-
-// Three blinks must not follow the measurement's two, or the count says nothing.
-static bool waterBlinksThisWake(bool vbatOk, float vbatMv)
-{
-  return water_status::shouldBlink(g_water, water_status::batteryAllows(vbatOk, vbatMv));
-}
 #else
 static void waterBegin() {}
 static void waterService(bool, float) {}
 static void sleepToNextWake(uint32_t ms) { sleepFeeding(ms); }
-static bool waterBlinksThisWake(bool, float) { return false; }
 #endif
 
 static void otaConnectCallback(uint16_t connHandle)
@@ -2480,9 +2454,6 @@ void loop()
       publishCp();
     }
 #endif
-    // Announce only after the analog result is complete. The LED shares its rail with the front
-    // end; putting these edges before the sweep made 262165's fitted Rsoil and Cm noisy.
-    if (!waterBlinksThisWake(vbatOk, vbatMv)) ledAnnounceMeasurement();
     // A failed sweep is retried on the next wake rather than left standing for the whole interval.
     g_wakesUntilMoisture = g_reading.valid && !FRESH_ONLY ? moistureEvery - 1 : 0;
     // After the sweep, so the DC step cannot be in the reading it follows. Once a day.

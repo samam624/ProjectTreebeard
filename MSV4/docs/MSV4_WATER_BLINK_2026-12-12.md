@@ -12,7 +12,8 @@ except where it says so.**
 2. The receiver hears it and broadcasts its answers for every MSV4 sensor for 8 s.
 3. The probe listens for up to 1.5 s and stops at the first answer for its own sensor ID.
 4. WATER NOW (overdue included): three 50 ms blinks every 15 s through the sleep that follows, 37
-   groups a wake, the last at least 30 s before the next wake. They replace the two measurement blinks.
+   groups a wake, the last at least 30 s before the next wake. Since 262208 these are the only blinks
+   in normal running; before it, a wake without WATER NOW flashed twice after its reading.
 5. From 10 pm to 8 am US Pacific the answer carries a quiet flag and the LED stays dark. The probe has
    no clock; it learns of either edge at its next wake. If nobody has ever told the receiver
    the time, the LED may blink.
