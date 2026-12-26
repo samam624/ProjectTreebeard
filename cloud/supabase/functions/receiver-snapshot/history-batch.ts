@@ -32,7 +32,26 @@ export type HistoryBatchEnvelope<T> = {
   historyBatch?: T[];
 };
 
-type LatestPlant = { sensor?: unknown; moistureScale?: unknown; moisture?: unknown; autoCal?: unknown };
+type LatestPlant = {
+  sensor?: unknown; moistureScale?: unknown; moisture?: unknown; autoCal?: unknown; ageMs?: unknown; moistureAgeMs?: unknown;
+};
+
+// A stored reading's ages count to the moment its snapshot arrived. Kept under a newer snapshot, they have to grow by the
+// time between the two.
+function agedPlant<T extends LatestPlant>(plant: T, elapsedMs: number): T {
+  const aged: T = { ...plant };
+  for (const key of ["ageMs", "moistureAgeMs"] as const) {
+    const age = plant[key];
+    if (typeof age === "number") aged[key] = (age + elapsedMs) as T[typeof key];
+  }
+  return aged;
+}
+
+// The time since the stored snapshot arrived, for mergeLatestPlants().
+export function msSince(receivedAt: unknown, nowMs: number): number {
+  const at = Date.parse(String(receivedAt ?? ""));
+  return Number.isFinite(at) ? Math.max(0, nowMs - at) : 0;
+}
 
 // MSV4 region bounds encode a decision at one reading. As on the receiver,
 // move them with the reading until the next full decision. Keep the actual
@@ -64,14 +83,17 @@ function mergeCompactPlant<T extends LatestPlant>(previous: T, update: T): T {
   return merged;
 }
 
+// sinceStoredMs: how long ago the stored plants arrived. After a restart the receiver leaves out every probe it has not heard
+// again yet; without this, such a probe's last reading looked new for as long as the receiver kept uploading.
 export function mergeLatestPlants<T extends LatestPlant>(
   existingPlants: T[] | null | undefined,
   latestPlants: T[] | null | undefined,
+  sinceStoredMs: number,
 ): T[] {
   const merged = new Map<number, T>();
   for (const plant of Array.isArray(existingPlants) ? existingPlants : []) {
     const sensorId = Number(plant?.sensor);
-    if (isValidInt32(sensorId) && sensorId > 0) merged.set(sensorId, plant);
+    if (isValidInt32(sensorId) && sensorId > 0) merged.set(sensorId, agedPlant(plant, sinceStoredMs));
   }
   // Bound the receiver-supplied latest cache independently of historyBatch. The current
   // firmware has at most 16 sensors; 128 leaves rollout room without accepting an

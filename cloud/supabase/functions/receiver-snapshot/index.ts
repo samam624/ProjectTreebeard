@@ -9,6 +9,7 @@ import {
   isValidRawFdcCount,
   lateHistoryRefreshSince,
   mergeLatestPlants,
+  msSince,
   observedAtIso,
   selectHistoryRows,
   validateHistoryRowIdentity,
@@ -444,6 +445,7 @@ Deno.serve(async (request) => {
       const mergedPlants = mergeLatestPlants(
         existingSnapshot.plants as PlantReading[] | undefined,
         snapshot.latestPlants,
+        msSince(latestRow?.received_at, Date.now()),
       );
       snapshotForLatest = {
         ...existingSnapshot,

@@ -13,6 +13,7 @@ import {
   MAX_QUEUED_AGE_MS,
   attachAutoCal,
   mergeLatestPlants,
+  msSince,
   normalizeObservationId,
   observedAtIso,
   selectHistoryRows,
@@ -63,6 +64,7 @@ test("compact outbox uploads replace only current sensors and preserve the rest 
     mergeLatestPlants(
       [{ sensor: 1, moisture: 10 }, { sensor: 2, moisture: 20 }],
       [{ sensor: 2, moisture: 21 }, { sensor: 3, moisture: 30 }, { sensor: 0, moisture: 999 }],
+      0,
     ),
     [{ sensor: 1, moisture: 10 }, { sensor: 2, moisture: 21 }, { sensor: 3, moisture: 30 }],
   );
@@ -75,6 +77,7 @@ test("a compact latest-plant entry keeps the fields only a full snapshot sends",
   const merged = mergeLatestPlants<Record<string, unknown>>(
     [{ sensor: 10, moisture: 13900, received: 500, autoCal, raw: { batteryMv: 3800 } }],
     [{ sensor: 10, moisture: 13807, raw: { batteryMv: 3820 } }],
+    0,
   );
   assert.deepEqual(merged, [{ sensor: 10, moisture: 13807, received: 500, autoCal, raw: { batteryMv: 3820 } }]);
 });
@@ -89,7 +92,7 @@ test("compact MSV4 readings keep the receiver's signed percent until a new decis
     let current = full;
     for (const value of [next, 20000, moisture, next]) {
       const compact = { sensor: 11, moistureScale: 4, moisture: value, measuredMoisture: value + 1 };
-      const [merged] = mergeLatestPlants<Record<string, unknown>>([current], [compact]);
+      const [merged] = mergeLatestPlants<Record<string, unknown>>([current], [compact], 0);
       assert.equal(merged.moisture, value);
       assert.equal(merged.measuredMoisture, value + 1);
       current = merged as typeof full;
@@ -99,7 +102,7 @@ test("compact MSV4 readings keep the receiver's signed percent until a new decis
       assert.equal(Math.round(100 * (value - cal.dryBound) / (cal.wetBound - cal.dryBound)), pct);
     }
     assert.equal(full.autoCal.dryBound, bounds.dry);
-    assert.deepEqual(mergeLatestPlants([current], [full]), [full]);
+    assert.deepEqual(mergeLatestPlants([current], [full], 0), [full]);
   }
 });
 
@@ -107,15 +110,39 @@ test("compact updates respect scale, uncertainty and explicit calibration", () =
   const autoCal = { ready: true, region: true, dryBound: 9000, wetBound: 19000 };
   const full = { sensor: 11, moisture: 10000, moistureScale: 4, autoCal };
   const merge = (patch: Record<string, unknown>) =>
-    mergeLatestPlants<Record<string, unknown>>([full], [{ sensor: 11, ...patch }])[0].autoCal;
+    mergeLatestPlants<Record<string, unknown>>([full], [{ sensor: 11, ...patch }], 0)[0].autoCal;
   assert.deepEqual(merge({ wake: 5 }), autoCal);
   assert.equal(merge({ moistureScale: 3, moisture: 7000 }), undefined);
   assert.equal(merge({ moisture: 0, autoCal: null }), null);
   assert.deepEqual(merge({ moisture: 0 }), { ready: false, region: false, uncertain: true, dryBound: 0, wetBound: 0 });
   for (const cal of [{ ...autoCal, region: false }, { ...autoCal, ready: false, outOfSoil: true }]) {
     assert.deepEqual(mergeLatestPlants<Record<string, unknown>>([{ ...full, autoCal: cal }],
-      [{ sensor: 11, moisture: 18000 }])[0].autoCal, cal);
+      [{ sensor: 11, moisture: 18000 }], 0)[0].autoCal, cal);
   }
+});
+
+test("a probe left out of an upload keeps getting older", () => {
+  // Review 2026-12-25: after a receiver restart, a probe silent for 90 minutes went back to "under a minute ago" at the
+  // first upload without it, because the stored age stayed and the snapshot's own time moved on.
+  const minute = 60000;
+  const stored = [
+    { sensor: 10, moisture: 13900, ageMs: 5 * minute, moistureAgeMs: 5 * minute },
+    { sensor: 11, moisture: 14000, ageMs: 40 * minute, moistureAgeMs: 45 * minute },
+    { sensor: 3, moisture: 250 },
+  ];
+  let plants = mergeLatestPlants(stored, [{ sensor: 10, moisture: 13800, ageMs: 20, moistureAgeMs: 20 }], 50 * minute);
+  assert.deepEqual(plants, [
+    { sensor: 3, moisture: 250 },
+    { sensor: 10, moisture: 13800, ageMs: 20, moistureAgeMs: 20 },
+    { sensor: 11, moisture: 14000, ageMs: 90 * minute, moistureAgeMs: 95 * minute },
+  ]);
+  for (let upload = 0; upload < 9; upload++) plants = mergeLatestPlants(plants, [], minute);
+  assert.equal(plants[2].ageMs, 99 * minute);
+  assert.equal(stored[1].ageMs, 40 * minute);
+
+  assert.equal(msSince("2026-12-25T12:00:00Z", Date.parse("2026-12-25T12:01:30Z")), 90000);
+  assert.equal(msSince("2026-12-25T12:00:00Z", Date.parse("2026-12-25T11:59:59Z")), 0);   // two clocks, slightly apart
+  assert.equal(msSince(undefined, Date.now()), 0);                                        // no snapshot stored yet
 });
 
 test("the range served to the display is written onto the stored snapshot's plants", () => {
