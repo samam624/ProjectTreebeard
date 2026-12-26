@@ -4,7 +4,7 @@
 // Every case runs at each phase of the press against the poll. Reports pass only if the mutations
 // at the bottom (the pre-2026-12-12 behaviours) each FAIL, so a blind test cannot pass.
 // This checks firmware logic and timing only; it says nothing about the electrical bus.
-//   node DisplayCenter/scripts/verify_touch_input.mjs
+//   node DisplayCenter/tests/verify_touch_input.mjs
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

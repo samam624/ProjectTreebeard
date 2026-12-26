@@ -1,7 +1,7 @@
 // Runs the receiver's real card painter (CardUi.h) on the PC and checks every grid from 1 to 16
 // cards in every state a card can be in: nothing overlaps or leaves the card, a refresh ends up with
 // exactly the pixels a full paint would draw, and a refresh with nothing new sends nothing.
-//   node DisplayCenter/scripts/verify_display_card_layout.mjs [picture <cards> <tapped card or -1> <file.ppm>]
+//   node DisplayCenter/tests/verify_display_card_layout.mjs [picture <cards> <tapped card or -1> <file.ppm>]
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

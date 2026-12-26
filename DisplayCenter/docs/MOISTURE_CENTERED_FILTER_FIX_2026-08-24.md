@@ -80,7 +80,7 @@ ratchet-specific settings from leaking into the centered filter.
 
 ## Regression coverage
 
-`scripts/verify_receiver_moisture_filter.mjs` now checks:
+`tests/verify_receiver_moisture_filter.mjs` now checks:
 
 - the embedded page remains valid JavaScript;
 - firmware contains the five-packet centered filter and signed symmetric update;

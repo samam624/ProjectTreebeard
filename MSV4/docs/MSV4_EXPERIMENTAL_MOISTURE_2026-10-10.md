@@ -34,7 +34,7 @@ worked out, and the build gate no longer compares the two.
 |---|---|
 | `MSV4/research/common/msv4_experimental_moisture.py` | the reading, a comparison table, the watering test, the figure; `--self-test` |
 | History page, card "EXPERIMENTAL moisture reading" | `msv4SoilCoupledPf()` in `MobileAppPage.h`, receiver build tag `2026-10-10 msv4-soil-coupled-v1`. **Flashed 2026-10-10 14:19 PDT** at the maintainer's word ("Ok you can flash, add it as an experimental new thing in the history tab, not replacing old moisture"); the page the receiver serves contains the card. Not yet seen rendered in a browser |
-| `DisplayCenter/scripts/verify_msv4_history_decode.mjs` | runs the page's function on the same cases as the script's self-test and holds the two air-value tables equal; in the receiver's build gate |
+| `DisplayCenter/tests/verify_msv4_history_decode.mjs` | runs the page's function on the same cases as the script's self-test and holds the two air-value tables equal; in the receiver's build gate |
 
 ```
 python cloud/scripts/fetch_supabase_history.py --receiver MSV2088A3104A7AC --sensor 10 --raw --since-hours 100 --csv data/sensor_logs/msv4_sensor10_all_2026-10-10.csv

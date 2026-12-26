@@ -20,7 +20,7 @@ The same hold is in:
 - `smoothMoistureSeries()` on the History page (`MobileAppPage.h`), applied per point via
   `isMsv4Row()`.
 
-`DisplayCenter/scripts/verify_receiver_moisture_filter.mjs` tests it with:
+`DisplayCenter/tests/verify_receiver_moisture_filter.mjs` tests it with:
 - a daily midday-overshoot-and-rebound series;
 - stationary noise with the hold on;
 - a watering step;

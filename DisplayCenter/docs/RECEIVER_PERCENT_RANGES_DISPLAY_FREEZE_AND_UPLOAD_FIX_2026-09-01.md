@@ -136,7 +136,7 @@ per-wake LittleFS synchronizations.
 ## Permanent regression rules
 
 The following are release invariants, enforced by
-`DisplayCenter/scripts/verify_receiver_cloud_recovery.mjs`:
+`DisplayCenter/tests/verify_receiver_cloud_recovery.mjs`:
 
 1. Keep bounded 64-row RTC-backed ingress and 8,192-row LittleFS outage capacity.
 2. Never call LittleFS or HTTP from the BLE callback.
@@ -179,7 +179,7 @@ Live receiver results after the final flash:
 Run the enforced checks with:
 
 ```powershell
-node DisplayCenter\scripts\verify_receiver_cloud_recovery.mjs
+node DisplayCenter\tests\verify_receiver_cloud_recovery.mjs
 powershell -ExecutionPolicy Bypass -File DisplayCenter\scripts\arduino_display.ps1 -Action compile
 ```
 

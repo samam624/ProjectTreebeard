@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import sys
 import unittest
 from pathlib import Path
 
 from PIL import Image
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from generate_plant_sprites import alpha_components, choose_poses, fit_sprite_to_target, load_sprite, normalize_frames
 
 

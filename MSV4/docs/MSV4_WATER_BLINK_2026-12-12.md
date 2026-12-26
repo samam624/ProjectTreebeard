@@ -99,7 +99,7 @@ phone page's Play buttons alike. All sounds start in one function, which holds t
 - A plant that goes thirsty overnight is announced at 10 am.
 - US Pacific is built in, daylight saving included. A receiver in another time zone needs a change.
 - `GET /sound` shows `clockKnown`, `clockSource` (cloud, phone, restart, kept, none), `localMinute` and `mutedNow`.
-- Checked by `DisplayCenter/scripts/verify_quiet_hours.mjs`: 817,337 times from 2026 to 2044 match
+- Checked by `DisplayCenter/tests/verify_quiet_hours.mjs`: 817,337 times from 2026 to 2044 match
   America/Los_Angeles. `verify_slope_local.mjs` covers the restarts: six in a row, 10 minutes to 3 days off,
   with nobody telling the time again, each back within a minute on a simulated probe with a steady wake rate.
   A real probe's rate moves with temperature, so expect some minutes after a long time off.

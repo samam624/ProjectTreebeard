@@ -127,8 +127,8 @@ swapped-position run is needed for that.
 
 ## Verification tool
 
-`cloud/scripts/verify_multi_receiver_isolation.py` repeats the cloud-side checks read-only
+`cloud/tests/verify_multi_receiver_isolation.py` repeats the cloud-side checks read-only
 (households, a history-row floor per receiver, shared-packet agreement, duplicates, the clear
 guard):
 
-    python cloud/scripts/verify_multi_receiver_isolation.py --hours 6 --floor MSV2088A3104A7AC=1027211
+    python cloud/tests/verify_multi_receiver_isolation.py --hours 6 --floor MSV2088A3104A7AC=1027211

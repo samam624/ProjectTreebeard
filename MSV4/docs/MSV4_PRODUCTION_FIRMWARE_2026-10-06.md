@@ -1222,7 +1222,7 @@ the reading rather than misreading it.
 
 The layout is an ABI between `startAdv()` in the sketch, `MSV4/scripts/msv4_adv_scan.py`, the
 receiver, the cloud function and the receiver's History page.
-`DisplayCenter/scripts/verify_msv4_packet_abi.mjs` checks all five against each other in the
+`DisplayCenter/tests/verify_msv4_packet_abi.mjs` checks all five against each other in the
 receiver's build gate, and `verify_msv4_history_decode.mjs` runs the page's decoding on synthetic
 rows.
 
@@ -1323,7 +1323,7 @@ Receiver-side calibration:
 - A reading is accepted when bit 5 is clear and `Rsoil` is between 1 Ω and 400 kΩ. The MSV3
   temperature-compensation learner is reported as off for MSV4.
 
-The new check `DisplayCenter/scripts/verify_msv4_packet_abi.mjs` is in the build gate and fails the
+The new check `DisplayCenter/tests/verify_msv4_packet_abi.mjs` is in the build gate and fails the
 build if the probe sketch, the receiver and `msv4_adv_scan.py` stop agreeing on the layout.
 
 ### Cloud and History page (same evening)

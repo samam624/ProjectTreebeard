@@ -1,6 +1,6 @@
 // No receiver sound from 8 pm to 10 am, and the probes' LEDs dark from 10 pm to 8 am (2026-12-12).
 // Compiles QuietHours.h and compares it with Node's America/Los_Angeles, then checks that every
-// sound goes through the one gate.   Run: node DisplayCenter/scripts/verify_quiet_hours.mjs
+// sound goes through the one gate.   Run: node DisplayCenter/tests/verify_quiet_hours.mjs
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";

@@ -34,10 +34,10 @@ at one. Wide Planter is wider than tall, so it is as wide as the others are high
 
 ## Check
 
-`node DisplayCenter/scripts/verify_display_card_layout.mjs` compiles the real painter on the PC and tries every grid from 1 to 16
+`node DisplayCenter/tests/verify_display_card_layout.mjs` compiles the real painter on the PC and tries every grid from 1 to 16
 plants in 680 states each: nothing overlaps or leaves its card, a refresh ends in exactly the pixels of a full paint, a refresh with
 nothing new sends nothing, and a blink never repaints most of a card. It runs before every compile. To see a screen:
 
-    node DisplayCenter/scripts/verify_display_card_layout.mjs picture 6 -1 cards.ppm
+    node DisplayCenter/tests/verify_display_card_layout.mjs picture 6 -1 cards.ppm
 
 (6 plants, none tapped; use 0 to 5 for a tapped one.)

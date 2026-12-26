@@ -4,7 +4,7 @@
 // step detection, splices, teaching, spliced soil capacitance). runBalance's water balance itself is
 // left out: nothing the rule reads depends on it. The reference chain is
 //   MSV4/research/common/msv4_slope_rule.py  ->  slope.ts (parity: slope.test.ts)  ->  this file
-// (parity: DisplayCenter/scripts/verify_slope_rule_cpp.mjs, which compiles this header on the host
+// (parity: DisplayCenter/tests/verify_slope_rule_cpp.mjs, which compiles this header on the host
 // and replays every cloud fixture hour by hour against slope.ts). Change one, change all three.
 //
 // 2026-12-15 (maintainer approved; MSV4/docs/MSV4_POT_MEMORY_PLAN_2026-12-14.md): the C rate stays the trigger;

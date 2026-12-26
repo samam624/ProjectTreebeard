@@ -49,7 +49,7 @@ the sampling disclosure.
 Run:
 
 ```powershell
-node cloud\scripts\verify_supabase_migrations.mjs
-node cloud\scripts\verify_history_downsampling.mjs
+node cloud\tests\verify_supabase_migrations.mjs
+node cloud\tests\verify_history_downsampling.mjs
 powershell -ExecutionPolicy Bypass -File DisplayCenter\scripts\arduino_display.ps1 compile
 ```

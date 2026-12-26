@@ -1,6 +1,6 @@
 """Compare soil thresholds offline on cached main-receiver histories.
 
-Run python DisplayCenter/scripts/replay_water_left.py from the repo root.
+Run python MSV4/research/watering/replay_water_left.py from the repo root.
 Each record is continuous. No watering dates or moisture labels are inputs.
 """
 from datetime import datetime, timezone
@@ -12,7 +12,7 @@ import sys
 import tempfile
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parents[1] / "MSV4/research/common"))
+sys.path.insert(0, str(HERE.parent / "common"))
 from msv4_watering_model import cloud_hour_rows
 
 # Historical windows only. End before the incomplete local hour of Dec 24.
@@ -48,7 +48,7 @@ def main():
     env = dict(os.environ, PATH=str(Path(compiler).parent) + os.pathsep + os.environ["PATH"])
     with tempfile.TemporaryDirectory() as temp:
         exe = Path(temp) / "replay.exe"
-        subprocess.run([compiler, "-std=c++17", "-O2", HERE / "water_left_replay.cpp", "-o", exe],
+        subprocess.run([compiler, "-std=c++17", "-O2", HERE.parents[2] / "DisplayCenter/tests/water_left_replay.cpp", "-o", exe],
                        check=True, env=env)
         events = subprocess.run([exe], input="\n".join(lines), text=True, capture_output=True,
                                 check=True, env=env).stdout

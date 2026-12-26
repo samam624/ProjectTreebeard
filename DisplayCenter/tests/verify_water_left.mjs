@@ -1,7 +1,7 @@
 // The card and the History page must agree. Runs the receiver's water left (WaterLeft.h, through SlopeLocal.h) and
 // the cloud's copy for the History charts (plant-dashboard/water-left-history.ts) on the same recorded pots, as measured
 // and with rain, heat, a pulled probe and a silent receiver added, and compares every hour: which soil, last watering,
-// the 100 % level and water left.  node DisplayCenter/scripts/verify_water_left.mjs   (g++ as verify_slope_local.mjs)
+// the 100 % level and water left.  node DisplayCenter/tests/verify_water_left.mjs   (g++ as verify_slope_local.mjs)
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";

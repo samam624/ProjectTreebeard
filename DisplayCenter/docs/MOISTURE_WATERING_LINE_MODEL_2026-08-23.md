@@ -12,7 +12,7 @@ the physical display, the receiver's local web page, and the Netlify cloud dashb
 | Receiver's local page (Status cards) | `arduino/Treebeard_ESP32_Display_Runtime/MobileAppPage.h` |
 | Netlify cloud dashboard | `web/plant-dashboard/assets/app.v15.js`, `web/plant-dashboard/index.html` |
 
-Cross-surface agreement is enforced by `scripts/verify_moisture_alert_thresholds.mjs`, which
+Cross-surface agreement is enforced by `tests/verify_moisture_alert_thresholds.mjs`, which
 now checks both threshold constants and the bar-layout constant match across all three files,
 rather than pinning any of them to a hardcoded number in the test itself.
 
@@ -88,16 +88,16 @@ open-ended range are no longer the same formula.
 
 ## Verification
 
-- `scripts/verify_moisture_alert_thresholds.mjs`: rewritten to extract
+- `tests/verify_moisture_alert_thresholds.mjs`: rewritten to extract
   `MOISTURE_WATER_LINE_PERCENT`/`_PCT`, `MOISTURE_DANGER_PERCENT`/`_PCT`, and
   `MOISTURE_BAR_NEGATIVE_WIDTH_PERCENT`/`_PCT` from all three surfaces and assert numeric
   equality (rather than hardcoding the numbers in the test), asserts the danger threshold is
   strictly below the water line, asserts `moisturePercent()`/`pct()`/`percent()` are not
   bottom-clamped (regex-checks for the absence of a `clampInt(x, 0, 100)` / `Math.max(0, ...)`
   lower bound), and asserts both web clients define the flash animation. Passing.
-- `scripts/verify_receiver_moisture_filter.mjs`, `scripts/verify_battery_curve_sync.mjs`,
-  `scripts/verify_supabase_migrations.mjs`, `scripts/verify_receiver_cloud_recovery.mjs`,
-  `scripts/verify_plant_dashboard_qr.mjs`: all still passing, unaffected.
+- `tests/verify_receiver_moisture_filter.mjs`, `tests/verify_battery_curve_sync.mjs`,
+  `cloud/tests/verify_supabase_migrations.mjs`, `tests/verify_receiver_cloud_recovery.mjs`,
+  `cloud/tests/verify_plant_dashboard_qr.mjs`: all still passing, unaffected.
 - Firmware compiled clean at each step; final build `2026-08-23 watering-line-model-v3`
   flashed to the physical receiver (COM16 / `10.0.0.35`) and confirmed live via `/device`.
 

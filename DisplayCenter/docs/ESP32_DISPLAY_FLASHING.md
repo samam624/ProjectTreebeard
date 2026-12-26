@@ -301,7 +301,7 @@ local-only WiFi mode (which never pulls the cloud's answer) or one whose cloud a
   - `SlopeRule.h` is a C++ port of receiver-snapshot's `slope.ts` and the parts of `runBalance` it
     reads.
   - `SlopeLocal.h` holds the hourly record, the clock and the publishing.
-- **Parity:** checked on the host by `DisplayCenter/scripts/verify_slope_rule_cpp.mjs` (g++, every
+- **Parity:** checked on the host by `DisplayCenter/tests/verify_slope_rule_cpp.mjs` (g++, every
   cloud fixture, hour by hour and at cut-off statuses with bounds). It matches.
 - **What a card shows:** `copyAutoCalState()` shows the receiver's own answer for an MSV4 sensor when
   the cloud's is not fresh (no successful pull in 40 min). Otherwise the cloud's stays.
@@ -332,7 +332,7 @@ local-only WiFi mode (which never pulls the cloud's answer) or one whose cloud a
 - **A watering older than the record:** when the last watering it saw leaves the 30-day record with
   none since, the receiver keeps saying OVERDUE (the cloud, keeping every hour, says the same). v1
   showed "waiting for a watering" for a day while the hours before that watering left the record.
-- **Over time, on the host:** `DisplayCenter/scripts/verify_slope_local.mjs` runs `SlopeLocal.h` with
+- **Over time, on the host:** `DisplayCenter/tests/verify_slope_local.mjs` runs `SlopeLocal.h` with
   an in-memory LittleFS against a simulated probe for 50 days: 6 h in air, three weekly waterings,
   then none. It checks:
   - WATER NOW, then OVERDUE, and OVERDUE through day 50;
@@ -658,7 +658,7 @@ the USB connector was resoldered, since the board was unpowered during the repai
 inferred. The cause of the lost display writes is still unknown. If a later boot's window runs
 past 10 s, the screen will stay stale again.
 
-Flashing it needed `DisplayCenter/scripts/verify_msv4_packet_abi.mjs` brought up to date with
+Flashing it needed `DisplayCenter/tests/verify_msv4_packet_abi.mjs` brought up to date with
 MSV4 commit `0b97b6b` (2026-11-19), which had broken the receiver's pre-flash gate. The mask
 check is now counted in minutes (`g_minutesSinceMaskCheck`/`MASK_CHECK_MINUTES = 1440`). There is
 a new report-only `measureCp(g_bootOpenCp)` in `MSV4_REPORT_BOOT_OPEN_CP` bench builds. The
@@ -740,7 +740,7 @@ It follows a 6.7 h upload stall (`DisplayCenter/docs/RECEIVER_TLS_STALL_2026-10-
   `/cloud` under `upload.lastTlsFailure`.
 - **Stall restart:** after 30 min with no successful upload while WiFi stays up, the receiver
   restarts itself. After such a restart it waits 6 h before another, and that boot has no chime.
-- **Checks:** all twelve `DisplayCenter/scripts/verify_*.mjs` checks passed and the flash hash
+- **Checks:** all twelve `DisplayCenter/tests/verify_*.mjs` checks passed and the flash hash
   verified. `/device` reports the build above, and the first upload returned `HTTP 200` at 27 s
   of uptime with the queue empty.
 

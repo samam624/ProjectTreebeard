@@ -35,7 +35,6 @@ Several sessions share this checkout. Before moving a file, check that nobody ha
 
 | ID | Move | Watch for |
 | --- | --- | --- |
-| M2 | Tests in `DisplayCenter/scripts/` and `cloud/scripts/` into a `tests/` folder beside each | Paths in the GitHub workflow and in host tests that include the firmware headers |
 | M3 | Retired cloud code: `autocal.ts`, and replay scripts in `cloud/scripts/`, into `cloud/research/` | `autocal.ts` is still imported by tests |
 | M4 + | `generated/MSV4.csv` into `MSV4/generated/`; `dumps/` into `MSV3/archive/dumps/` | `fleet.json` and `swd_dump.py` name `dumps/` |
 | M5 | Large rebuildable CAD exports out of Git: 46 STEP files under `output/` folders, 192 of the repo's 440 MiB | Confirm each can be rebuilt first. Attach release bundles to GitHub releases. This shrinks the checkout, not the Git history |
@@ -49,7 +48,7 @@ Several sessions share this checkout. Before moving a file, check that nobody ha
 | R2 | Send the receiver's verdict and water left as their own fields | They now travel hidden inside a made-up dry/wet range, which is how the hosted page came to show the wrong watering advice (fixed in 0aa69ae) |
 | R3 | Trim the drying-speed data the cloud sends to the page | The current chart reads only the time and the ratio. Codex measured 67 to 69 % smaller. Check older receivers first |
 | R4 | Split the 12,600-line receiver sketch into the modules below | Start with the watering code and the packet decoder, which already have tests |
-| R5 | Make `DisplayCenter/ui/` the source of the phone page | The page is 3,000 lines inside a C++ header, and the hosted copy is cut out of it by text markers |
+| R5 | Make `DisplayCenter/ui/` the source of the phone page | The page is 3,000 lines inside a C++ header, and the hosted copy is cut out of it by text markers. Two comments in it still say `scripts/` for tests that are now in `tests/`; they wait for the next page change, because any edit renames the hosted files |
 
 ## Target layout
 
@@ -93,14 +92,14 @@ ProjectTreebeard/
 │   │   └── src/               NEW, the modules below
 │   ├── ui/                    phone page source
 │   ├── scripts/               build, flash, generate
-│   ├── tests/                 NEW
+│   ├── tests/
 │   └── assets/  docs/  generated/  hardware/  procurement/
 │
 └── cloud/
     ├── supabase/              functions, with their .test.ts files beside them, and migrations
     ├── web/                   the hosted page
     ├── scripts/               build and fetch
-    ├── tests/                 NEW
+    ├── tests/
     ├── research/              NEW
     └── docs/
 ```
@@ -155,6 +154,8 @@ hardware, a signing key or a live cloud account and should stay manual.
 
 - 2026-12-25: `MSV4/scripts/` split into `scripts/` (8 files), `tests/` (12) and `research/` (95, plus the shared spectrum fit).
   What is where: [MSV4/research/README.md](../MSV4/research/README.md). Every script ran before and after the move with the same result.
+- 2026-12-25: receiver tests are in `DisplayCenter/tests/` and cloud tests in `cloud/tests/`. `replay_water_left.py` went to
+  `MSV4/research/watering/`, since it replays recorded pots.
 - 2026-12-25: the hosted app has the receiver's new cards and History, both built from the receiver page (906b510, Netlify deploy `6b2e2e25`).
   Opened on a linked browser. Linking a new phone by QR code was tested only against a stand-in for the cloud.
 - 2026-12-25: `receiver-snapshot` and `plant-dashboard` run the code in this repo, and an upload from a receiver was stored afterwards.

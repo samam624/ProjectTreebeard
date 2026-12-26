@@ -1,7 +1,7 @@
 // Rain, replayed on the recorded MSV4 dry-downs (2026-12-24; no MSV4 has been rained on yet). Two questions:
 //   1. Is there one green line per rain, and none for heat?
 //   2. Does rain raise the card and end WATER NOW, and does the reminder still come when the pot dries out again?
-// Both use plant-dashboard waterLeftOfRun, which DisplayCenter/scripts/verify_water_left.mjs holds equal to the receiver.
+// Both use plant-dashboard waterLeftOfRun, which DisplayCenter/tests/verify_water_left.mjs holds equal to the receiver.
 // Record: cloud/docs/HISTORY_WATERING_LINES_2026-12-24.md. Run from the repo root, after refreshing the raw caches
 // (fetch_supabase_history.py --raw --cache, sensors 10 11 13 14):  node cloud/scripts/rain_replay_test.mjs
 import { execFileSync } from "node:child_process";

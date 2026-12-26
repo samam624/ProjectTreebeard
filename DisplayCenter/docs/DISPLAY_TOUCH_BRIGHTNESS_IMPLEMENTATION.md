@@ -199,7 +199,7 @@ below. Each was confirmed in the source before it was changed.
 | After the fourth pressure-0 read, or a lift between retries, TFT writes were allowed in the same loop pass as the read. | Display writes stay deferred for 32 ms after every read, successful or not. |
 | Closing the window over an expanded card repainted only its diagnostic band (only the signal dot on a compact card). | `restoreCardsFromCache()` uses the full painter, `drawPlantCardDetail()`. |
 
-`node DisplayCenter/scripts/verify_touch_input.mjs` (needs g++) compiles the real function against a
+`node DisplayCenter/tests/verify_touch_input.mjs` (needs g++) compiles the real function against a
 simulated pin, clock and controller, at 64 press phases. Worst cases: a step acts 23 ms after contact
 and is repainted at 55 ms. The test also puts the old behaviours back and fails unless it catches
 each one.

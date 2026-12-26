@@ -78,7 +78,7 @@ an active scan is stopped and verified quiescent before the request, then restar
   - program: 2,217,140 bytes (70%)
   - globals: 63,380 bytes (19%)
   - remaining for local allocations: 264,300 bytes
-- `node DisplayCenter/scripts/verify_receiver_cloud_recovery.mjs` passes.
+- `node DisplayCenter/tests/verify_receiver_cloud_recovery.mjs` passes.
 - `node --test cloud/supabase/functions/receiver-snapshot/history-batch.test.ts` passes all 11 tests.
 - `git diff --check` passes.
 

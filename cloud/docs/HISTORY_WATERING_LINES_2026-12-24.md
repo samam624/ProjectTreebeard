@@ -5,7 +5,7 @@ knocks, i just want this to work with simple logic for a majority of real wateri
 
 - Receiver (decides the card): `DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/WaterLeft.h`
 - History page: [water-left-history.ts](../supabase/functions/plant-dashboard/water-left-history.ts)
-- `node DisplayCenter/scripts/verify_water_left.mjs` runs both on the same 96 records (recorded, and with rain, heat, a pulled probe
+- `node DisplayCenter/tests/verify_water_left.mjs` runs both on the same 96 records (recorded, and with rain, heat, a pulled probe
   and a silent receiver added) and fails on any hour that differs. Change the two together.
 
 ## The rule

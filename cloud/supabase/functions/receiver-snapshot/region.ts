@@ -139,7 +139,7 @@ export const REGION = {
 
 // With the two multiples above, "overdue" always lands on this percent of the 0-100 scale the
 // receiver draws: 100 * (TOP - BOTTOM) / TOP. The three display surfaces carry it as their
-// danger threshold; DisplayCenter/scripts/verify_moisture_alert_thresholds.mjs holds them equal.
+// danger threshold; DisplayCenter/tests/verify_moisture_alert_thresholds.mjs holds them equal.
 export const REGION_OVERDUE_PERCENT = Math.round(100 * (REGION.TOP - REGION.BOTTOM) / REGION.TOP);
 
 function median(values: number[]): number {

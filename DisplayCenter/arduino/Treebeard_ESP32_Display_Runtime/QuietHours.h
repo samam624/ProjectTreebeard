@@ -4,7 +4,7 @@
 // UTC-8, or UTC-7 from 2:00 on the second Sunday of March to 2:00 on the first Sunday of November.
 // A receiver anywhere else needs this file changed.
 //
-// Plain C++ with no Arduino dependency: DisplayCenter/scripts/verify_quiet_hours.mjs compiles
+// Plain C++ with no Arduino dependency: DisplayCenter/tests/verify_quiet_hours.mjs compiles
 // exactly this file on the host and compares it with the host's own America/Los_Angeles.
 #pragma once
 

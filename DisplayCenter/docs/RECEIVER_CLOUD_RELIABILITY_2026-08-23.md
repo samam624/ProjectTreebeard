@@ -192,7 +192,7 @@ present. This only affects the receiver's own local page, not the Netlify dashbo
 
 - The dry-side escape-hatch bug above is fixed in source: ordinary sub-watering upward jitter no
   longer resets accumulated evidence, and the twentieth qualifying dry-side packet releases the
-  deadband. `scripts/verify_receiver_moisture_filter.mjs` guards the former failure mode.
+  deadband. `tests/verify_receiver_moisture_filter.mjs` guards the former failure mode.
 - The displaySync POST failure was traced to `msv2_upsert_receiver_display_settings()` using
   `on conflict (receiver_id)` inside a `RETURNS TABLE` PL/pgSQL function that also defines a
   `receiver_id` output variable. Migration 033 switches to the named primary-key constraint.

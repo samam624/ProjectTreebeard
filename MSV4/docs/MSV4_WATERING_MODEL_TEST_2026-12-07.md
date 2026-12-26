@@ -1106,7 +1106,7 @@ so before this its MSV4 cards had no WATER NOW at all.
   `/data` either way (`autoCal.receiverSlope`).
 - **Clock:** see `ESP32_DISPLAY_FLASHING.md`.
 
-**Parity:** `DisplayCenter/scripts/verify_slope_rule_cpp.mjs` compiles the header with g++ and
+**Parity:** `DisplayCenter/tests/verify_slope_rule_cpp.mjs` compiles the header with g++ and
 checks it against `slope.ts` hour by hour and at cut-off statuses with display bounds. It covers:
 
 - the 12 cloud fixtures;
@@ -1136,7 +1136,7 @@ hours the rule had learned the probe's air Cd from left the 30-day record. `Slop
 the learned value in the sensor's file (build slope-local-v2). A value the cloud sends later replaces
 it.
 
-`DisplayCenter/scripts/verify_slope_local.mjs` runs `SlopeLocal.h` on the host with an in-memory
+`DisplayCenter/tests/verify_slope_local.mjs` runs `SlopeLocal.h` on the host with an in-memory
 LittleFS against a simulated probe at 10-minute wakes:
 
 - 6 h powered in air, then soil drying exponentially (tau 3 days);

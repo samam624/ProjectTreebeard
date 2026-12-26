@@ -8,7 +8,7 @@ a phone-facing setup and status web app, and uploads history to the [cloud backe
 | --- | --- |
 | **Hardware** | [Controller PCB](hardware/Treebeard_ESP32_DisplayCenter/pcb/) · [Tabletop enclosure](hardware/Treebeard_ESP32_DisplayCenter/V2/) |
 | **Firmware** | [`arduino/Treebeard_ESP32_Display_Runtime`](arduino/Treebeard_ESP32_Display_Runtime/) (production) and the hardware test sketches beside it |
-| **Tools** | [`scripts/`](scripts/): build and flash, and the `verify_*.mjs` checks that hold the probe, receiver and cloud formats equal |
+| **Tools** | [`scripts/`](scripts/): build, flash and generate · [`tests/`](tests/): includes the `verify_*.mjs` checks that hold the probe, receiver and cloud formats equal |
 | **Write-ups** | [`docs/`](docs/) |
 
 The rest of this page is the developer guide: libraries and wiring, the phone app and Wi-Fi setup,
@@ -304,7 +304,7 @@ The firmware automatically uses `PlantSpriteCatalog.h` for display-side sprite l
 Animation frames keep the source GIF's shared logical-canvas coordinates and per-frame durations. The generator preserves every unique pose by default, applies one union crop to every pose instead of trimming and re-centering poses independently, and ignores tiny detached specks that would otherwise control the crop. Use `--max-poses N` only when intentionally trading animation detail for flash space. Run the sprite geometry regression tests with:
 
 ```powershell
-python -m unittest discover -s scripts -p "test_generate_plant_sprites.py" -v
+python -m unittest discover -s tests -p "test_generate_plant_sprites.py" -v
 ```
 
 If you ever want to generate the preview snippet without touching the embedded phone app:

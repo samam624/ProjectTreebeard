@@ -102,7 +102,7 @@ should NOT be added first; it perturbs heap fragmentation and timing enough to h
 
 ## Unrelated pre-existing failure noticed
 
-`node DisplayCenter/scripts/verify_display_card_layout.mjs` fails with "compact battery header
+`node DisplayCenter/tests/verify_display_card_layout.mjs` fails with "compact battery header
 formatter is missing". This predates this work: in-flight uncommitted "smooth-display" changes
 intentionally replaced `snprintf(out, outSize, "Batt: %s", percent)` with a direct
 `formatBatteryPercent(batteryPct, out, outSize)` call without updating the verifier's expected

@@ -341,7 +341,7 @@ Problems that were measured to the bottom rather than patched around.
   against the record and rejected by about 5.7 sigma. These are two pots, not a calibrated accuracy specification.
   [Write-up](MSV4/docs/MSV4_R15_NOISE_SENSOR10_VS_11_2026-11-04.md) ·
   [First eight days](MSV4/docs/MSV4_MOISTURE_SLOPE_AND_THERMAL_FIT_2026-10-17.md)
-- **Water left on the receiver and in History.** A [replay test](DisplayCenter/scripts/verify_water_left.mjs)
+- **Water left on the receiver and in History.** A [replay test](DisplayCenter/tests/verify_water_left.mjs)
   compares the C++ and TypeScript calculations hour by hour. The two agreed on all 95,365 hours
   in 100 recorded and simulated cases, including heat, rain, removal and lost readings.
 - **An outdoor probe against the weather.** The one MSV2 probe left outdoors was compared with a

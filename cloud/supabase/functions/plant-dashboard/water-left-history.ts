@@ -1,7 +1,7 @@
 import { BALANCE, med, type BalanceRun } from "../receiver-snapshot/water-balance.ts";
 
 // Water left and the watering lines on the History charts: the receiver's own rule (WaterLeft.h, which decides
-// the card), run on the cloud's hourly rows. DisplayCenter/scripts/verify_water_left.mjs runs both on the same pots and
+// the card), run on the cloud's hourly rows. DisplayCenter/tests/verify_water_left.mjs runs both on the same pots and
 // fails if they differ: change the two together.
 //
 // 2026-12-24 (maintainer: "i just want this to work with simple logic for a majority of real watering conditions"):

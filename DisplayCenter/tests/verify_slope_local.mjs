@@ -3,7 +3,7 @@
 // verify_slope_rule_cpp.mjs checks the rule itself against slope.ts; this checks what the receiver
 // keeps over time. Compiles with g++ (C:/msys64/ucrt64/bin/g++.exe, or $CXX / PATH).
 // Every scenario starts from an empty receiver, so each runs in its own process, a few at a time.
-//   node DisplayCenter/scripts/verify_slope_local.mjs [-v]
+//   node DisplayCenter/tests/verify_slope_local.mjs [-v]
 import { execFileSync, spawn } from "node:child_process";
 import { mkdtempSync } from "node:fs";
 import { availableParallelism, tmpdir } from "node:os";

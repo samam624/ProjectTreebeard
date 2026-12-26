@@ -4,8 +4,8 @@
 //  - status and display bounds with the record cut every 5 hours (status of a record that ends there),
 //    at three readings (the record's own last number, 60 and 65535).
 // Compiles SlopeRule.h on the host with g++ (C:/msys64/ucrt64/bin/g++.exe, or $CXX / PATH).
-//   node DisplayCenter/scripts/verify_slope_rule_cpp.mjs            all records, in parallel shards
-//   node DisplayCenter/scripts/verify_slope_rule_cpp.mjs --shard 0/4 one quarter of them (every record is in one)
+//   node DisplayCenter/tests/verify_slope_rule_cpp.mjs            all records, in parallel shards
+//   node DisplayCenter/tests/verify_slope_rule_cpp.mjs --shard 0/4 one quarter of them (every record is in one)
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";

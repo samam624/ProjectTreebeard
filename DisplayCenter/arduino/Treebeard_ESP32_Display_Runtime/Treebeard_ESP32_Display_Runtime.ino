@@ -6971,7 +6971,7 @@ int16_t moisturePercent(uint16_t moisture, int dry, int wet)
 // this fraction of the bar's width, so the unbounded negative range has a fixed, finite
 // strip of the bar to render into before the bar goes fully empty. All of this is shared by
 // the moisture color, the blink/buzzer trigger, and the bar so every alert on this display -
-// and both web clients, see scripts/verify_moisture_alert_thresholds.mjs - fires at exactly
+// and both web clients, see tests/verify_moisture_alert_thresholds.mjs - fires at exactly
 // the same points and renders the same layout.
 //
 // 2026-10-11, the water-now region: on a region-calibrated sensor 100 % is the level the pot

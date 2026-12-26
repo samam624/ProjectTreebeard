@@ -97,7 +97,7 @@ by the controls before use, so edited `localStorage` cannot inject negative or u
   `"raw_battery_mv":4200,"raw_charging":false` alongside `battery_percent`, confirming the
   full path (probe format already includes raw fields → firmware queue → cloud upload →
   Supabase storage → share-history read) works end-to-end.
-- 2026-08-23 (full-repo review follow-up): `scripts/verify_battery_curve_sync.mjs` added -
+- 2026-08-23 (full-repo review follow-up): `tests/verify_battery_curve_sync.mjs` added -
   parses `BATTERY_CURVE`/IR-compensation constants out of both the firmware and the embedded
   JS port and fails the build if they ever drift, closing the "keep in sync" comment-only gap
   the review flagged. Currently passing (21 points, all 3 constants match).

@@ -18,7 +18,7 @@ Checks:
   4. the bulk history-delete function is gone (migration 044), or, before 044 is applied, still
      refuses receivers outside the caller's household
 
-  python cloud/scripts/verify_multi_receiver_isolation.py --hours 6 --floor MSV2088A3104A7AC=1027000
+  python cloud/tests/verify_multi_receiver_isolation.py --hours 6 --floor MSV2088A3104A7AC=1027000
 """
 
 from __future__ import annotations

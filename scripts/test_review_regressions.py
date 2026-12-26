@@ -49,7 +49,7 @@ class ReviewRegressions(unittest.TestCase):
 
     def isolation_check(self, rows):
         """Run the verifier against an in-memory table shaped like production, unique index included."""
-        spec = importlib.util.spec_from_file_location('isolation', ROOT / 'cloud/scripts/verify_multi_receiver_isolation.py')
+        spec = importlib.util.spec_from_file_location('isolation', ROOT / 'cloud/tests/verify_multi_receiver_isolation.py')
         isolation = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(isolation)
         database = sqlite3.connect(':memory:')

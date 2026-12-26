@@ -93,7 +93,7 @@ function Invoke-ReceiverRegressionChecks {
   try {
     if ($UseBundledElectronNode) { $env:ELECTRON_RUN_AS_NODE = "1" }
     foreach ($RegressionName in $RegressionScripts) {
-      $RegressionScript = Join-Path $ScriptDir $RegressionName
+      $RegressionScript = Join-Path $ScriptDir "..\tests\$RegressionName"
       if (!(Test-Path -LiteralPath $RegressionScript)) {
         throw "Receiver regression check not found at '$RegressionScript'"
       }

@@ -13,7 +13,7 @@
 //   - the air reference is the median of ALL the air hours before insertion, not the first three;
 //   - the real time, once told, comes back after a restart with no cloud and no phone (2026-12-13);
 //   - a save cut short (power cut before the rename, or a failed rename) does not lose the record.
-// Build and run: node DisplayCenter/scripts/verify_slope_local.mjs [-v]
+// Build and run: node DisplayCenter/tests/verify_slope_local.mjs [-v]
 #include "slope_local_host_stubs.h"
 #include "../arduino/Treebeard_ESP32_Display_Runtime/SlopeLocal.h"
 
