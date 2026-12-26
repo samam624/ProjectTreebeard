@@ -124,7 +124,7 @@ function with the build before it. A module that is out has a link:
 | `CardRenderer` | Screen layout and painting (`CardUi.h` is the start of this) |
 | `LocalWebServer` | Phone page, setup and diagnostics |
 | `SoundController` | Alerts and quiet hours |
-| `TemperatureCompensation` | The MSV3 probes' learned temperature correction |
+| [`TemperatureCompensation`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/TemperatureCompensation.h) | The MSV3 probes' learned temperature correction |
 | `TouchInput` | Taps, holds and the brightness window |
 | `WifiProvisioning` | First setup and reconnecting |
 
