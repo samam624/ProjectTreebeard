@@ -132,7 +132,8 @@ function with the build before it. A module that is out has a link:
 | [`LiveClock`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/LiveClock.h) | The time across restarts, and the quiet hours |
 | [`TemperatureCompensation`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/TemperatureCompensation.h) | The MSV3 probes' learned temperature correction |
 | `TouchInput` | Taps, holds and the brightness window |
-| `WifiProvisioning` | First setup and reconnecting |
+| [`wifi/WifiConnection`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/wifi/WifiConnection.h) | Joining at start-up, the setup hotspot, reconnecting |
+| [`wifi/WifiSettings`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/wifi/WifiSettings.h), [`WifiScreens`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/wifi/WifiScreens.h) | The saved network; the setup screens on the panel |
 
 ### Rules for a move
 
