@@ -42,12 +42,12 @@ assert.doesNotMatch(
 );
 assert.match(
   firmware,
-  /const uint16_t displayMoisture = useTemperatureCompensatedPresentation\s*\? temperatureCompensationResult\.equivalentMoisture\s*: moisture;/,
+  /const uint16_t displayMoisture = useTemperatureCompensatedPresentation\s*\? temperatureCompensationResult\.equivalentMoisture\s*: packet\.moisture;/,
   "The displayed moisture must be the measured (or temperature-compensated) reading itself.",
 );
 assert.match(
   firmware,
-  /portENTER_CRITICAL\(&sensorsMux\);[\s\S]*?if \(reading\.seen && wake == reading\.wake\)[\s\S]*?calibrateRawBattery\(sensorId, \(float\)rawBatteryMv, msv4, wideRaw\)[\s\S]*?reading\.moisture = displayMoisture;[\s\S]*?publishedReading = reading;[\s\S]*?portEXIT_CRITICAL\(&sensorsMux\);/,
+  /portENTER_CRITICAL\(&sensorsMux\);[\s\S]*?if \(reading\.seen && wake == reading\.wake\)[\s\S]*?calibrateRawBattery\(sensorId, \(float\)packet\.rawBatteryMv, packet\.msv4, packet\.wideRaw\)[\s\S]*?reading\.moisture = displayMoisture;[\s\S]*?publishedReading = reading;[\s\S]*?portEXIT_CRITICAL\(&sensorsMux\);/,
   "Duplicate detection, battery calibration, record publication, and queue snapshot must share one sensors lock.",
 );
 assert.doesNotMatch(

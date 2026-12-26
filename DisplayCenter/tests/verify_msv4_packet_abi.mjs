@@ -1,7 +1,7 @@
 // The MSV4 production advertisement is an ABI shared by five readers in four subsystems:
 //
 //   1. MSV4/arduino/MSV4_Moisture_BLE_Sleep/MSV4_Moisture_BLE_Sleep.ino   startAdv()   (writer)
-//   2. DisplayCenter/.../src/ble/BleReceiver.h                    onResult()              (reader)
+//   2. DisplayCenter/.../src/ble/PacketDecoder.h                  decode()                (reader)
 //   3. MSV4/scripts/msv4_adv_scan.py                           decode()                (reader)
 //   4. cloud/supabase/functions/receiver-snapshot/msv3-diagnostics.ts   (stores it)
 //   5. DisplayCenter/.../MobileAppPage.h                       History page            (reader)
@@ -10,7 +10,7 @@
 // else" with flag bit7 alone. That makes one-sided drift unusually dangerous here: a receiver that
 // misses the flag stores ohms as FDC counts under a real plant's history. This is a SOURCE-TEXT
 // check, like its sibling verifiers. msv4_adv_scan.py --self-test and
-// verify_msv4_history_decode.mjs cover the arithmetic; this proves the files still agree on
+// verify_msv4_history_decode.mjs cover the arithmetic, and verify_packet_decoder.mjs runs the receiver's reader; this proves the files still agree on
 // offsets, flags, the saturation value and the scale version.
 //
 // Three packet forms exist: 23 bytes (application 262148), 26 bytes layout A (262150, adds die

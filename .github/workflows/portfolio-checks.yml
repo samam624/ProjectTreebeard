@@ -41,6 +41,7 @@ jobs:
         run: python MSV4/tests/test_msv4_read_build.py
       - name: Check that probe, receiver, page and cloud read packets the same way
         run: |
+          node DisplayCenter/tests/verify_packet_decoder.mjs
           node DisplayCenter/tests/verify_msv4_packet_abi.mjs
           node DisplayCenter/tests/verify_msv4_history_decode.mjs
           node DisplayCenter/tests/verify_bench_packet_abi.mjs

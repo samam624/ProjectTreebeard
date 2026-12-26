@@ -114,7 +114,8 @@ function with the build before it. A module that is out has a link:
 | --- | --- |
 | [`watering/`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/watering) | Hourly record, soil or air, watering detection, water left, days timer, the final verdict |
 | [`SensorStore`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/SensorStore.h) | Latest readings and how fresh they are |
-| [`ble/BleReceiver`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/ble/BleReceiver.h) | Scanning, decoding, dropping duplicates |
+| [`ble/BleReceiver`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/ble/BleReceiver.h) | Scanning, dropping duplicates, storing what was heard |
+| [`ble/PacketDecoder`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/ble/PacketDecoder.h) | Bytes in, reading out. Runs on the PC in [its test](../DisplayCenter/tests/verify_packet_decoder.mjs) |
 | [`ble/ProbePacket`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/ble/ProbePacket.h), [`ReadingCalibration`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/ble/ReadingCalibration.h) | What each probe sends, and turning it into moisture and battery percent |
 | [`ble/Beacons`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/ble/Beacons.h) | Sending the watering state back to the probes, bench commands, the signal-strength beacon |
 | [`ble/BenchProbes`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/ble/BenchProbes.h) | Boards on a bench: shown on the Bench page, never a plant's record |
@@ -145,6 +146,8 @@ hardware, a signing key or a live cloud account and should stay manual.
 
 ## Done
 
+- 2026-12-25: the receiver reads probe packets in one place, `ble/PacketDecoder.h`, which a test runs on the PC with packets from every
+  probe generation. Old and new gave the same reading on 3 million random packets. Not on a receiver yet.
 - 2026-12-25: the receiver sends an MSV4 plant's `verdict` and `waterLeft` as their own fields. The card, the blink, the buzzer, the
   probe's LED and both pages read those, no longer a dry/wet range made up to give the right answer. The hosted page can now show the
   number beside "Water now". On the main receiver since that evening. The parents' receiver and the hosted page do not have it yet.

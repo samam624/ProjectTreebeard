@@ -64,7 +64,7 @@ assert.match(receiver, /caplessTank = \(flags & 0x40\) != 0;/);
 assert.match(receiver, /if \(caplessTank\)[\s\S]{0,160}bareTankValid = false;[\s\S]{0,100}rawBareTankFdcCounts = 0;/);
 assert.match(receiver, /MSV3_CAPLESS_PLAUSIBLE_COUNT_MAX = 80000000UL/);
 assert.match(receiver, /moisture = caplessTank[\s\S]{0,120}calibrateMsv3CaplessMoisture/);
-assert.match(receiver, /if \(caplessTank\)[\s\S]{0,350}configuredMode = TEMPERATURE_COMPENSATION_OFF;[\s\S]{0,160}effectiveMode = TEMPERATURE_COMPENSATION_OFF;/);
+assert.match(receiver, /if \(packet\.caplessTank\)[\s\S]{0,350}configuredMode = TEMPERATURE_COMPENSATION_OFF;[\s\S]{0,160}effectiveMode = TEMPERATURE_COMPENSATION_OFF;/);
 
 const referenceMatch = receiver.match(/MSV3_CAPLESS_FDC_MOISTURE_REFERENCE_COUNTS = (\d+)UL/);
 const divisorMatch = receiver.match(/MSV3_CAPLESS_FDC_COUNTS_PER_MOISTURE_UNIT = (\d+)UL/);

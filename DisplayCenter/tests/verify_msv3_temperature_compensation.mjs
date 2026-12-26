@@ -75,7 +75,7 @@ assert.match(
 assert.match(firmware, /TEMPERATURE_COMPENSATION_PERSIST_INTERVAL_MS = 15UL \* 60UL \* 1000UL/);
 assert.match(
   firmware,
-  /reading\.measuredMoisture = moisture;/,
+  /reading\.measuredMoisture = packet\.moisture;/,
   "The uncompensated receiver-derived measurement must remain independently published.",
 );
 assert.match(
