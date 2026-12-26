@@ -43,7 +43,7 @@ The firmware and cloud changes are separable for rollout. Install the new cloud 
 
 - `node DisplayCenter/tests/verify_slope_local.mjs` exercises the receiver, including the threshold, timeouts, watering, timer selection, resets and persistence.
 - `node DisplayCenter/tests/verify_water_left.mjs` holds the receiver's rule and the History page's copy equal, hour by hour.
-- `node cloud/scripts/rain_replay_test.mjs` puts real and simulated rain on the recorded pots (needs the raw caches).
+- `node cloud/research/rain_replay_test.mjs` puts real and simulated rain on the recorded pots (needs the raw caches).
 - `node cloud/tests/test_receiver_water_left.mjs` checks both authenticated routes with a stubbed backend using Node 24.
 - `python MSV4/research/watering/replay_water_left.py` compiles the receiver calculation and feeds it hourly rows from the main receiver cache, with no watering dates supplied to the model. The first alert per cycle is reported in UTC and elapsed days. It uses completed hours only.
 

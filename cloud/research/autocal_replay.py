@@ -2,11 +2,11 @@
 """Replay the cloud's moisture auto-calibration over stored history.
 
 A port of `msv2_read_sensor_auto_calibration` (migration 027) and `deriveAutoCal`
-(`supabase/functions/receiver-snapshot/autocal.ts`), evaluated at any past moment over the
+(`research/autocal.ts`), evaluated at any past moment over the
 five-minute medians that `fetch_moisture_buckets.py` writes. It answers: what dry/wet range would
 the display have been using then, and what percent did that make the reading.
 
-  python cloud/scripts/autocal_replay.py --sensor 3 --start "2026-08-08 12:00" --end "2026-09-30 18:00" --clip 700,1600
+  python cloud/research/autocal_replay.py --sensor 3 --start "2026-08-08 12:00" --end "2026-09-30 18:00" --clip 700,1600
 
 The live function only knows a sensor's LATEST manual reset, so a replay runs as if there had
 never been one; `--start` is where to begin instead. `moisture_percent_closedloop.py --self-test`

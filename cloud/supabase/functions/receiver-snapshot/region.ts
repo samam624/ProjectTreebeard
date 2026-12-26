@@ -1,5 +1,5 @@
 // The "water now" region (2026-10-11). See cloud/docs/MOISTURE_PERCENT_RANGE_AND_FERTILIZER_2026-10-11.md
-// for why, and cloud/scripts/water_now_replay.py for the reference this is held equal to
+// for why, and cloud/research/water_now_replay.py for the reference this is held equal to
 // (region.test.ts).
 //
 // What it replaces: deriveAutoCal() learns 0 % from where the last waterings happened and 100 %

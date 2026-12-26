@@ -3,8 +3,8 @@
 // through a stored record, hour by hour, each hour seeing only the hours before it.
 //
 //   python cloud/scripts/fetch_moisture_buckets.py --receiver MSV2088A3104A7AC --sensors 3 10
-//   node cloud/scripts/region_replay.mjs --sensor 3 --base 730 --from 2026-08-09T08:15Z --to 2026-10-01T01:00Z --clip 700,1600
-//   node cloud/scripts/region_replay.mjs --sensor 10 --scale 4
+//   node cloud/research/region_replay.mjs --sensor 3 --base 730 --from 2026-08-09T08:15Z --to 2026-10-01T01:00Z --clip 700,1600
+//   node cloud/research/region_replay.mjs --sensor 10 --scale 4
 //
 // --fixture <file> writes the hourly medians it used, for region.test.ts.
 import { readFileSync, writeFileSync } from "node:fs";

@@ -85,7 +85,7 @@ What each generation sends as the reading:
 
 ## What that did on the stored record
 
-`cloud/scripts/autocal_replay.py` is the SQL and the TypeScript ported to Python and run at any
+`cloud/research/autocal_replay.py` is the SQL and the TypeScript ported to Python and run at any
 past moment. Sensor 3, Alocasia pot, eight waterings at 5.3–8.7 day intervals (replayed, as if no
 manual reset had been made):
 
@@ -121,7 +121,7 @@ spread that narrow its own 13-count steps passed as waterings.
 
 ### The peak against where the pot settles
 
-`cloud/scripts/moisture_cycle_analysis.py`, section 1. "Settled" is the median 12–24 h after.
+`cloud/research/moisture_cycle_analysis.py`, section 1. "Settled" is the median 12–24 h after.
 
 | Sensor | Waterings | Peak in 3 h, beyond the settled step |
 |---|---:|---:|
@@ -196,7 +196,7 @@ pure scale, or why, and it does not carry to another probe type.
 
 ## Closed loop: what each calibration does when the user follows it
 
-`cloud/scripts/moisture_percent_closedloop.py`. A pot that loses water at a constant rate above a
+`cloud/research/moisture_percent_closedloop.py`. A pot that loses water at a constant rate above a
 critical level and in proportion below it, with demand changing day to day (it is not built from
 the curve above); three sensors; a user who looks once a day, waters when the display is at or
 below 0, sometimes early (15 % of days when it shows 30 or less), and at visible wilting whatever
@@ -352,7 +352,7 @@ which the History page cannot show him (sensor 3 has no probe attached now):
 
 ![sensor 3, every watering numbered](ALOCASIA_GP_WATERINGS_2026-10-11.png)
 
-`python cloud/scripts/moisture_cycle_analysis.py --review-figure cloud/docs/ALOCASIA_GP_WATERINGS_2026-10-11.png`
+`python cloud/research/moisture_cycle_analysis.py --review-figure cloud/docs/ALOCASIA_GP_WATERINGS_2026-10-11.png`
 
 | # | Watered | Days since the last | Reading before | Share of settled level | Percent the display showed |
 |---:|---|---:|---:|---:|---:|
@@ -391,7 +391,7 @@ What the record adds to them (measured):
 
 ### The region, replayed over the record
 
-`cloud/scripts/water_now_replay.py` runs the rule forward through sensor 3's record, seeing only
+`cloud/research/water_now_replay.py` runs the rule forward through sensor 3's record, seeing only
 the past at each moment:
 
 1. A watering is a step up of 15 % of the scale.
@@ -486,7 +486,7 @@ How it differs from the replay above:
 
 On sensor 3's record it says "water now" for 19, 34, 11 and 24 h before waterings 2, 4, 5 and 7,
 "not yet" before the fertilized one, nothing while the probe was knocked, and never "overdue"
-(`node cloud/scripts/region_replay.mjs --sensor 3 --base 730 ...`).
+(`node cloud/research/region_replay.mjs --sensor 3 --base 730 ...`).
 
 Live at 19:25 (`node cloud/scripts/region_live_check.mjs MSV2088A3104A7AC`, and the receiver's
 `/data`):
@@ -557,14 +557,14 @@ Live at 19:25 (`node cloud/scripts/region_live_check.mjs MSV2088A3104A7AC`, and 
 
 ```
 python cloud/scripts/fetch_moisture_buckets.py --receiver MSV2088A3104A7AC --sensors 1 2 3 4 5 7 9 10
-python cloud/scripts/autocal_replay.py --sensor 3 --start "2026-08-08 12:00" --end "2026-09-30 18:00" --clip 700,1600
-python cloud/scripts/autocal_replay.py --sensor 2 --start "2026-07-27 00:00" --end "2026-09-30 18:00" --clip 140,200
-python cloud/scripts/autocal_replay.py --sensor 1 --start "2026-08-10 00:00" --end "2026-10-01 00:00" --clip 150,440
-python cloud/scripts/moisture_cycle_analysis.py --figure cloud/docs/MOISTURE_PERCENT_DRYDOWNS_2026-10-11.png
-python cloud/scripts/moisture_percent_closedloop.py --self-test
-python cloud/scripts/moisture_percent_closedloop.py --worlds 40
-python cloud/scripts/moisture_percent_closedloop.py --worlds 40 --sensitivity
-python cloud/scripts/moisture_percent_closedloop.py --worlds 40 --base-error
+python cloud/research/autocal_replay.py --sensor 3 --start "2026-08-08 12:00" --end "2026-09-30 18:00" --clip 700,1600
+python cloud/research/autocal_replay.py --sensor 2 --start "2026-07-27 00:00" --end "2026-09-30 18:00" --clip 140,200
+python cloud/research/autocal_replay.py --sensor 1 --start "2026-08-10 00:00" --end "2026-10-01 00:00" --clip 150,440
+python cloud/research/moisture_cycle_analysis.py --figure cloud/docs/MOISTURE_PERCENT_DRYDOWNS_2026-10-11.png
+python cloud/research/moisture_percent_closedloop.py --self-test
+python cloud/research/moisture_percent_closedloop.py --worlds 40
+python cloud/research/moisture_percent_closedloop.py --worlds 40 --sensitivity
+python cloud/research/moisture_percent_closedloop.py --worlds 40 --base-error
 python cloud/scripts/fetch_supabase_history.py --receiver MSV2088A3104A7AC --sensor 10 --raw --since-hours 120 --csv data/sensor_logs/msv4_sensor10.csv
 python MSV4/research/impedance/msv4_ion_index.py data/sensor_logs/msv4_sensor10.csv --from "2026-10-09 19:00" --watered "2026-10-10 19:14"
 ```

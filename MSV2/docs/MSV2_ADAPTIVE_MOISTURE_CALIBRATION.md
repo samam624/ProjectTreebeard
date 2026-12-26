@@ -118,7 +118,7 @@ MSV2 runtime build 2026-08-21 watering-cycle-alerts-v1
 Useful checks:
 
 ```powershell
-node --test supabase/functions/receiver-snapshot/autocal.test.ts
+node --test research/autocal.test.ts
 node scripts/verify_moisture_alert_thresholds.mjs
 powershell -ExecutionPolicy Bypass -File scripts/arduino_display.ps1 -Action compile
 supabase migration list --linked
@@ -138,7 +138,7 @@ service-role key to firmware or browser code.
   validation.
 - `supabase/migrations/027_msv2_provisional_watering_evidence.sql`: low-weight provisional
   events while their retention window fills.
-- `supabase/functions/receiver-snapshot/autocal.ts`: clustering, evidence weighting,
+- `cloud/research/autocal.ts`: clustering, evidence weighting,
   multi-cycle robust estimation, readiness, and diagnostics.
-- `supabase/functions/receiver-snapshot/autocal.test.ts`: model regressions.
+- `cloud/research/autocal.test.ts`: model regressions.
 - `scripts/verify_moisture_alert_thresholds.mjs`: cross-surface alert-contract check.

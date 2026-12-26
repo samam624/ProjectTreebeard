@@ -26,7 +26,7 @@ jobs:
         run: node DisplayCenter/tests/verify_moisture_alert_thresholds.mjs
       - name: Check cloud calibration and compact uploads
         run: |
-          node --test cloud/supabase/functions/*/*.test.ts
+          node --test cloud/supabase/functions/*/*.test.ts cloud/research/*.test.ts
           node cloud/tests/test_receiver_water_left.mjs
           node cloud/scripts/build_dashboard_history.mjs --check
       - name: Replay receiver watering rules, timers and restarts

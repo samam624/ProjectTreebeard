@@ -32,7 +32,7 @@ simulated push) counts as a watering, and the level is off until the next real o
 
 ## Rain, simulated
 
-No MSV4 has been rained on. `node cloud/scripts/rain_replay_test.mjs` puts 11 rain shapes measured at outdoor sensor 1 (10-22 to
+No MSV4 has been rained on. `node cloud/research/rain_replay_test.mjs` puts 11 rain shapes measured at outdoor sensor 1 (10-22 to
 12-03), steady 12 and 24 h drizzle and a 1 h pour on the 14 recorded MSV4 dry-downs. It assumes rain moves resistance and capacitance
 together, back along the path the pot dried.
 

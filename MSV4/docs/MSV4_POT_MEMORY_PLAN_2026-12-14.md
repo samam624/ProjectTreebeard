@@ -55,7 +55,7 @@ Until this is fixed: charge right after a watering, or leave the probe in and pu
 
 ## What the records show (measured)
 
-From `node cloud/scripts/msv4_cycle_repeatability.mjs`. Dates are Pacific.
+From `node cloud/research/msv4_cycle_repeatability.mjs`. Dates are Pacific.
 
 **Sensor 11, Begonia**
 

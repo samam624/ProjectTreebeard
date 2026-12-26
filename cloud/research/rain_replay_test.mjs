@@ -3,7 +3,7 @@
 //   2. Does rain raise the card and end WATER NOW, and does the reminder still come when the pot dries out again?
 // Both use plant-dashboard waterLeftOfRun, which DisplayCenter/tests/verify_water_left.mjs holds equal to the receiver.
 // Record: cloud/docs/HISTORY_WATERING_LINES_2026-12-24.md. Run from the repo root, after refreshing the raw caches
-// (fetch_supabase_history.py --raw --cache, sensors 10 11 13 14):  node cloud/scripts/rain_replay_test.mjs
+// (fetch_supabase_history.py --raw --cache, sensors 10 11 13 14):  node cloud/research/rain_replay_test.mjs
 import { execFileSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 const FN = pathToFileURL(process.cwd() + "/cloud/supabase/functions/").href;

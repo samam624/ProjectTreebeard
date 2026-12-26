@@ -1204,7 +1204,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 const root = process.argv[2];
 const { deriveRegion } = await import(pathToFileURL(root + "/cloud/supabase/functions/receiver-snapshot/region.ts").href);
-const { hourlyMedians } = await import(pathToFileURL(root + "/cloud/scripts/region_replay.mjs").href);
+const { hourlyMedians } = await import(pathToFileURL(root + "/cloud/research/region_replay.mjs").href);
 const [csv, out, fromIso] = process.argv.slice(3);
 const hours = hourlyMedians(readFileSync(csv, "utf8"), { from: Date.parse(fromIso) });
 const rows = [];

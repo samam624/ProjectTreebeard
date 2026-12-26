@@ -8,7 +8,7 @@ const HOUR_MS = 3600_000;
 
 // The Alocasia pot's sensor 3, 2026-08-09 to 2026-09-30, as hourly medians: seven waterings the
 // maintainer judged (five on time, the fertilized sixth a little early), one knocked probe, one
-// fertilizing. cloud/scripts/region_replay.mjs --fixture wrote it; water_now_replay.py is the
+// fertilizing. cloud/research/region_replay.mjs --fixture wrote it; water_now_replay.py is the
 // Python reference the hours below were checked against.
 const alocasia = JSON.parse(
   readFileSync(new URL("./fixtures/region-alocasia-sensor3-hourly.json", import.meta.url), "utf8"),

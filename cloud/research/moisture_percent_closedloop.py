@@ -13,10 +13,10 @@ ions are an offset). Waterings are full or partial, some carry fertilizer, later
 Calibrations: 'current' is migration 027 + autocal.ts (--self-test holds it equal to
 autocal_replay.py). The rest take one drained level per watering as the scale; see Plateau.
 
-  python cloud/scripts/moisture_percent_closedloop.py --self-test
-  python cloud/scripts/moisture_percent_closedloop.py --worlds 40
-  python cloud/scripts/moisture_percent_closedloop.py --worlds 40 --base-error
-  python cloud/scripts/moisture_percent_closedloop.py --worlds 40 --sensitivity
+  python cloud/research/moisture_percent_closedloop.py --self-test
+  python cloud/research/moisture_percent_closedloop.py --worlds 40
+  python cloud/research/moisture_percent_closedloop.py --worlds 40 --base-error
+  python cloud/research/moisture_percent_closedloop.py --worlds 40 --sensitivity
 
 It shows which way each calibration fails and how they compare in these worlds. Its rates are
 not predictions for a real pot.

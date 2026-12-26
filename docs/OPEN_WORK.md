@@ -35,7 +35,6 @@ Several sessions share this checkout. Before moving a file, check that nobody ha
 
 | ID | Move | Watch for |
 | --- | --- | --- |
-| M3 | Retired cloud code: `autocal.ts`, and replay scripts in `cloud/scripts/`, into `cloud/research/` | `autocal.ts` is still imported by tests |
 | M4 + | `generated/MSV4.csv` into `MSV4/generated/`; `dumps/` into `MSV3/archive/dumps/` | `fleet.json` and `swd_dump.py` name `dumps/` |
 | M5 | Large rebuildable CAD exports out of Git: 46 STEP files under `output/` folders, 192 of the repo's 440 MiB | Confirm each can be rebuilt first. Attach release bundles to GitHub releases. This shrinks the checkout, not the Git history |
 | M6 + | `DisplayCenter/esp32_plant_sprite_pack/` (44 files): no other file mentions it | Compare with `assets/plant_gifs/`, then remove or move into `assets/` |
@@ -100,7 +99,7 @@ ProjectTreebeard/
     ├── web/                   the hosted page
     ├── scripts/               build and fetch
     ├── tests/
-    ├── research/              NEW
+    ├── research/              replays, and the retired calibration
     └── docs/
 ```
 
@@ -156,6 +155,7 @@ hardware, a signing key or a live cloud account and should stay manual.
   What is where: [MSV4/research/README.md](../MSV4/research/README.md). Every script ran before and after the move with the same result.
 - 2026-12-25: receiver tests are in `DisplayCenter/tests/` and cloud tests in `cloud/tests/`. `replay_water_left.py` went to
   `MSV4/research/watering/`, since it replays recorded pots.
+- 2026-12-25: seven cloud replay scripts and the retired `autocal.ts` with its test are in `cloud/research/`.
 - 2026-12-25: the hosted app has the receiver's new cards and History, both built from the receiver page (906b510, Netlify deploy `6b2e2e25`).
   Opened on a linked browser. Linking a new phone by QR code was tested only against a stand-in for the cloud.
 - 2026-12-25: `receiver-snapshot` and `plant-dashboard` run the code in this repo, and an upload from a receiver was stored afterwards.

@@ -1,7 +1,7 @@
 // How alike the recorded MSV4 watering cycles of one pot are: early drying speed, days to WATER NOW, the
 // drying speed at fixed days, and soil capacitance before / 36 h after each watering. Offline, reads the
 // slope fixtures only. Why: MSV4/docs/MSV4_POT_MEMORY_PLAN_2026-12-14.md
-// Run from the repo root: node cloud/scripts/msv4_cycle_repeatability.mjs   (hours printed are UTC)
+// Run from the repo root: node cloud/research/msv4_cycle_repeatability.mjs   (hours printed are UTC)
 import {readFileSync} from "node:fs"; import {pathToFileURL,fileURLToPath} from "node:url"; import {dirname,join} from "node:path";
 const d=join(dirname(fileURLToPath(import.meta.url)),"..","supabase","functions","receiver-snapshot");
 const {runBalance,autoAirCd,med}=await import(pathToFileURL(d+"/water-balance.ts"));

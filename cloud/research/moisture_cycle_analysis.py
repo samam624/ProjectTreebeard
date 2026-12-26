@@ -11,7 +11,7 @@ Prints four things and writes one figure:
      that cycle's drained level and a fraction fixed from the first two waterings
 
   python cloud/scripts/fetch_moisture_buckets.py --receiver MSV2088A3104A7AC --sensors 2 3 4 5 9
-  python cloud/scripts/moisture_cycle_analysis.py --figure cloud/docs/MOISTURE_PERCENT_DRYDOWNS_2026-10-11.png
+  python cloud/research/moisture_cycle_analysis.py --figure cloud/docs/MOISTURE_PERCENT_DRYDOWNS_2026-10-11.png
 
 The watering times are the steps every in-pot sensor shows within one five-minute bucket. Only
 2026-09-22 is in MSV3/fleet.json as a stated watering; the rest are read from the record.

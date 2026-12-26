@@ -7,7 +7,7 @@ water "when the display tells me to". The History chart they sent is sensor 7 (p
 latest raw 44,688 and its four steps match sensor 7's stored record and no other.
 
 Changed in `supabase/functions/receiver-snapshot/region.ts` (rule 7), migration 043,
-`index.ts` and `scripts/water_now_replay.py`. Deployed 2026-10-22 ~00:05 PDT at the maintainer's
+`index.ts` and `research/water_now_replay.py`. Deployed 2026-10-22 ~00:05 PDT at the maintainer's
 word: migration 043 applied, receiver-snapshot v34. No calibration reset was made for probe 7.
 
 ## Measured: probe 7, replayed with the rule as deployed (receiver-snapshot v33)
@@ -40,7 +40,7 @@ and wetter, and that watering leaves it wetter again. Whatever starts it, the lo
 it going.
 
 **Why the 10-11 analysis missed it.** Its closed-loop simulation
-(`scripts/moisture_percent_closedloop.py:177`) sets a full watering to `w = 1.0` whatever the
+(`research/moisture_percent_closedloop.py:177`) sets a full watering to `w = 1.0` whatever the
 water already there: the pot always returns to the same level, as one watered to runoff does.
 In that world a share of the settled level is stable, and the doc found it so. This pot does not
 return to the same level: its settled level tracks what was left in it.

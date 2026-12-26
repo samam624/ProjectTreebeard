@@ -20,8 +20,8 @@ The rule (a reference for a build; nothing here is in the receiver or the cloud)
 Also prints, for each watering, how long the PRESENT calibration (autocal_replay.py) had shown 0 %
 or less.
 
-  python cloud/scripts/water_now_replay.py --tops 0.36 0.38 0.41
-  python cloud/scripts/water_now_replay.py --top 0.38 --figure cloud/docs/ALOCASIA_GP_WATER_NOW_2026-10-11.png
+  python cloud/research/water_now_replay.py --tops 0.36 0.38 0.41
+  python cloud/research/water_now_replay.py --top 0.38 --figure cloud/docs/ALOCASIA_GP_WATER_NOW_2026-10-11.png
 """
 
 from __future__ import annotations

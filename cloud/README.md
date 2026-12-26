@@ -9,7 +9,7 @@ dashboard.
 | **Database** | [`supabase/migrations/`](supabase/migrations/): every schema change, in order |
 | **Edge functions** | [`supabase/functions/`](supabase/functions/): receiver uploads and the "water now" region (`receiver-snapshot`), receiver sign-up and claiming, the dashboard API |
 | **Dashboard** | [`web/plant-dashboard/`](web/plant-dashboard/), live at [msv2-plants.netlify.app](https://msv2-plants.netlify.app) |
-| **Tools** | [`scripts/`](scripts/): history export, replays of the moisture calibration, and live checks · [`tests/`](tests/) |
+| **Tools** | [`scripts/`](scripts/): history export and live checks · [`tests/`](tests/) · [`research/`](research/): replays of the moisture calibration |
 | **Write-ups** | [`docs/`](docs/) |
 
 Both dashboard pages are generated, not hand-written: **Plants** (`index.html`) uses the cards of the

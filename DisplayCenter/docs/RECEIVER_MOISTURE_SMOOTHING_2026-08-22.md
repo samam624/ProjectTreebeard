@@ -125,7 +125,7 @@ Completed on 2026-08-22:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\arduino_display.ps1 -Action compile
-node --test supabase/functions/receiver-snapshot/autocal.test.ts
+node --test research/autocal.test.ts
 node --check supabase/functions/receiver-snapshot/index.ts
 node --check web/plant-dashboard/assets/app.v15.js
 supabase.cmd migration list --linked

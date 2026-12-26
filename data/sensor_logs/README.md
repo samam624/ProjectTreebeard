@@ -38,6 +38,6 @@ For a recurring chart, reuse its filename in `latest/`. Keep the figures and rep
 ## Source data
 
 - **Cloud history.** Supabase stores the uploaded readings. The local `cache/` holds one folder per receiver of per-sensor exports, such as `cache/MSV2088A3104A7AC/sensor10_raw.csv`; the MSV4 plotters read that receiver's folder by default. Derived tables such as `sensor11_sweep_fits.csv` stay at the top of `cache/`, and the older unscoped `sensorN_raw.csv` files there are no longer refreshed. Both are ignored by Git.
-- **Replay inputs.** The `moisture_5min_s<N>.csv` files in this directory contain five-minute medians. The [bucket fetcher](../../cloud/scripts/fetch_moisture_buckets.py) and [region replay](../../cloud/scripts/region_replay.mjs) use this location by default.
+- **Replay inputs.** The `moisture_5min_s<N>.csv` files in this directory contain five-minute medians. The [bucket fetcher](../../cloud/scripts/fetch_moisture_buckets.py) and [region replay](../../cloud/research/region_replay.mjs) use this location by default.
 - **Local archive.** The ignored `archive/` holds one-off exports and backups of rows removed from Supabase. The deletion audits record the filenames and SHA-256 checksums for [sensor 4](../../MSV3/docs/MSV3_PROBE4_HISTORY_DELETION_AUDIT_2026-09-19.md) and [sensor 11](../../MSV4/docs/MSV4_SENSOR11_HISTORY_DELETION_2026-10-14.md).
 - **Weighings and setup.** Pot mass logs and watering events used by the plotters are in the [fleet registry](../../MSV3/fleet.json). Use the registry for current hardware state.

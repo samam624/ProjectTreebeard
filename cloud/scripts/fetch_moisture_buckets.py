@@ -3,7 +3,7 @@
 
 These are the same buckets `msv2_read_sensor_auto_calibration` (migration 027) builds before it
 learns a dry/wet range, so the calibration can be replayed from them
-(`cloud/scripts/autocal_replay.py`). Read-only: one SELECT per sensor through the linked CLI.
+(`cloud/research/autocal_replay.py`). Read-only: one SELECT per sensor through the linked CLI.
 
   python cloud/scripts/fetch_moisture_buckets.py --receiver MSV2088A3104A7AC --sensors 1 2 3 4 5 7 9 10
 """
