@@ -27,7 +27,7 @@ Several sessions share this checkout. Before moving a file, check that nobody ha
 
 | ID | What | Where | Done when |
 | --- | --- | --- | --- |
-| F5 | Stripes roll across the older receiver's dimmed screen, still there on 2026-12-25. The parents' unit has the same R8 value on paper and was clean at 10 %, so suspect this unit's power supply or its own parts first | [Earlier tests](../DisplayCenter/docs/DISPLAY_TOUCH_BRIGHTNESS_IMPLEMENTATION.md). Next: run it from the other receiver's supply and cable | No stripes at 10 %. Then remove the temporary `/backlight-probe` and `/backlight-test` pages |
+| F5 | Stripes roll across the older receiver's dimmed screen, still there on 2026-12-25. The parents' unit has the same R8 value on paper and was clean at 10 %, and another cable and outlet changed nothing, so suspect this unit's board or display module | [Earlier tests](../DisplayCenter/docs/DISPLAY_TOUCH_BRIGHTNESS_IMPLEMENTATION.md#stripes-another-cable-and-outlet-2026-12-25). Next: this display module on another board, or another module on this board | No stripes at 10 %. Then remove the temporary `/backlight-probe` and `/backlight-test` pages |
 
 ## Target layout
 

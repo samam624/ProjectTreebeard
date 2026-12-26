@@ -186,6 +186,27 @@ ripple in LED current. Its gate follows VBUS only through R8 x Ciss, so fast rip
 That points at the power source (charger, PC port, cable) or a board change since August. A smaller
 R8 shortens the half-on time.
 
+### Stripes: another cable and outlet, 2026-12-25
+
+The main receiver still shows the stripes when dimmed on a different cable and a different outlet, both changed together. Whether the USB
+power adapter was changed too was not stated. That leaves the receiver itself: the board, the display module, or the J1 socket between them.
+
+Inferred, not measured:
+
+- The backlight lights the whole screen at once, so uneven light alone would make the whole screen flicker. Stripes need something that
+  differs from row to row, and that is the panel's own refresh.
+- **Display module:** the panel's picture voltage can drift with long use. Each row then fades a little between refreshes, and pulsed light
+  shows it as moving stripes. Steady light at 100 % averages it out.
+- **Board:** the module takes its 5 V from the same J1 pin 14 that feeds the backlight. If C3 or a contact there has gone bad, every
+  backlight pulse disturbs the picture voltage of the rows being written.
+- Q1, Q2 and R8 have little reason to wear at this current.
+
+The other receiver's clean result at 10 % was on its WiFi setup page, not on the plant cards, so the two were never compared on the same
+picture.
+
+What separates them: the module plugs into J1. If the stripes follow the module to another board, it is the module. If another module
+shows them on this board, it is the board.
+
 ### Touch timing and bus guard, 2026-12-12 (`touch-press-v2`, main receiver)
 
 The double-tap text above is history: since 2026-08-30 a 550 ms hold opens the window and a tap acts

@@ -56,7 +56,7 @@
       "backlight_gate_pullup": "R8, 100 kOhm per the maintainer's Altium schematic.",
       "display_stripes": {
         "verified": "2026-12-25",
-        "source": "Maintainer, 2026-12-25: 'stripes still there on the old model'. Read as this receiver, the older of the two; the other one was clean at 10 % on 2026-12-12. Seen below 100 % brightness on 2026-12-11; the brightness this time was not stated. Not tried yet: running it from the other receiver's power supply and cable."
+        "source": "Maintainer, 2026-12-25 ~22:45 PST: 'different cable and different outlet together both still fail dimming test'. Whether the USB power adapter was a different one too was not stated. The maintainer suspects the driver PCB or the TFT module, worn by months of running. Before that, 2026-12-25: 'stripes still there on the old model'. Read as this receiver, the older of the two; the other one was clean at 10 % on 2026-12-12. Seen below 100 % brightness on 2026-12-11; the brightness this time was not stated. Not tried yet: this display module on another board, or another module on this board."
       }
     },
     "MSV2D89A27858428": {
