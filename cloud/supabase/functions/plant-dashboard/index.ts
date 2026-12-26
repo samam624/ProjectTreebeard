@@ -377,7 +377,7 @@ async function shareHistoryApi(request: Request): Promise<Response> {
       if (hourly.error) throw hourly.error;
       const sensor = (hourly.data as BalanceRawSensor[]).find(s => s.sensorId === sensorId);
       const untilMs = until ? Math.min(Date.parse(until), Date.now()) : Date.now();
-      charts = historyCharts(sensor, Date.parse(since), untilMs, url.searchParams.get("waterLine"));
+      charts = historyCharts(sensor, Date.parse(since), untilMs);
     } catch (error) {
       console.error("Could not read drying-rate history", error);
       charts = { dryingRate: null, waterLeft: null, cycleMarks: null };

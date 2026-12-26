@@ -36,7 +36,6 @@ Several sessions share this checkout. Before moving a file, check that nobody ha
 | --- | --- | --- |
 | R1 | Give the days timer its own file, `WaterTimer.h`, and remove the old drying-speed rule from the receiver | The timer still runs the whole old rule ([SlopeLocal.h](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/SlopeLocal.h), the call to `slopeStatus`) to get one number |
 | R2 | Send the receiver's verdict and water left as their own fields | They now travel hidden inside a made-up dry/wet range, which is how the hosted page came to show the wrong watering advice (fixed in 0aa69ae) |
-| R3 | Trim the drying-speed data the cloud sends to the page | The current chart reads only the time and the ratio. Codex measured 67 to 69 % smaller. Check older receivers first |
 | R4 | Split the 12,600-line receiver sketch into the modules below | Start with the watering code and the packet decoder, which already have tests |
 | R5 | Make `DisplayCenter/ui/` the source of the phone page | The page is 3,000 lines inside a C++ header, and the hosted copy is cut out of it by text markers. Two comments in it still say `scripts/` for tests that are now in `tests/`; they wait for the next page change, because any edit renames the hosted files |
 
@@ -142,6 +141,8 @@ hardware, a signing key or a live cloud account and should stay manual.
 
 ## Done
 
+- 2026-12-25: the drying-speed series carries only its time and ratio, about 76 % smaller, with the same points as before. Both
+  receivers and the hosted page already read only those two. In the code only: `plant-dashboard` has not been deployed with it.
 - 2026-12-25: nine rebuildable fit-check STEP files (179 MiB) and the unused `DisplayCenter/esp32_plant_sprite_pack/` are out of Git. The
   enclosure READMEs say how to rebuild the STEP files; both are still in the Git history.
 - 2026-12-25: `MSV4/scripts/` split into `scripts/` (8 files), `tests/` (12) and `research/` (95, plus the shared spectrum fit).

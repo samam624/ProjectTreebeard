@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { historyCharts } from "./drying-history.ts";
-import type { BalanceRow } from "../receiver-snapshot/water-balance.ts";
+import { balanceRowsFrom, autoAirCd, runBalance, type BalanceRow } from "../receiver-snapshot/water-balance.ts";
+import { SLOPE, slopeHourly } from "../receiver-snapshot/slope.ts";
 
 const H = 3600000;
 
@@ -12,72 +13,36 @@ test("history without a completed hour returns three empty series", () => {
   assert.deepEqual(historyCharts({ sensorId: 11, balanceRows: [[0, 1]] }, 0, H - 1), empty);
 });
 
-test("signed 24-hour drop paired hour by hour, previous-day context and complete hours", () => {
-  // Cd-air=1, Cm=1/(Csoil-1) gives precisely the desired soil capacitance.
-  const check = (direction: number) => {
-    const rows = Array.from({ length: 65 }, (_, i) =>
-      [i, 6, 0, 12000, 11, 1 / (20 + direction * i / 24 - 1), 10000, 20]);
-    const raw = { sensorId: 14, airCdPf: 10, balanceRows: rows };
-    const all = historyCharts(raw, 0, 65 * H).dryingRate;
-    assert.equal(all[0].t, 48 * H);
-    assert.ok(all.every(p => Math.abs(p.v + direction) < 1e-8 && !p.waterNowStart));
-    assert.deepEqual(historyCharts(raw, 60 * H, 64.5 * H).dryingRate, all.filter(p => p.t >= 60 * H && p.t <= 64 * H));
-    // Fewer than 18 of 24 hours in yesterday's window: no point.
-    const missing = rows.filter(r => r[0] < 33 || r[0] > 40);
-    assert.ok(!historyCharts({ ...raw, balanceRows: missing }, 0, 65 * H).dryingRate.some(p => p.t === 65 * H));
-    // Three missing hours change neither window's centre: each hour is paired with the same hour a day earlier.
-    const holes = historyCharts({ ...raw, balanceRows: rows.filter(r => r[0] < 33 || r[0] > 35) }, 0, 65 * H).dryingRate;
-    assert.ok(holes.length > 10 && holes.every(p => Math.abs(p.v + direction) < 1e-8));
-  };
-  check(-1);
-  check(1);
-});
-
-test("drying rate corrects both daily windows through a heat excursion", () => {
-  const rows = Array.from({ length: 76 }, (_, i) => {
-    // A heat excursion today and a smaller warm spell in yesterday's comparison window.
-    const tip = i >= 50 && i <= 54 ? 29 : i >= 26 && i <= 30 ? 23 : 20;
-    const cs = (20 - i / 24) * Math.exp(0.0143 * (tip - 20));
-    return [i, 6, 0, 12000, 11, 1 / (cs - 1), 10000, tip];
-  });
+test("a pot that dries at one speed: 100 % from two days in, whatever part of it is asked for", () => {
+  // Cd-air = 1, so Cm = 1 / (Csoil - 1) gives the soil capacitance wanted: 1 pF less every day.
+  const rows = Array.from({ length: 96 }, (_, i) => [i, 6, 0, 12000, 11, 1 / (20 - i / 24 - 1), 10000, 20]);
   const raw = { sensorId: 14, airCdPf: 10, balanceRows: rows };
-  const points = historyCharts(raw, 50 * H, 61 * H).dryingRate;
-  assert.deepEqual(points.map(p => p.t), Array.from({ length: 12 }, (_, i) => (50 + i) * H));
-  assert.ok(points.every(p => Math.abs(p.v - 1) < 1e-8 && !p.waterNowStart));
+  const all = historyCharts(raw, 0, 96 * H).dryingRate;
+  assert.deepEqual(all, Array.from({ length: 49 }, (_, k) => ({ t: (48 + k) * H, ratio: 1 })));
+  assert.deepEqual(historyCharts(raw, 60 * H, 64.5 * H).dryingRate, all.filter(p => p.t >= 60 * H && p.t <= 64 * H));
+  // No point in the hours the receiver heard nothing.
+  const heard = historyCharts({ ...raw, balanceRows: rows.filter(r => r[0] < 70 || r[0] > 75) }, 0, 96 * H).dryingRate;
+  assert.ok(heard.length > 20 && !heard.some(p => p.t > 70 * H && p.t <= 76 * H));
 });
 
-test("a recorded Begonia's three drydowns each start one WATER NOW, slow and with little water left", () => {
+test("a recorded Begonia: the speed of slope.ts, only the two fields the page reads, starting again at each watering", () => {
   const src = JSON.parse(readFileSync(new URL("../receiver-snapshot/fixtures/water-balance-sensor11.json", import.meta.url), "utf8"));
   const raw = { sensorId: 11, airCdPf: src.cdAir, balanceRows: src.rows.map((r: BalanceRow) =>
     [r.hour, r.n, r.open, r.y, r.cd, r.cm, r.rsoil, r.tip]) };
-  const starts = historyCharts(raw, 0, Infinity).dryingRate.filter(p => p.waterNowStart);
-  assert.deepEqual(starts.map(p => new Date(p.t).toISOString().slice(0, 10)), ["2026-10-26", "2026-11-04", "2026-11-12"]);
-  for (const p of starts) {
-    assert.ok(p.ratio !== null && p.ratio <= 0.25);
-    assert.ok(p.left !== null && p.left <= 25);
+  const { dryingRate: points, cycleMarks } = historyCharts(raw, 0, Infinity);
+  const rows = balanceRowsFrom(raw);
+  const run = runBalance(rows, raw.airCdPf ?? autoAirCd(rows));
+  const { ratio } = slopeHourly(run, SLOPE, true);
+  assert.ok(points.length > 500);
+  for (const p of points) {
+    assert.deepEqual(Object.keys(p), ["t", "ratio"]);
+    assert.ok(Math.abs(p.ratio - (ratio[p.t / H - 1 - run.first] as number)) <= 0.00005);
   }
-});
-
-test("the drying chart retains the legacy slope state, water left and line", async () => {
-  const { runBalance, balanceRowsFrom, autoAirCd } = await import("../receiver-snapshot/water-balance.ts");
-  const { slopeHourly, SLOPE, levelOf } = await import("../receiver-snapshot/slope.ts");
-  const src = JSON.parse(readFileSync(new URL("../receiver-snapshot/fixtures/water-balance-sensor11.json", import.meta.url), "utf8"));
-  const raw = { sensorId: 11, airCdPf: src.cdAir, balanceRows: src.rows.map((r: BalanceRow) =>
-    [r.hour, r.n, r.open, r.y, r.cd, r.cm, r.rsoil, r.tip]) };
-  for (const line of [null, "30"]) {
-    const points = historyCharts(raw, 0, Infinity, line).dryingRate;
-    const rows = balanceRowsFrom(raw);
-    const run = runBalance(rows, raw.airCdPf ?? autoAirCd(rows));
-    const prod = slopeHourly(run, SLOPE, false, levelOf(line));
-    assert.ok(points.length > 100);
-    for (const p of points) {
-      const i = p.t / 3600000 - 1 - run.first;
-      assert.equal(p.state, prod.state[i]);
-      assert.equal(p.left, prod.left[i]);
-      assert.equal(p.line, levelOf(line));
-    }
-    const starts = points.filter(p => p.waterNowStart);
-    assert.ok(starts.length >= 1);
-    for (const p of starts) assert.ok(p.state === "water now" || p.state === "overdue");
+  const waterings = cycleMarks.filter(m => m.kind === "watering").map(m => m.t);
+  assert.ok(waterings.length >= 4);
+  for (const t of waterings) assert.ok(!points.some(p => p.t > t + 2 * H && p.t <= t + 46 * H), "no speed in the first two days");
+  for (let k = 1; k < waterings.length; k++) {
+    const cycle = points.filter(p => p.t > waterings[k - 1] && p.t <= waterings[k]);
+    if (cycle.length > 72) assert.ok(Math.max(...cycle.map(p => p.ratio)) === 1 && cycle.at(-1)!.ratio < 0.25);
   }
 });
