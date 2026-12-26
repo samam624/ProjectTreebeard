@@ -119,7 +119,7 @@ function with the build before it. A module that is out has a link:
 | [`ble/ProbePacket`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/ble/ProbePacket.h), [`ReadingCalibration`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/ble/ReadingCalibration.h) | What each probe sends, and turning it into moisture and battery percent |
 | [`ble/Beacons`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/ble/Beacons.h) | Sending the watering state back to the probes, bench commands, the signal-strength beacon |
 | [`ble/BenchProbes`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/ble/BenchProbes.h) | Boards on a bench: shown on the Bench page, never a plant's record |
-| `HistoryStore` | Upload queue and saving to flash |
+| [`HistoryStore`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/HistoryStore.h) | Upload queue and saving to flash |
 | `CloudClient` | Uploads, settings from the cloud, recovery |
 | `CardRenderer` | Screen layout and painting (`CardUi.h` is the start of this) |
 | `LocalWebServer` | Phone page, setup and diagnostics |
