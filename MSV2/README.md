@@ -2,8 +2,8 @@
 
 The probe the whole system was first built around: a XIAO nRF52840 Sense module that times the
 electrode through its own GPIO pins and broadcasts over Bluetooth LE, with solar charging. It
-monitored real plants for months. See the [main README](../README.md#status-and-next-steps) for
-where the remaining probe is now.
+monitored real plants for months. See the [main README](../README.md#status) for
+how it ended.
 
 | | |
 | --- | --- |

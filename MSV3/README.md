@@ -2,7 +2,7 @@
 
 The first custom-board probe: a capacitance-to-digital converter, an electrode-swap multiplexer,
 solar charging and signed firmware updates over Bluetooth. See the
-[main README](../README.md#status-and-next-steps) for where each board is now.
+[main README](../README.md#status) for where each board is now.
 
 | | |
 | --- | --- |
