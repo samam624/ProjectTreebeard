@@ -23,12 +23,6 @@ Several sessions share this checkout. Before moving a file, check that nobody ha
 | --- | --- | --- |
 | H1 | Set up at the parents' house in the order given in [Moving a probe to another pot](../DisplayCenter/docs/MSV4_LOCAL_WATER_LEFT.md#moving-a-probe-to-another-pot) | Both cards show a believable water left the next day |
 
-### F. Small fixes
-
-| ID | What | Where | Done when |
-| --- | --- | --- | --- |
-| F5 | Stripes roll across the older receiver's dimmed screen, still there on 2026-12-25. The parents' unit has the same R8 value on paper and was clean at 10 %, and another cable and outlet changed nothing, so suspect this unit's board or display module | [Earlier tests](../DisplayCenter/docs/DISPLAY_TOUCH_BRIGHTNESS_IMPLEMENTATION.md#stripes-another-cable-and-outlet-2026-12-25). Next: this display module on another board, or another module on this board | No stripes at 10 %. Then remove the temporary `/backlight-probe` and `/backlight-test` pages |
-
 ## Target layout
 
 `NEW` marks a folder that does not exist yet.
@@ -114,6 +108,10 @@ hardware, a signing key or a live cloud account and should stay manual.
 
 ## Done
 
+- 2026-12-25: closed, not fixed: stripes on the main receiver's screen below 100 % brightness. The maintainer does not expect to use
+  dimming and takes it as a hardware fault on that unit.
+  [What was tried](../DisplayCenter/docs/DISPLAY_TOUCH_BRIGHTNESS_IMPLEMENTATION.md#stripes-another-cable-and-outlet-2026-12-25). The
+  brightness window and the `/backlight-probe` and `/backlight-test` pages stay, at the maintainer's word.
 - 2026-12-25: the phone page is edited in [ui/phone_page](../DisplayCenter/ui/phone_page/README.md), one file per view. The receiver's
   headers and the hosted pages are both built from those files. In a browser, on the same recorded data, the old and new pages show the
   same thing on all 35 screens tried. On the main receiver since 22:32 (`phone-page-files-v1`), not on the

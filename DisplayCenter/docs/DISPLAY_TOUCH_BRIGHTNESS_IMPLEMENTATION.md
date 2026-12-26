@@ -222,6 +222,10 @@ lines at 300 Hz and many fine ones at 3000 Hz mean the beat is real. The same li
 What separates the board from the module: the module plugs into J1. If the stripes follow the module to another board, it is the module. If another module
 shows them on this board, it is the board.
 
+**Closed 2026-12-25, not fixed.** The speed changes at once when the brightness does, which fits the 5 V feed better than warming. The
+maintainer does not expect to use dimming, notes that the same setup ran clean for months, and takes it as a hardware fault on this unit.
+Which part is at fault was not found. The brightness window and the `/backlight-probe` and `/backlight-test` pages stay.
+
 ### Touch timing and bus guard, 2026-12-12 (`touch-press-v2`, main receiver)
 
 The double-tap text above is history: since 2026-08-30 a 550 ms hold opens the window and a tap acts
