@@ -29,7 +29,7 @@ Several sessions share this checkout. Before moving a file, check that nobody ha
 | ID | What | Where | Done when |
 | --- | --- | --- | --- |
 | F5 | Stripes roll across the older receiver's dimmed screen, still there on 2026-12-25. The parents' unit has the same R8 value on paper and was clean at 10 %, so suspect this unit's power supply or its own parts first | [Earlier tests](../DisplayCenter/docs/DISPLAY_TOUCH_BRIGHTNESS_IMPLEMENTATION.md). Next: run it from the other receiver's supply and cable | No stripes at 10 %. Then remove the temporary `/backlight-probe` and `/backlight-test` pages |
-| F6 | The display drawing skill explains the redraw rule with functions that no longer exist (`drawPlantCard()` and three more) | `.claude/skills/display-surgical-redraw/SKILL.md` | It points at `CardUi.h` |
+| F7 + | Two research scripts stop on today's data: `msv4_dugtrio_rate_vs_scale.py` divides by zero on the two 12-25 weighings, which share one time (board 2 in, then out), and `msv4_fit_snr_figure.py` has fewer colours than there are watering cycles now | `MSV4/research/moisture/` | Both run on the current cache and `fleet.json` |
 
 ### M. File moves
 
@@ -154,6 +154,7 @@ hardware, a signing key or a live cloud account and should stay manual.
   What is where: [MSV4/research/README.md](../MSV4/research/README.md). Every script ran before and after the move with the same result.
 - 2026-12-25: receiver tests are in `DisplayCenter/tests/` and cloud tests in `cloud/tests/`. `replay_water_left.py` went to
   `MSV4/research/watering/`, since it replays recorded pots.
+- 2026-12-25: the display drawing skill describes the painter in `CardUi.h` instead of functions that are gone.
 - 2026-12-25: `dumps/` is now `MSV3/archive/dumps/`, and the MSV4 parts export is `MSV4/generated/MSV4.csv`.
 - 2026-12-25: seven cloud replay scripts and the retired `autocal.ts` with its test are in `cloud/research/`.
 - 2026-12-25: the hosted app has the receiver's new cards and History, both built from the receiver page (906b510, Netlify deploy `6b2e2e25`).

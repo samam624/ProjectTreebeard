@@ -1,6 +1,6 @@
 ---
 name: display-surgical-redraw
-description: Core rendering rule for the Treebeard ESP32 display firmware (DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime) - any new or changed display feature's steady-state/periodic redraw must only repaint the pixels that actually changed, never a whole card or the whole screen. Load this before writing or reviewing any drawPlantCard*/render*/draw* function, before adding a new touchscreen UI element (modal, card, overlay, expanded view), or when a redraw is causing visible flicker.
+description: Core rendering rule for the Treebeard ESP32 display firmware (DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime) - any new or changed display feature's steady-state/periodic redraw must only repaint the pixels that actually changed, never a whole card or the whole screen. Load this before writing or reviewing any paint*/render*/draw* function or CardUi.h, before adding a new touchscreen UI element (modal, card, overlay, expanded view), or when a redraw is causing visible flicker.
 ---
 
 # Display: only touch the pixels that changed
@@ -24,49 +24,43 @@ risk with a documented incident**. See `DisplayCenter/docs/DISPLAY_ANIMATION_ART
 
 - The ST7796 display and the XPT2046 touch controller share one SPI bus (`DisplayCenter/docs/DISPLAY_TOUCH_BRIGHTNESS_IMPLEMENTATION.md`, "Shared SPI topology"). Touch polling happening at the same time as display writes was the root cause of real, user-visible corruption (stray red pixels, torn frames, one card briefly showing another card's sprite).
 - More writes = more SPI transactions = more opportunities for that kind of glitch, plus more idle-touch-poll interleaving windows. Minimizing writes isn't just about looking clean; it's shrinking the actual attack surface for that bug class recurring.
-- Separately, a full-panel repaint on every touch sample is *exactly* the bug that made the brightness slider look frozen/flashing before it was fixed (see `drawBrightnessSliderRow()`'s history) - the display/touch bus is slow enough that unnecessary large writes are visible to the user as flicker, not just theoretically wasteful.
+- Separately, a full-panel repaint on every touch sample is *exactly* the bug that made the brightness slider look frozen/flashing before it was fixed (see the comment above `drawBrightnessLevelRow()`) - the display/touch bus is slow enough that unnecessary large writes are visible to the user as flicker, not just theoretically wasteful.
 
-## The established pattern: full draw vs. data-only draw
+## The established patterns
 
-Every existing piece of dashboard UI in this firmware already follows a two-function split.
-Match it for anything new:
+**Plant cards and the title bar: one painter, compared by fingerprint.** This is `CardUi.h`, in the
+sketch folder. Use it for anything on a card.
 
-1. **A full-draw function** - paints everything: background fill, border, all rows/labels,
-   unconditionally. Called exactly once per "this thing just appeared or its layout changed"
-   event (a fresh `renderUi()` full rebuild, a modal just opening, a card just got expanded).
-2. **A data-only function** - paints nothing unconditionally except genuinely cheap,
-   non-flickering strokes (a 1px rounded-rect border re-stroke is fine even if the color didn't
-   change - it's invisible when the color is identical). Everything else - any `fillRect` clear
-   followed by text/bar redraw - is gated behind an explicit "did this specific value change
-   since last time" check, using state cached on the relevant struct (`PlantArtSlot`, or similar
-   for a new UI element).
+1. `buildCard()` works out everything a card shows and where it goes, as a list of fields. Each
+   field has a rectangle and a fingerprint of its content (`CardView::fields`, `CardView::prints`).
+2. `composeCardRow()` turns any part of a row into finished pixels, background included, and
+   `paintCardRect()` sends one rectangle of them. Nothing is cleared before it is drawn, so there
+   is no flash.
+3. `paintCard(slot, tapped, everything)` compares the new fingerprints with `slot.paintedFields` and
+   sends only the fields that changed, usually none. It sends the whole card on the first paint,
+   when asked, or when the background tint changes. A tap sends the card's body once.
 
-Existing pairs to copy the shape of:
+The full paint and the refresh share the same code, so they cannot draw different things. To add
+something to a card, add a field in `buildCard()` and its fingerprint. Do not add a second draw
+function. The title bar follows the same idea with one fingerprint per text (`paintHeaderStatus()`,
+`paintHeaderAddress()`), and `paintCardArt()` sends only the next pose of the plant.
 
-- `drawPlantCard()` (full) / `drawPlantCardDataOnly()` (data-only) - the reference
-  implementation. Read `drawPlantCardDataOnly()`'s moist/battery-row logic
-  (`moistureValueChanged`/`moistureColorChanged`/`batteryValueChanged`) for the exact idiom:
-  cache the last-drawn value on the struct (`slot.lastMoistureRaw`, `slot.lastBatteryPct`, ...),
-  compare against the freshly computed value, only `fillRect` + redraw if it actually differs.
-  The code comments there explain *why* even the clear is conditional (color-only blink ticks
-  skip it entirely to avoid a visible flash).
-- `drawBrightnessOverlay()` (full modal paint, called once on open) /
-  `drawBrightnessSliderRow()` (redraws only the value text + track + fill + knob, called on
-  every drag sample) - this split exists *because* the naive full-panel-per-sample version
-  visibly flashed during a drag. See the comment above `drawBrightnessSliderRow()`.
-- `drawPlantCardDetail()` (full) / `drawPlantCardDetailDataOnly()` (data-only) - the
-  tap-to-expand diagnostics view (2026-08-12). Worked example of applying this rule to a new
-  feature: the first cut of this feature only had the full-draw function and called it on
-  every periodic refresh (every ~2s while expanded, every blink tick) - a full
-  `fillRoundRect` + full info-band `fillRect` + every row redrawn, every single tick, even
-  when nothing had changed. That's the anti-pattern this skill exists to catch. The fix added
-  `drawPlantCardDetailDataOnly()`, which strokes only the border unconditionally (cheap,
-  matches `drawPlantCardDataOnly()`'s own precedent) and diffs every other row (signal, RSSI,
-  age, wake, loss, received, missed, moisture range, raw oscillator) against cached
-  last-drawn text on the slot, via a small `drawDetailStatRowIfChanged()` helper that only
-  clears+redraws a row's own rect when its formatted text actually differs.
+**A modal: a full draw, plus a function for the part that changes.** `drawBrightnessOverlay()` paints
+the whole panel once when it opens. `drawBrightnessLevelRow()` then redraws only the value and the
+level bar after each step. The earlier version repainted the whole panel each time and visibly
+flashed.
+
+**Periodic callers.** `renderDashboardDataOnly()` is what a data refresh and the 500 ms blink call, and
+it goes through `paintCard(..., false)`. The one exception is an open card, which is fully repainted
+every `DETAIL_FULL_RESYNC_MS` so that a corrupted write heals itself.
+
+`DisplayCenter/tests/verify_display_card_layout.mjs` compiles `CardUi.h` on the PC. Run it after a change to
+a card. It can also write a picture of the screen; the command is at the top of the file.
 
 ## Checklist for a new display feature
+
+For something on a card, add a field to `buildCard()` as above and run the layout test; the steps below
+do not apply. They are for a new kind of element, such as another modal.
 
 1. Identify the region this feature owns on screen (a card's `x/y/w/h`, a modal's panel rect,
    etc.) - never assume "the whole screen" unless the feature genuinely is full-screen (a setup
@@ -77,8 +71,7 @@ Existing pairs to copy the shape of:
 3. Before wiring up *any* periodic/steady-state refresh path (a `loop()` render-gate tick, a
    blink cadence, a data-change callback), write the data-only counterpart:
    - Cache whatever values the redraw depends on somewhere that survives between calls (a
-     struct field, mirroring `PlantArtSlot`'s `lastMoisture*`/`metricsInitialized` fields, or a
-     new field if this is a new kind of UI element).
+     struct field, the way `PlantArtSlot::paintedFields` does for cards).
    - For each independently-updatable piece of content (a row, a label, a bar), compute the
      new value, compare to cache, and only `fillRect`-clear + redraw *that piece's own
      rectangle* when it differs. Use the smallest rect that covers the content, not the row's
