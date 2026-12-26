@@ -130,9 +130,12 @@ const uint32_t MSV4_RSOIL_MASK = 0x00FFFFFFUL;
 static inline uint16_t msv4CmDeciPf(uint32_t packed) { return (uint16_t)(packed & 0xFFFFUL); }
 static inline uint16_t msv4CdCentiPf(uint32_t packed) { return (uint16_t)(packed >> 16); }
 
+enum class WaterVerdict : uint8_t { None, Ok, WaterNow, Overdue };
 struct AutoCalState
 {
   bool ready = false;
+  WaterVerdict verdict = WaterVerdict::None;
+  int16_t waterLeft = -1;
   int dryBound = 0;
   int wetBound = 0;
   float daysSinceLastWatering = -1.0f;

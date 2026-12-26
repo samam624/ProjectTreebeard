@@ -53,21 +53,6 @@ int moistureBarPercent(int16_t percent)
   return clampInt((int)(MOISTURE_BAR_NEGATIVE_WIDTH_PERCENT + (long)percent * positiveSpan / 100L), 0, 100);
 }
 
-// The receiver's own estimate of an MSV4 pot's water left. The bounds of a card that says "Water
-// now" carry only that verdict, so its number comes from here. NAN when there is none.
-float cardWaterLeft(uint16_t sensorId)
-{
-  float left = NAN;
-#if TREEBEARD_ENABLE_WIFI
-  if (sensorId == 0 || sensorId > MAX_SENSOR_ID || !slopeLocalReady || slopeSlots == nullptr) return left;
-  portENTER_CRITICAL(&slopeLocalMux);
-  const int s = slopeFindSlot((uint8_t)sensorId);
-  if (s >= 0) left = slopeSlots[s].waterLeft;
-  portEXIT_CRITICAL(&slopeLocalMux);
-#endif
-  return left;
-}
-
 // Hours since the last watering the receiver or the cloud detected, -1 when unknown. The answer's
 // age is added because there is no wall clock.
 double hoursSinceWatering(const AutoCalState& learned)
@@ -99,7 +84,9 @@ void readCardMoisture(PlantArtSlot& slot, const SensorReading* reading, CardMois
   const uint8_t timerDays = cardWaterDays[slot.sensorId];
   const uint8_t lineSetting = cardWaterLinePercent[slot.sensorId];
   portEXIT_CRITICAL(&temperatureCompensationMux);
-  const int16_t percent = moisturePercent(reading->moisture, slot.dry, slot.wet);
+  const WaterVerdict verdict = waterVerdict(slot.verdict, reading->moisture, slot.dry, slot.wet);
+  const bool own = slot.verdict != WaterVerdict::None;
+  const int16_t percent = own ? slot.waterLeft : moisturePercent(reading->moisture, slot.dry, slot.wet);
   const bool timed = slot.region && timerDays != 0;
   const bool waterLeftCard = slot.region && reading->msv4 && !timed;
 #if TREEBEARD_ENABLE_WIFI
@@ -110,21 +97,19 @@ void readCardMoisture(PlantArtSlot& slot, const SensorReading* reading, CardMois
 
   m.word = false;
   m.advice = slot.calibrated;
-  m.tone = moistureHealthColor(percent, slot.activeColor, slot.warningColor, slot.dangerColor, slot.mutedColor);
-  m.waterNow = slot.region && percent < MOISTURE_WATER_LINE_PERCENT;
-  m.blinks = percent <= MOISTURE_DANGER_PERCENT && !learned.soonerThanUsual;
-  m.barFill = waterLeftCard ? percent : moistureBarPercent(percent);
+  m.tone = verdict == WaterVerdict::Overdue ? slot.dangerColor : verdict == WaterVerdict::WaterNow ? slot.warningColor : slot.activeColor;
+  m.waterNow = slot.region && verdict != WaterVerdict::Ok;
+  m.blinks = verdict == WaterVerdict::Overdue && !learned.soonerThanUsual;
+  m.barFill = own || waterLeftCard ? percent : moistureBarPercent(percent);
   m.barMark = waterLeftCard ? line : MOISTURE_BAR_NEGATIVE_WIDTH_PERCENT;
 
   if (m.waterNow)
   {
     m.word = true;
     strlcpy(m.caption, "Water now", sizeof(m.caption));
-    const float left = waterLeftCard ? cardWaterLeft(slot.sensorId) : NAN;
-    if (!isnan(left))
+    if (own && !timed && percent >= 0)
     {
-      m.barFill = (int16_t)clampInt((int)lroundf(left), 0, 100);
-      snprintf(m.value, sizeof(m.value), "%d%%", (int)m.barFill);
+      snprintf(m.value, sizeof(m.value), "%d%%", (int)percent);
       return;
     }
     strlcpy(m.value, timed ? "Due" : "Low", sizeof(m.value));
@@ -144,6 +129,14 @@ void readCardMoisture(PlantArtSlot& slot, const SensorReading* reading, CardMois
     snprintf(m.caption, sizeof(m.caption), "%s%s left", hours ? "hour" : "day", count == 1 ? "" : "s");
     m.word = true;
     m.barFill = (int16_t)clampInt((int)lround(100.0 * hoursLeft / ((double)timerDays * 24.0)), 0, 100);
+    m.barMark = -1;
+    return;
+  }
+  if (own && percent < 0)
+  {
+    // A timer with nothing else to say: just restarted, so the days are not known yet.
+    m.word = true;
+    strlcpy(m.caption, "waiting", sizeof(m.caption));
     m.barMark = -1;
     return;
   }

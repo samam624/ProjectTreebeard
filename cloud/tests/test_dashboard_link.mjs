@@ -91,3 +91,19 @@ assert.doesNotMatch(draw(row(65), true).grid, /out of range/);   // the receiver
 assert.match(draw(row(5, { autoCal: undefined })).grid, /Updating/);
 assert.match(draw(row(5, { autoCal: { ready: false } })).grid, /Learning/);
 console.log('PASS cards age with the snapshot');
+
+// Receivers from 2026-12-25 on send their verdict and water left. The page takes those as they are: neither the reading
+// nor the range beside them can change the advice. The older receivers above send only the range.
+const answer = (verdict, waterLeft, extra = {}) => draw(row(5, { moisture: 9000,
+  autoCal: { ready: true, region: true, verdict, waterLeft, dryBound: 0, wetBound: 9000, waterLeftLine: 10, ...extra } }));
+assert.match(answer('ok', 62).grid, /<strong class="">62%<\/strong><span>water left<\/span>/);
+assert.match(answer('ok', 62, { dryBound: 9500, wetBound: 9600 }).summary, /Nothing needs water/);
+assert.match(answer('water now', 6).summary, /^Water now: Fern/);
+assert.match(answer('water now', 6).grid, /Water now<\/strong><span>6% left/);
+assert.match(answer('water now', 6).grid, /class="fill warn" style="width:6\.0%"/);
+assert.match(answer('overdue', 0).grid, /0% left[\s\S]*class="fill danger" style="width:0\.0%"/);
+assert.doesNotMatch(answer('ok', undefined).grid, /9000/);   // a days timer just after a restart
+assert.match(answer('ok', undefined).summary, /Nothing needs water/);
+assert.match(draw(row(65, { autoCal: { ready: true, region: true, verdict: 'overdue', waterLeft: 0 } })).grid, /No reading/);
+assert.match(draw(row(5)).grid, /Water now<\/strong><\/div>/);   // an older receiver: the advice, with no number
+console.log('PASS the receiver\'s own verdict and water left are shown as sent');

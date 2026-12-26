@@ -721,6 +721,14 @@ static void slopeRunSlot(int s, int32_t nowHour, const SlopeSample* current, int
       msv4_soil::slopeBounds(st, (double)slot.latestDisplayMoisture, dry, wet);
   AutoCalState answer;
   answer.ready = st.ready && bounds;
+  if (answer.ready)
+  {
+    answer.verdict = st.verdict == msv4_soil::OK ? WaterVerdict::Ok
+      : st.verdict == WATER_NOW ? WaterVerdict::WaterNow : WaterVerdict::Overdue;
+    // 0 % is only ever said with an alert.
+    if (has(st.waterLeft))
+      answer.waterLeft = (int16_t)std::lround(std::max(st.verdict == msv4_soil::OK ? 1.0 : 0.0, std::min(100.0, st.waterLeft)));
+  }
   answer.dryBound = answer.ready ? dry : 0;
   answer.wetBound = answer.ready ? wet : 0;
   answer.region = answer.ready;
@@ -918,8 +926,8 @@ bool slopeLocalAnswer(uint8_t sensorId, AutoCalState& out)
   }
   portEXIT_CRITICAL(&slopeLocalMux);
   // A packet can change the displayed number between ten-minute updates.
-  // Keep the encoded bounds anchored to it, so the colour cannot flip
-  // while the local decision is unchanged.
+  // Keep the encoded bounds anchored to it, so a page that reads only
+  // them cannot flip while the local decision is unchanged.
   if (found && st.ready)
   {
     int32_t dry, wet;
@@ -928,7 +936,13 @@ bool slopeLocalAnswer(uint8_t sensorId, AutoCalState& out)
       out.dryBound = dry;
       out.wetBound = wet;
     }
-    else { out.ready = out.region = false; out.uncertain = true; }
+    else
+    {
+      out.ready = out.region = false;
+      out.uncertain = true;
+      out.verdict = WaterVerdict::None;
+      out.waterLeft = -1;
+    }
   }
   return found;
 }
@@ -949,7 +963,6 @@ void slopeLocalDescribe(uint8_t sensorId, bool shown, JsonObject out)
     AutoCalState answer;
     uint8_t reason;
     uint8_t verdict;
-    float percent;
     float waterLeft;
     float level;
     float cdAirUsed;
@@ -971,7 +984,6 @@ void slopeLocalDescribe(uint8_t sensorId, bool shown, JsonObject out)
     copy.answer = slot.answer;
     copy.reason = slot.reason;
     copy.verdict = slot.verdict;
-    copy.percent = slot.percent;
     copy.waterLeft = slot.waterLeft;
     copy.level = slot.level;
     copy.cdAirUsed = slot.cdAirUsed;
@@ -994,7 +1006,6 @@ void slopeLocalDescribe(uint8_t sensorId, bool shown, JsonObject out)
   if (!copy.hasAnswer) return;
   local["reason"] = msv4_soil::reasonText((msv4_soil::Reason)copy.reason);
   local["verdict"] = copy.answer.ready ? msv4_soil::stateText((msv4_soil::State)copy.verdict) : nullptr;
-  if (!isnan(copy.percent)) local["percent"] = copy.percent;
   if (!isnan(copy.waterLeft)) local["waterLeft"] = copy.waterLeft;
   if (!isnan(copy.level)) local["level"] = copy.level;
   if (!isnan(copy.cdAirUsed)) local["cdAir"] = copy.cdAirUsed;
@@ -1004,8 +1015,6 @@ void slopeLocalDescribe(uint8_t sensorId, bool shown, JsonObject out)
   local["ready"] = copy.answer.ready;
   local["uncertain"] = copy.answer.uncertain;
   local["outOfSoil"] = copy.answer.outOfSoil;
-  local["dryBound"] = copy.answer.dryBound;
-  local["wetBound"] = copy.answer.wetBound;
   local["daysSinceLastWatering"] = copy.answer.daysSinceLastWatering;
 }
 

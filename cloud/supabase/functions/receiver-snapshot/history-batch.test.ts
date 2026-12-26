@@ -83,7 +83,8 @@ test("compact MSV4 readings keep the receiver's signed percent until a new decis
   for (const [moisture, pct, next] of [[10000, -10, 17000], [17000, 11, 10000], [10000, -21, 28000], [17000, 100, 10000]]) {
     const bounds = slopeBounds({ ready: true, percent: pct, verdict: slopeVerdict(pct) }, moisture);
     assert.ok(bounds);
-    const autoCal = { ready: true, region: true, dryBound: bounds.dry, wetBound: bounds.wet, waterLeftLine: 10 };
+    const verdict = pct <= -21 ? "overdue" : pct < 0 ? "water now" : "ok";
+    const autoCal = { ready: true, region: true, verdict, waterLeft: Math.max(pct, 6), dryBound: bounds.dry, wetBound: bounds.wet, waterLeftLine: 10 };
     const full = { sensor: 11, moisture, measuredMoisture: moisture, moistureScale: 4, autoCal };
     let current = full;
     for (const value of [next, 20000, moisture, next]) {
@@ -94,7 +95,7 @@ test("compact MSV4 readings keep the receiver's signed percent until a new decis
       current = merged as typeof full;
       const cal = current.autoCal;
       assert.ok(cal.ready && cal.region && cal.dryBound >= 0 && cal.wetBound <= 65535);
-      assert.equal(cal.waterLeftLine, 10);
+      assert.deepEqual([cal.verdict, cal.waterLeft, cal.waterLeftLine], [verdict, Math.max(pct, 6), 10]);
       assert.equal(Math.round(100 * (value - cal.dryBound) / (cal.wetBound - cal.dryBound)), pct);
     }
     assert.equal(full.autoCal.dryBound, bounds.dry);

@@ -1156,9 +1156,16 @@ TemperatureCompensationResult updateTemperatureCompensation(
 // elapsed days, enforced server-side in receiver-snapshot's autocal=1 branch) to trust
 // the learned bounds yet; until then, callers should fall back to the manual/default
 // thresholds instead of using dryBound/wetBound.
+//
+// An MSV4 probe's answer comes from the receiver itself (SlopeLocal.h) as `verdict` and `waterLeft`. dryBound and
+// wetBound then only repeat the verdict for a hosted page or cloud function that does not know those two fields.
+enum class WaterVerdict : uint8_t { None, Ok, WaterNow, Overdue };  // None: work it out from the learned range
+
 struct AutoCalState
 {
   bool ready = false;
+  WaterVerdict verdict = WaterVerdict::None;
+  int16_t waterLeft = -1; // the soil rule's whole percent, also while the days timer decides; -1 when it has none
   int dryBound = 0;
   int wetBound = 0;
   float daysSinceLastWatering = -1.0f; // informational only - no longer drives any alert
@@ -1193,6 +1200,7 @@ struct AutoCalState
 
 AutoCalState autoCal[MAX_SENSOR_ID + 1];
 bool copyAutoCalState(uint8_t sensorId, AutoCalState& destination);
+WaterVerdict waterVerdict(WaterVerdict own, uint16_t moisture, int dry, int wet);
 bool loadAutoCalCache();
 bool saveAutoCalCache();
 
@@ -1621,6 +1629,8 @@ bool loadAutoCalCache()
     restored[sensorId].region = row["region"] | false;
     restored[sensorId].uncertain = row["unc"] | false;
     restored[sensorId].outOfSoil = row["out"] | false;
+    restored[sensorId].verdict = (WaterVerdict)clampInt(row["verdict"] | 0, 0, (int)WaterVerdict::Overdue);
+    restored[sensorId].waterLeft = (int16_t)clampInt(row["left"] | -1, -1, 100);
   }
 
   portENTER_CRITICAL(&autoCalMux);
@@ -1651,6 +1661,11 @@ bool saveAutoCalCache()
     row["region"] = learned.region;
     row["unc"] = learned.uncertain;
     row["out"] = learned.outOfSoil;
+    if (learned.verdict != WaterVerdict::None)
+    {
+      row["verdict"] = (int)learned.verdict;
+      row["left"] = learned.waterLeft;
+    }
   }
 
   String nextJson;
@@ -3005,6 +3020,8 @@ struct PlantArtSlot
   uint16_t dangerColor = 0;
   int dry = 120;
   int wet = 175;
+  WaterVerdict verdict = WaterVerdict::None; // the receiver's own answer for an MSV4 probe on automatic
+  int16_t waterLeft = -1;  // ...and its water left, -1 unknown
   bool calibrated = false; // bounds are auto-cal-derived (ready), not manual/preset
   bool region = false; // ...and they are the cloud's water-now region (AutoCalState::region)
   bool pending = false; // auto mode on but not enough history yet: LEARNING, no percent or advice
@@ -6920,6 +6937,8 @@ void refreshSlotMoistureBounds(PlantArtSlot& slot)
   {
     slot.dry = learned.dryBound;
     slot.wet = learned.wetBound;
+    slot.verdict = learned.verdict;
+    slot.waterLeft = learned.waterLeft;
     slot.calibrated = true;
     slot.region = learned.region;
     slot.pending = false;
@@ -6929,6 +6948,8 @@ void refreshSlotMoistureBounds(PlantArtSlot& slot)
   }
   slot.dry = slot.manualDry;
   slot.wet = slot.manualWet;
+  slot.verdict = WaterVerdict::None;
+  slot.waterLeft = -1;
   slot.calibrated = false;
   slot.region = false;
   slot.uncertain = slot.autoEnabled && hasLearnedState && learned.uncertain;
@@ -6993,24 +7014,18 @@ bool moistureStale(const SensorReading* reading)
   return reading == nullptr || !reading->moistureSeen || (millis() - reading->lastMoistureMs > staleSeconds * 1000UL);
 }
 
-// Moisture semantics: 0-100 (the full learned dry-to-wet range) is normal, exactly as it has
-// always been. Below 0 is new territory - drier than ever recorded - so color escalates:
-// a quiet yellow warning until the danger threshold, then red/blinking/buzzer overdue.
-uint16_t moistureHealthColor(int16_t percent, uint16_t accentColor, uint16_t warningColor, uint16_t dangerColor, uint16_t mutedColor)
+// Does this plant need water? The one place that decides it for the card, the blink, the buzzer and the probe's LED:
+// the receiver's own answer for an MSV4 probe, else where the reading lies against its range. 0-100 (the full learned
+// dry-to-wet range) is fine, below 0 is drier than ever recorded, and overdue starts at the danger threshold.
+WaterVerdict waterVerdict(WaterVerdict own, uint16_t moisture, int dry, int wet)
 {
-  if (percent == BATTERY_UNKNOWN)
+  if (own != WaterVerdict::None)
   {
-    return mutedColor;
+    return own;
   }
-  if (percent <= MOISTURE_DANGER_PERCENT)
-  {
-    return dangerColor;
-  }
-  if (percent < MOISTURE_WATER_LINE_PERCENT)
-  {
-    return warningColor;
-  }
-  return accentColor;
+  const int16_t percent = moisturePercent(moisture, dry, wet);
+  return percent <= MOISTURE_DANGER_PERCENT ? WaterVerdict::Overdue
+    : percent < MOISTURE_WATER_LINE_PERCENT ? WaterVerdict::WaterNow : WaterVerdict::Ok;
 }
 
 uint16_t batteryHealthColor(uint8_t percent, uint16_t accentColor, uint16_t warningColor, uint16_t dangerColor, uint16_t mutedColor)
@@ -7154,8 +7169,7 @@ bool slotNeedsBlink(PlantArtSlot& slot)
   {
     return false;
   }
-  int16_t percent = moisturePercent(reading.moisture, slot.dry, slot.wet);
-  return percent <= MOISTURE_DANGER_PERCENT;
+  return waterVerdict(slot.verdict, reading.moisture, slot.dry, slot.wet) == WaterVerdict::Overdue;
 }
 
 // blinkOnly redraws only the card(s) driving the 500ms blink cadence, instead of every
@@ -7557,6 +7571,40 @@ bool renderAnimatedPlantArt()
   return drew;
 }
 
+// What a card says, for the phone page (/data) and the cloud's copy of it.
+JsonObject writeAutoCal(JsonObject item, uint8_t sensorId, bool msv4)
+{
+  AutoCalState learned;
+  copyAutoCalState(sensorId, learned);
+  JsonObject out = item.createNestedObject("autoCal");
+  out["ready"] = learned.ready;
+  if (learned.verdict != WaterVerdict::None)
+  {
+    out["verdict"] = learned.verdict == WaterVerdict::Ok ? "ok" : learned.verdict == WaterVerdict::WaterNow ? "water now" : "overdue";
+    if (learned.waterLeft >= 0) out["waterLeft"] = learned.waterLeft;
+  }
+  out["dryBound"] = learned.dryBound;
+  out["wetBound"] = learned.wetBound;
+  out["daysSinceLastWatering"] = learned.daysSinceLastWatering;
+  out["lastWateredAtMs"] = learned.lastWateredAtMs;
+  out["dryBoundTrendingLower"] = learned.dryBoundTrendingLower;
+  out["region"] = learned.region;
+  out["uncertain"] = learned.uncertain;
+  out["outOfSoil"] = learned.outOfSoil;
+  out["soonerThanUsual"] = learned.soonerThanUsual;
+#if TREEBEARD_ENABLE_WIFI
+  if (msv4)
+  {
+    portENTER_CRITICAL(&temperatureCompensationMux);
+    const uint8_t line = cardWaterLinePercent[sensorId];
+    const bool timer = cardWaterDays[sensorId] != 0;
+    portEXIT_CRITICAL(&temperatureCompensationMux);
+    if (!timer) out["waterLeftLine"] = water_left::threshold(line);
+  }
+#endif
+  return out;
+}
+
 String sensorDataJson()
 {
   StaticJsonDocument<8192> doc;
@@ -7675,28 +7723,8 @@ String sensorDataJson()
     // runCloudAutoCalPull) - lets the browser use the same learned range/schedule the
     // physical display uses, without minting its own share token or hitting the cloud
     // directly (this data changes slowly, so a receiver-cached copy is plenty fresh).
-    AutoCalState learned;
-    copyAutoCalState(sensorId, learned);
-    JsonObject autoCalItem = item.createNestedObject("autoCal");
-    autoCalItem["ready"] = learned.ready;
-    autoCalItem["dryBound"] = learned.dryBound;
-    autoCalItem["wetBound"] = learned.wetBound;
-    autoCalItem["daysSinceLastWatering"] = learned.daysSinceLastWatering;
-    autoCalItem["lastWateredAtMs"] = learned.lastWateredAtMs;
-    autoCalItem["dryBoundTrendingLower"] = learned.dryBoundTrendingLower;
-    autoCalItem["region"] = learned.region;
-    autoCalItem["uncertain"] = learned.uncertain;
-    autoCalItem["outOfSoil"] = learned.outOfSoil;
-    autoCalItem["soonerThanUsual"] = learned.soonerThanUsual;
+    JsonObject autoCalItem = writeAutoCal(item, sensorId, r.msv4);
 #if TREEBEARD_ENABLE_WIFI
-    if (r.msv4)
-    {
-      portENTER_CRITICAL(&temperatureCompensationMux);
-      const uint8_t line = cardWaterLinePercent[sensorId];
-      const bool timer = cardWaterDays[sensorId] != 0;
-      portEXIT_CRITICAL(&temperatureCompensationMux);
-      if (!timer) autoCalItem["waterLeftLine"] = water_left::threshold(line);
-    }
     // The receiver's own slope rule for an MSV4 sensor, and whether the card is showing it.
     const bool fromReceiver = autoCalFromReceiver(sensorId);
     autoCalItem["fromReceiver"] = fromReceiver;
@@ -8351,29 +8379,7 @@ String snapshotJsonWithHistory(const PendingHistoryReading* historyBatch, size_t
     // endpoint - without this, the cloud (and therefore the Netlify dashboard) has no way
     // to know a sensor is auto-calibrated, and falls back to the static manual/preset
     // dry/wet bounds even when the display itself is using learned ones.
-    AutoCalState learned;
-    copyAutoCalState(sensorId, learned);
-    JsonObject autoCalItem = item.createNestedObject("autoCal");
-    autoCalItem["ready"] = learned.ready;
-    autoCalItem["dryBound"] = learned.dryBound;
-    autoCalItem["wetBound"] = learned.wetBound;
-    autoCalItem["daysSinceLastWatering"] = learned.daysSinceLastWatering;
-    autoCalItem["lastWateredAtMs"] = learned.lastWateredAtMs;
-    autoCalItem["dryBoundTrendingLower"] = learned.dryBoundTrendingLower;
-    autoCalItem["region"] = learned.region;
-    autoCalItem["uncertain"] = learned.uncertain;
-    autoCalItem["outOfSoil"] = learned.outOfSoil;
-    autoCalItem["soonerThanUsual"] = learned.soonerThanUsual;
-#if TREEBEARD_ENABLE_WIFI
-    if (r.msv4)
-    {
-      portENTER_CRITICAL(&temperatureCompensationMux);
-      const uint8_t line = cardWaterLinePercent[sensorId];
-      const bool timer = cardWaterDays[sensorId] != 0;
-      portEXIT_CRITICAL(&temperatureCompensationMux);
-      if (!timer) autoCalItem["waterLeftLine"] = water_left::threshold(line);
-    }
-#endif
+    writeAutoCal(item, sensorId, r.msv4);
   }
 
   if (doc.overflowed())
@@ -10370,7 +10376,7 @@ void parseBenchAdvertisement(const uint8_t* buffer, size_t len, int packetRssi)
 }
 
 // Whether this receiver has a WATER NOW answer for an MSV4 probe, and what it is: the card's own
-// (readCardMoisture()), from the same bounds, so the probe's LED and the card cannot disagree.
+// (readCardMoisture()), from the same waterVerdict(), so the probe's LED and the card cannot disagree.
 // No answer while the card reads "--", LEARNING or UNCERTAIN.
 bool waterNowAnswer(uint8_t sensorId, bool& waterNow)
 {
@@ -10393,7 +10399,7 @@ bool waterNowAnswer(uint8_t sensorId, bool& waterNow)
   {
     return false;
   }
-  waterNow = moisturePercent(reading.moisture, learned.dryBound, learned.wetBound) < MOISTURE_WATER_LINE_PERCENT;
+  waterNow = waterVerdict(learned.verdict, reading.moisture, learned.dryBound, learned.wetBound) != WaterVerdict::Ok;
   return true;
 }
 

@@ -324,7 +324,7 @@ async function getOrMintShareToken(forceRefresh = false) {
 
     // The fall between two 24 h medians of soil C over the fastest such fall this cycle (slope.ts slopeHourly ratio).
     // Informational since 2026-12-24: the reminder is the water-left line above, so this chart has no threshold and no
-    // WATER NOW marks. The cloud still sends the retired drying-speed rule's state and line per point; do not draw them.
+    // WATER NOW marks.
     function renderDryingHistory(series, isMsv4, from, until, markers) {
       $("historyDryingSection").classList.toggle("hidden", !isMsv4);
       if (!isMsv4) return;

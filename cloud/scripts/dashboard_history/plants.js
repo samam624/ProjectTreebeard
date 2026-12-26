@@ -636,8 +636,7 @@ function stopQrScan() {
 
 function demoSnapshots() {
   const daysAgo = (days) => Date.now() - days * 86400000;
-  // MSV4 cards: with this range, `moisture` is the percent of water left; below zero is past the reminder.
-  const cal = (days, extra = {}) => ({ ready: true, region: true, dryBound: 0, wetBound: 100, waterLeftLine: 10, lastWateredAtMs: daysAgo(days), ...extra });
+  const cal = (days, waterLeft, verdict = "ok") => ({ ready: true, region: true, verdict, waterLeft, waterLeftLine: 10, lastWateredAtMs: daysAgo(days) });
   return [{
     household_name: "Illustrative demo",
     receiver_id: "DEMO-RECEIVER",
@@ -653,10 +652,10 @@ function demoSnapshots() {
         ],
       },
       plants: [
-        { sensor: 10, moistureScale: 4, moisture: 62, batteryPercent: 82, ageMs: 140000, autoCal: cal(4) },
-        { sensor: 7, moistureScale: 4, moisture: -5, batteryPercent: 64, ageMs: 330000, autoCal: cal(11, { receiverSlope: { waterLeft: 7 } }) },
-        { sensor: 2, moistureScale: 4, moisture: 71, batteryPercent: 47, ageMs: 490000, autoCal: cal(3) },
-        { sensor: 4, moistureScale: 4, moisture: 34, batteryPercent: 16, ageMs: 70000, autoCal: cal(7) },
+        { sensor: 10, moistureScale: 4, moisture: 14200, batteryPercent: 82, ageMs: 140000, autoCal: cal(4, 62) },
+        { sensor: 7, moistureScale: 4, moisture: 9100, batteryPercent: 64, ageMs: 330000, autoCal: cal(11, 7, "water now") },
+        { sensor: 2, moistureScale: 4, moisture: 15600, batteryPercent: 47, ageMs: 490000, autoCal: cal(3, 71) },
+        { sensor: 4, moistureScale: 4, moisture: 11800, batteryPercent: 16, ageMs: 70000, autoCal: cal(7, 34) },
       ],
     },
   }];

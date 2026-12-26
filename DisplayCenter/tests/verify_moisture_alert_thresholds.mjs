@@ -75,13 +75,13 @@ for (const [label, source] of [["Local app", localApp], ["Cloud app", cloudApp]]
 
 assert.match(
   firmware,
-  /uint16_t moistureHealthColor[\s\S]*?if \(percent <= MOISTURE_DANGER_PERCENT\)[\s\S]*?return dangerColor;[\s\S]*?if \(percent < MOISTURE_WATER_LINE_PERCENT\)[\s\S]*?return warningColor;/,
-  "Firmware moisture color must go danger at-or-below the danger threshold and warning strictly below the watering line (0-100 itself must stay normal).",
+  /WaterVerdict waterVerdict\([\s\S]*?return percent <= MOISTURE_DANGER_PERCENT \? WaterVerdict::Overdue\s*: percent < MOISTURE_WATER_LINE_PERCENT \? WaterVerdict::WaterNow : WaterVerdict::Ok;/,
+  "Without a receiver's own answer, a reading must be overdue at-or-below the danger threshold and need water strictly below the watering line (0-100 itself must stay normal).",
 );
 assert.match(
   firmware,
-  /bool slotNeedsBlink[\s\S]*?return percent <= MOISTURE_DANGER_PERCENT;/,
-  "Physical-display blinking and its shared buzzer trigger must activate at-or-below the danger threshold, not the watering line.",
+  /bool slotNeedsBlink[\s\S]*?return waterVerdict\(slot\.verdict, [^;]*\) == WaterVerdict::Overdue;/,
+  "Physical-display blinking and its shared buzzer trigger must wait for overdue, not for the watering line.",
 );
 assert.match(
   firmware,
@@ -94,7 +94,7 @@ assert.ok(
 );
 
 // The display's cards (CardUi.h, 2026-12-24 redesign) draw the same bar as the apps, with its mark at the
-// watering line. What a card says, its colour and its blink come from the same two constants.
+// watering line. What a card says, its colour and its blink all come from waterVerdict().
 assert.match(
   cardUi,
   /int moistureBarPercent\(int16_t percent\)\n\{\n  const long positiveSpan = 100L - MOISTURE_BAR_NEGATIVE_WIDTH_PERCENT;\n  return clampInt\(\(int\)\(MOISTURE_BAR_NEGATIVE_WIDTH_PERCENT \+ \(long\)percent \* positiveSpan \/ 100L\), 0, 100\);/,
@@ -102,8 +102,8 @@ assert.match(
 );
 assert.ok(
   cardUi.includes("m.barMark = waterLeftCard ? line : MOISTURE_BAR_NEGATIVE_WIDTH_PERCENT;") &&
-    cardUi.includes("m.waterNow = slot.region && percent < MOISTURE_WATER_LINE_PERCENT;") &&
-    cardUi.includes("m.blinks = percent <= MOISTURE_DANGER_PERCENT && !learned.soonerThanUsual;"),
+    cardUi.includes("m.waterNow = slot.region && verdict != WaterVerdict::Ok;") &&
+    cardUi.includes("m.blinks = verdict == WaterVerdict::Overdue && !learned.soonerThanUsual;"),
   "A card must mark the watering line, say \"Water now\" below it, and blink only at the danger threshold.",
 );
 

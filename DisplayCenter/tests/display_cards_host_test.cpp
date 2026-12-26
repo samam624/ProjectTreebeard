@@ -10,7 +10,7 @@
 #define TREEBEARD_ENABLE_WIFI 1
 #define portENTER_CRITICAL(lock) (void)(lock)
 #define portEXIT_CRITICAL(lock) (void)(lock)
-int temperatureCompensationMux = 0, slopeLocalMux = 0;
+int temperatureCompensationMux = 0;
 uint32_t clockMs = 400000000UL;
 uint32_t millis() { return clockMs; }
 
@@ -52,17 +52,16 @@ struct SensorReading
   int rssi = 0;
   int16_t rawBoardTempQuarterC = 0;
 };
+enum class WaterVerdict : uint8_t { None, Ok, WaterNow, Overdue };
 struct AutoCalState
 {
+  WaterVerdict verdict = WaterVerdict::None;
+  int16_t waterLeft = -1;
   bool ready = false, region = false, uncertain = false, outOfSoil = false, soonerThanUsual = false;
   int dryBound = 0, wetBound = 0;
   float daysSinceLastWatering = -1.0f;
   uint32_t pulledAtMillis = 0;
 };
-struct SlopeSlotStub { float waterLeft = NAN; } slopeStore[17];
-SlopeSlotStub* slopeSlots = slopeStore;
-bool slopeLocalReady = true;
-int slopeFindSlot(uint8_t sensorId) { return sensorId; }
 namespace water_left { inline int threshold(int line) { return line ? std::max(5, std::min(60, line)) : 10; } }
 struct IPAddress { uint8_t part[4]; uint8_t operator[](int i) const { return part[i]; } };
 IPAddress currentIpAddress() { return {{10, 0, 0, 35}}; }
@@ -82,7 +81,7 @@ uint8_t artSlotCount = 0;
 uint16_t rgb(uint32_t hex) { return (uint16_t)(((hex >> 19) & 31) << 11 | ((hex >> 10) & 63) << 5 | ((hex >> 3) & 31)); }
 
 enum Kind { WAITING, NO_READING, AIR, UNCERTAIN, LEARNING, OK_MSV4, OK_OLDER, NOW_NUMBER, NOW_LOW, OVERDUE_MSV4, OVERDUE_OLDER,
-  SOONER, TIMER_DAYS, TIMER_HOURS, TIMER_DUE, RAW, RAW_DRY, KINDS };
+  SOONER, TIMER_DAYS, TIMER_HOURS, TIMER_DUE, TIMER_WAITING, CLOUD_OK, CLOUD_NOW, RAW, RAW_DRY, KINDS };
 struct State
 {
   const char* name;
@@ -115,23 +114,33 @@ void applyState(uint8_t id, const State& s, PlantArtSlot& slot)
   r.boardTempValid = r.seen && s.quarters != 9999;
   r.rawBoardTempQuarterC = (int16_t)(r.boardTempValid ? s.quarters : 0);
   int percent = s.percent;
-  if (k == NOW_NUMBER || k == NOW_LOW || k == TIMER_DUE) percent = -5;
+  if (k == NOW_NUMBER || k == NOW_LOW || k == TIMER_DUE || k == CLOUD_NOW) percent = -5;
   if (k == OVERDUE_MSV4 || k == OVERDUE_OLDER || k == SOONER) percent = -40;
   r.moisture = (uint16_t)(k == RAW ? 65535 : k == RAW_DRY ? 100 : 10000 + percent * 100);
   slot.autoEnabled = k != RAW && k != RAW_DRY;
   a.ready = slot.autoEnabled && k != AIR && k != UNCERTAIN && k != LEARNING;
   a.region = a.ready;
-  a.dryBound = 10000;
-  a.wetBound = 20000;
+  const bool timer = k == TIMER_DAYS || k == TIMER_HOURS || k == TIMER_DUE || k == TIMER_WAITING;
+  // The receiver's own answer for an MSV4 probe, with a range that would say something else. Older probes, and the
+  // CLOUD_ states (an MSV4 probe before the receiver's first answer), have only the range.
+  if (a.ready && r.msv4 && k != CLOUD_OK && k != CLOUD_NOW)
+  {
+    a.verdict = k == OVERDUE_MSV4 || k == SOONER ? WaterVerdict::Overdue
+      : k == NOW_NUMBER || k == TIMER_DUE ? WaterVerdict::WaterNow : WaterVerdict::Ok;
+    a.waterLeft = (int16_t)(a.verdict != WaterVerdict::Ok ? (s.battery == 5 ? 60 : 6) : timer ? -1 : max(1, s.percent));
+  }
+  else
+  {
+    a.dryBound = 10000;
+    a.wetBound = 20000;
+  }
   a.outOfSoil = k == AIR;
   a.uncertain = k == UNCERTAIN;
   a.soonerThanUsual = k == SOONER;
-  const bool timer = k == TIMER_DAYS || k == TIMER_HOURS || k == TIMER_DUE;
-  a.daysSinceLastWatering = k == TIMER_DAYS ? 1.0f : k == TIMER_HOURS ? 59.5f : k == TIMER_DUE ? 61.0f : s.days;
+  a.daysSinceLastWatering = k == TIMER_WAITING ? -1.0f : k == TIMER_DAYS ? 1.0f : k == TIMER_HOURS ? 59.5f : k == TIMER_DUE ? 61.0f : s.days;
   a.pulledAtMillis = clockMs;
   cardWaterDays[id] = timer ? 60 : 0;
   cardWaterLinePercent[id] = s.battery == 5 ? 60 : 0;
-  slopeStore[id].waterLeft = k == NOW_NUMBER || k == OVERDUE_MSV4 || k == SOONER ? (s.battery == 5 ? 59.7f : 5.9f) : NAN;
   sensors[id] = r;
   autoCal[id] = a;
 }
@@ -341,8 +350,40 @@ int checkCount(int count)
   return problems;
 }
 
+// What a card says in each state, and that an MSV4 card says it from the receiver's own answer.
+void checkWords()
+{
+  struct Case { const char* name; Kind kind; const char* value; const char* caption; int fill, mark; uint32_t tone; bool now, blinks; } cases[] = {
+    {"water left", OK_MSV4, "62%", "water left", 62, 10, 0x20C997, false, false},
+    {"older probe", OK_OLDER, "62%", "moisture", 73, 30, 0x20C997, false, false},
+    {"reminder", NOW_NUMBER, "6%", "Water now", 6, 10, 0xFFB020, true, false},
+    {"older probe, dry", NOW_LOW, "Low", "Water now", 27, 30, 0xFFB020, true, false},
+    {"overdue", OVERDUE_MSV4, "6%", "Water now", 6, 10, 0xFF5A5F, true, true},
+    {"older probe, overdue", OVERDUE_OLDER, "Low", "Water now", 2, 30, 0xFF5A5F, true, true},
+    {"sooner than usual", SOONER, "6%", "Water now", 6, 10, 0xFF5A5F, true, false},
+    {"timer", TIMER_DAYS, "59", "days left", 98, -1, 0x20C997, false, false},
+    {"timer due", TIMER_DUE, "Due", "Water now", 0, -1, 0xFFB020, true, false},
+    {"timer after a restart", TIMER_WAITING, UI_DASH, "waiting", -1, -1, 0x20C997, false, false},
+    {"range from the cloud", CLOUD_OK, "62%", "water left", 62, 10, 0x20C997, false, false},
+    {"range from the cloud, dry", CLOUD_NOW, "Low", "Water now", 0, 10, 0xFFB020, true, false}};
+  for (const Case& c : cases)
+  {
+    PlantArtSlot slot;
+    setSlot(slot, 1, {"Hoya", "monstera", 85, 100, 1.0f, c.kind, 62}, 0, 34, 231, 280);
+    CardMoisture m;
+    SensorReading reading = sensors[1];
+    readCardMoisture(slot, &reading, m);
+    char got[120];
+    snprintf(got, sizeof(got), "%s / %s, bar %d mark %d%s%s", m.value, m.caption, m.barFill, m.barMark, m.waterNow ? ", water now" : "", m.blinks ? ", blinks" : "");
+    where = std::string("card words, ") + c.name;
+    if (strcmp(m.value, c.value) != 0 || strcmp(m.caption, c.caption) != 0 || m.barFill != c.fill || m.barMark != c.mark ||
+        m.tone != rgb(c.tone) || m.waterNow != c.now || m.blinks != c.blinks) fail(std::string("reads ") + got);
+  }
+}
+
 int checkHeader()
 {
+  checkWords();
   tft.allowTop = 0; tft.allowBottom = 34; tft.allowLeft = 0; tft.allowRight = tft.w;
   const State fine = {"Hoya", "monstera", 85, 100, 3.0f, OK_MSV4, 62};
   struct Case { const char* name; Kind first, second; const char* want; } cases[] = {

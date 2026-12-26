@@ -40,6 +40,19 @@ Its own file since 2026-12-25, `WaterTimer.h`. Before that it ran the retired dr
 
 It runs for every MSV4 probe, also in soil mode, and one number per probe is kept on flash: the hour the count starts from. Replayed on every recorded pot, it counts from the same hour as the old code, and notices a new watering or pot one to three hours sooner because it does not wait for three confirming hours.
 
+## What the receiver sends
+
+Since 2026-12-25 `/data` and the full cloud snapshot carry the answer in `autoCal` as it is:
+
+| Field | Value |
+| --- | --- |
+| `ready` | `false` while the card says Learning, Uncertain or Not in soil. Then there is no `verdict` |
+| `verdict` | `ok`, `water now` or `overdue`, from the soil rule or the days timer, whichever the plant uses |
+| `waterLeft` | The soil rule's whole percent, 0 to 100. Also sent on the days timer; left out when the soil rule has no estimate |
+| `waterLeftLine` | The reminder percent. Left out on the days timer |
+
+One function, `waterVerdict()`, turns this into the card's colour, the blink, the buzzer and the probe's LED. Older probes have no `verdict`: there it is where the reading lies between `dryBound` and `wetBound`. An MSV4 probe's `dryBound` and `wetBound` are still sent, chosen to give the same verdict, because a receiver or page from before this change reads only those.
+
 ## Cloud compatibility and rollout order
 
 Status, 2026-12-24 10:06 PST: migration 048, `receiver-snapshot` v58 and `plant-dashboard` v37 are live, and the main receiver runs `water-left-local-v2`. Its MSV4 cards show the local answer with `waterLeftLine` 10, and each probe's stored hours were kept. The dashboard assets are published (app v29, history rev `afc832ef07`; the live files match the repo). The parents' receiver runs the same build since 12:01 PST; its two cards moved from the 10-day timer to the 10% soil rule at about 12:53 PST. No card on either receiver has a custom `waterLine`.

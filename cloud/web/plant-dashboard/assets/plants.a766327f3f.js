@@ -76,8 +76,8 @@ function drawStatus(config, readings, $, receiverSilent) {
     // there: MOISTURE_DANGER_PCT is the overdue boundary - red and actually flashing (see
     // .fill.danger's animation), not just a warning. MOISTURE_BAR_NEGATIVE_WIDTH_PCT is a
     // display-layout constant, not an alert threshold - see barPercent() below. Mirrors the
-    // physical display's moistureHealthColor()/slotNeedsBlink()/drawBar() exactly - see
-    // scripts/verify_moisture_alert_thresholds.mjs.
+    // physical display's waterVerdict()/slotNeedsBlink()/moistureBarPercent() exactly - see
+    // tests/verify_moisture_alert_thresholds.mjs.
     const MOISTURE_WATER_LINE_PCT = 0;
     const MOISTURE_DANGER_PCT = -21;
     const MOISTURE_BAR_NEGATIVE_WIDTH_PCT = 30;
@@ -87,7 +87,7 @@ function drawStatus(config, readings, $, receiverSilent) {
     // left MOISTURE_BAR_NEGATIVE_WIDTH_PCT% is a fixed, finite strip for the open-ended
     // negative range to render into before the bar goes fully empty ("goes off the end of
     // the bar and can't be displayed anymore") - the number itself (pct()) stays unclamped.
-    // Mirrors drawBar()'s barPct calculation in Treebeard_ESP32_Display_Runtime.ino exactly.
+    // Mirrors moistureBarPercent() in CardUi.h exactly.
     const barPercent = (p) => {
       if (p == null) return 0;
       const positiveSpan = 100 - MOISTURE_BAR_NEGATIVE_WIDTH_PCT;
@@ -141,8 +141,8 @@ function drawStatus(config, readings, $, receiverSilent) {
     }
     const agoText = (ms) => formatAge(ms) + (Number(ms) < 60000 ? "" : " ago");
 
-    // What one card says. The states and their order are the physical display's (formatMoistureText() in the
-    // sketch), so the two never disagree about a plant.
+    // What one card says. The states and their order are the physical display's (readCardMoisture() in CardUi.h),
+    // so the two never disagree about a plant.
     function plantState(card) {
       const reading = readings[card.sensor] || {};
       const autoCal = reading.autoCal || null;
@@ -155,11 +155,15 @@ function drawStatus(config, readings, $, receiverSilent) {
       const wet = autoReady ? autoCal.wetBound : Number(card.moisture?.wet ?? card.wet ?? 175);
       // The receiver decides what is too old to act on (moistureStale(), which ignores failed measurements).
       const stale = reading.moistureStale === true;
-      const percent = stale || learning ? null : pct(reading.moisture, dry, wet);
+      // An MSV4 probe's answer is the receiver's own: "ok", "water now" or "overdue", with its water left. Without one
+      // (older probes, a manual range, a receiver from before 2026-12-25) it is where the reading lies in that range.
+      const verdict = autoReady && !stale ? autoCal.verdict || null : null;
+      const percent = stale || learning ? null : verdict ? autoCal.waterLeft ?? null : pct(reading.moisture, dry, wet);
       const region = autoReady && autoCal.region === true;
-      const waterNow = region && percent != null && percent < MOISTURE_WATER_LINE_PCT;
+      const waterNow = region && (verdict ? verdict !== "ok" : percent != null && percent < MOISTURE_WATER_LINE_PCT);
+      const tone = verdict ? { ok: "", overdue: "danger" }[verdict] ?? "warn" : moistureFillClass(percent);
       const timerDays = waterDaysFor(card);
-      const state = { value: "", word: true, caption: "", notes: [], percent, waterNow, stale, bar: null, region, tone: moistureFillClass(percent) };
+      const state = { value: "", word: true, caption: "", notes: [], known: Boolean(verdict) || percent != null, waterNow, stale, bar: null, region, tone };
 
       if (reading.moisture == null) {
         state.value = "Waiting";
@@ -182,10 +186,9 @@ function drawStatus(config, readings, $, receiverSilent) {
         const wateredNote = autoReady ? wateredAgoText(autoCal.lastWateredAtMs) : null;
         const hoursLeft = timerDays && region && !waterNow ? waterTimerHoursLeft(timerDays, autoCal) : null;
         // MSV4: the bar is water left itself, 0 to 100, with the reminder where the card's own setting puts it. When the
-        // reminder is on, the learned bounds carry only its state, so the number comes from the receiver's estimate.
+        // reminder is on, a learned range carries only that, so there is a number only with the receiver's own answer.
         const line = Number(reading.moistureScale) === 4 && region ? Number(autoCal.waterLeftLine) || null : null;
-        const measured = Number(autoCal?.receiverSlope?.waterLeft ?? NaN);
-        const left = !waterNow ? percent : Number.isFinite(measured) ? Math.max(0, Math.min(100, Math.round(measured))) : null;
+        const left = verdict || !waterNow ? percent : null;
         if (hoursLeft != null) {
           state.value = hoursLeft < 24 ? plural(Math.max(1, Math.ceil(hoursLeft)), "hour") : plural(Math.round(hoursLeft / 24), "day");
           state.caption = "until watering";
@@ -198,6 +201,8 @@ function drawStatus(config, readings, $, receiverSilent) {
           state.value = percent + "%";
           state.word = false;
           state.caption = Number(reading.moistureScale) === 4 ? "water left" : "moisture";
+        } else if (verdict) {
+          state.value = "Waiting";   // a timer right after a restart: its days are not known yet
         } else {
           state.value = String(reading.moisture);
           state.word = false;
@@ -258,7 +263,7 @@ function drawStatus(config, readings, $, receiverSilent) {
       const thirsty = states.filter(({ state }) => state.waterNow);
       const silent = states.filter(({ state }) => state.stale);
       const heard = states.some(({ reading }) => reading.moisture != null);
-      const known = states.some(({ state }) => state.percent != null);
+      const known = states.some(({ state }) => state.known);
       const summary = $("statusSummary");
       summary.classList.toggle("warn", thirsty.length > 0);
       setHtml(summary, !states.length ? "No plants yet<small>Add one in Setup.</small>"
@@ -840,8 +845,7 @@ function stopQrScan() {
 
 function demoSnapshots() {
   const daysAgo = (days) => Date.now() - days * 86400000;
-  // MSV4 cards: with this range, `moisture` is the percent of water left; below zero is past the reminder.
-  const cal = (days, extra = {}) => ({ ready: true, region: true, dryBound: 0, wetBound: 100, waterLeftLine: 10, lastWateredAtMs: daysAgo(days), ...extra });
+  const cal = (days, waterLeft, verdict = "ok") => ({ ready: true, region: true, verdict, waterLeft, waterLeftLine: 10, lastWateredAtMs: daysAgo(days) });
   return [{
     household_name: "Illustrative demo",
     receiver_id: "DEMO-RECEIVER",
@@ -857,10 +861,10 @@ function demoSnapshots() {
         ],
       },
       plants: [
-        { sensor: 10, moistureScale: 4, moisture: 62, batteryPercent: 82, ageMs: 140000, autoCal: cal(4) },
-        { sensor: 7, moistureScale: 4, moisture: -5, batteryPercent: 64, ageMs: 330000, autoCal: cal(11, { receiverSlope: { waterLeft: 7 } }) },
-        { sensor: 2, moistureScale: 4, moisture: 71, batteryPercent: 47, ageMs: 490000, autoCal: cal(3) },
-        { sensor: 4, moistureScale: 4, moisture: 34, batteryPercent: 16, ageMs: 70000, autoCal: cal(7) },
+        { sensor: 10, moistureScale: 4, moisture: 14200, batteryPercent: 82, ageMs: 140000, autoCal: cal(4, 62) },
+        { sensor: 7, moistureScale: 4, moisture: 9100, batteryPercent: 64, ageMs: 330000, autoCal: cal(11, 7, "water now") },
+        { sensor: 2, moistureScale: 4, moisture: 15600, batteryPercent: 47, ageMs: 490000, autoCal: cal(3, 71) },
+        { sensor: 4, moistureScale: 4, moisture: 11800, batteryPercent: 16, ageMs: 70000, autoCal: cal(7, 34) },
       ],
     },
   }];

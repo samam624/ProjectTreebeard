@@ -64,6 +64,8 @@ static SensorReading reading(bool inAir)
 }
 
 // One wake: the probe reports, the receiver ingests and ticks.
+static void checkAnswer();
+
 static void step(bool inAir, bool receiverOn = true, bool heard = true)
 {
   realHours += 1.0 / 6.0;
@@ -77,12 +79,34 @@ static void step(bool inAir, bool receiverOn = true, bool heard = true)
     slopeLocalIngest(SENSOR, r);
   }
   slopeLocalTick();
+  checkAnswer();
 }
 
 static const SlopeSlot* slot()
 {
   const int s = slopeFindSlot(SENSOR);
   return s < 0 ? nullptr : &slopeSlots[s];
+}
+
+// After every packet: the card's fields say what the rule decided, and so does the dry/wet pair kept for older readers.
+static void checkAnswer()
+{
+  const SlopeSlot* sl = slot();
+  AutoCalState a;
+  if (!sl || !slopeLocalAnswer(SENSOR, a)) return;
+  if (!a.ready)
+  {
+    CHECK(a.verdict == WaterVerdict::None && a.waterLeft == -1, "no answer, but verdict %d and %d %% left", (int)a.verdict, a.waterLeft);
+    return;
+  }
+  const auto rule = (msv4_soil::State)sl->verdict;
+  const double shown = std::round((double)(sl->latestDisplayMoisture - a.dryBound) * 100 / (a.wetBound - a.dryBound));
+  const auto range = shown <= -21 ? WaterVerdict::Overdue : shown < 0 ? WaterVerdict::WaterNow : WaterVerdict::Ok;
+  const auto want = rule == msv4_soil::OK ? WaterVerdict::Ok : rule == msv4_soil::WATER_NOW ? WaterVerdict::WaterNow : WaterVerdict::Overdue;
+  CHECK(a.verdict == want && range == want, "the rule says %d, the card %d, the range %d", (int)want, (int)a.verdict, (int)range);
+  CHECK(std::isnan(sl->waterLeft) ? a.waterLeft == -1
+        : std::fabs(a.waterLeft - std::max(want == WaterVerdict::Ok ? 1.0 : 0.0, std::min(100.0, (double)sl->waterLeft))) <= 0.51,
+        "the rule has %.2f %% left, the card %d", sl->waterLeft, a.waterLeft);
 }
 
 static const char* verdictName()

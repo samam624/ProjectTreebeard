@@ -63,7 +63,7 @@ def main() -> int:
     receiver = text("DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/Treebeard_ESP32_Display_Runtime.ino")
     answer = receiver.split("bool waterNowAnswer(", 1)[1].split("\n}", 1)[0]
     ordered(answer, "waterNowAnswer", "!reading.msv4", "moistureStale(&reading)", "!learned.ready", "!learned.region",
-            "< MOISTURE_WATER_LINE_PERCENT")
+            "waterVerdict(learned.verdict, reading.moisture,", "!= WaterVerdict::Ok")
     ordered(receiver.split("void loop()", 1)[1], "receiver loop", "serviceBenchCommandBroadcast();",
             "serviceRssiBeacon();", "serviceWaterBeacon(now);")
     print("source checks passed")

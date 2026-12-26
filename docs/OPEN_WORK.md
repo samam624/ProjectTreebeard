@@ -34,9 +34,8 @@ Several sessions share this checkout. Before moving a file, check that nobody ha
 
 | ID | What | Why |
 | --- | --- | --- |
-| R2 | Send the receiver's verdict and water left as their own fields | They now travel hidden inside a made-up dry/wet range, which is how the hosted page came to show the wrong watering advice (fixed in 0aa69ae) |
 | R4 | Split the 12,600-line receiver sketch into the modules below | Start with the watering code and the packet decoder, which already have tests |
-| R5 | Make `DisplayCenter/ui/` the source of the phone page | The page is 3,000 lines inside a C++ header, and the hosted copy is cut out of it by text markers. Two comments in it still say `scripts/` for tests that are now in `tests/`; they wait for the next page change, because any edit renames the hosted files |
+| R5 | Make `DisplayCenter/ui/` the source of the phone page | The page is 3,000 lines inside a C++ header, and the hosted copy is cut out of it by text markers |
 
 ## Target layout
 
@@ -140,6 +139,9 @@ hardware, a signing key or a live cloud account and should stay manual.
 
 ## Done
 
+- 2026-12-25: the receiver sends an MSV4 plant's `verdict` and `waterLeft` as their own fields. The card, the blink, the buzzer, the
+  probe's LED and both pages read those, no longer a dry/wet range made up to give the right answer. The hosted page can now show the
+  number beside "Water now". In the code only: no receiver has been flashed with it, and the hosted page is not deployed.
 - 2026-12-25: the days timer is its own 78-line file, `WaterTimer.h`, and the retired drying-speed rule is out of the receiver (about
   1,000 lines). On every recorded pot it counts from the same hour as before or notices a watering up to 4 hours sooner. Two records
   with an artificial bump added differ by 3 and 15 hours. In the code only: no receiver has been flashed with it.

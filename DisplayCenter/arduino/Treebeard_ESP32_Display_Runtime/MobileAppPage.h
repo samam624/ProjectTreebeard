@@ -772,8 +772,8 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     // there: MOISTURE_DANGER_PCT is the overdue boundary - red and actually flashing (see
     // .fill.danger's animation), not just a warning. MOISTURE_BAR_NEGATIVE_WIDTH_PCT is a
     // display-layout constant, not an alert threshold - see barPercent() below. Mirrors the
-    // physical display's moistureHealthColor()/slotNeedsBlink()/drawBar() exactly - see
-    // scripts/verify_moisture_alert_thresholds.mjs.
+    // physical display's waterVerdict()/slotNeedsBlink()/moistureBarPercent() exactly - see
+    // tests/verify_moisture_alert_thresholds.mjs.
     const MOISTURE_WATER_LINE_PCT = 0;
     const MOISTURE_DANGER_PCT = -21;
     const MOISTURE_BAR_NEGATIVE_WIDTH_PCT = 30;
@@ -783,7 +783,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     // left MOISTURE_BAR_NEGATIVE_WIDTH_PCT% is a fixed, finite strip for the open-ended
     // negative range to render into before the bar goes fully empty ("goes off the end of
     // the bar and can't be displayed anymore") - the number itself (pct()) stays unclamped.
-    // Mirrors drawBar()'s barPct calculation in Treebeard_ESP32_Display_Runtime.ino exactly.
+    // Mirrors moistureBarPercent() in CardUi.h exactly.
     const barPercent = (p) => {
       if (p == null) return 0;
       const positiveSpan = 100 - MOISTURE_BAR_NEGATIVE_WIDTH_PCT;
@@ -1355,8 +1355,8 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     }
     const agoText = (ms) => formatAge(ms) + (Number(ms) < 60000 ? "" : " ago");
 
-    // What one card says. The states and their order are the physical display's (formatMoistureText() in the
-    // sketch), so the two never disagree about a plant.
+    // What one card says. The states and their order are the physical display's (readCardMoisture() in CardUi.h),
+    // so the two never disagree about a plant.
     function plantState(card) {
       const reading = readings[card.sensor] || {};
       const autoCal = reading.autoCal || null;
@@ -1369,11 +1369,15 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       const wet = autoReady ? autoCal.wetBound : Number(card.moisture?.wet ?? card.wet ?? 175);
       // The receiver decides what is too old to act on (moistureStale(), which ignores failed measurements).
       const stale = reading.moistureStale === true;
-      const percent = stale || learning ? null : pct(reading.moisture, dry, wet);
+      // An MSV4 probe's answer is the receiver's own: "ok", "water now" or "overdue", with its water left. Without one
+      // (older probes, a manual range, a receiver from before 2026-12-25) it is where the reading lies in that range.
+      const verdict = autoReady && !stale ? autoCal.verdict || null : null;
+      const percent = stale || learning ? null : verdict ? autoCal.waterLeft ?? null : pct(reading.moisture, dry, wet);
       const region = autoReady && autoCal.region === true;
-      const waterNow = region && percent != null && percent < MOISTURE_WATER_LINE_PCT;
+      const waterNow = region && (verdict ? verdict !== "ok" : percent != null && percent < MOISTURE_WATER_LINE_PCT);
+      const tone = verdict ? { ok: "", overdue: "danger" }[verdict] ?? "warn" : moistureFillClass(percent);
       const timerDays = waterDaysFor(card);
-      const state = { value: "", word: true, caption: "", notes: [], percent, waterNow, stale, bar: null, region, tone: moistureFillClass(percent) };
+      const state = { value: "", word: true, caption: "", notes: [], known: Boolean(verdict) || percent != null, waterNow, stale, bar: null, region, tone };
 
       if (reading.moisture == null) {
         state.value = "Waiting";
@@ -1396,10 +1400,9 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         const wateredNote = autoReady ? wateredAgoText(autoCal.lastWateredAtMs) : null;
         const hoursLeft = timerDays && region && !waterNow ? waterTimerHoursLeft(timerDays, autoCal) : null;
         // MSV4: the bar is water left itself, 0 to 100, with the reminder where the card's own setting puts it. When the
-        // reminder is on, the learned bounds carry only its state, so the number comes from the receiver's estimate.
+        // reminder is on, a learned range carries only that, so there is a number only with the receiver's own answer.
         const line = Number(reading.moistureScale) === 4 && region ? Number(autoCal.waterLeftLine) || null : null;
-        const measured = Number(autoCal?.receiverSlope?.waterLeft ?? NaN);
-        const left = !waterNow ? percent : Number.isFinite(measured) ? Math.max(0, Math.min(100, Math.round(measured))) : null;
+        const left = verdict || !waterNow ? percent : null;
         if (hoursLeft != null) {
           state.value = hoursLeft < 24 ? plural(Math.max(1, Math.ceil(hoursLeft)), "hour") : plural(Math.round(hoursLeft / 24), "day");
           state.caption = "until watering";
@@ -1412,6 +1415,8 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
           state.value = percent + "%";
           state.word = false;
           state.caption = Number(reading.moistureScale) === 4 ? "water left" : "moisture";
+        } else if (verdict) {
+          state.value = "Waiting";   // a timer right after a restart: its days are not known yet
         } else {
           state.value = String(reading.moisture);
           state.word = false;
@@ -1472,7 +1477,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       const thirsty = states.filter(({ state }) => state.waterNow);
       const silent = states.filter(({ state }) => state.stale);
       const heard = states.some(({ reading }) => reading.moisture != null);
-      const known = states.some(({ state }) => state.percent != null);
+      const known = states.some(({ state }) => state.known);
       const summary = $("statusSummary");
       summary.classList.toggle("warn", thirsty.length > 0);
       setHtml(summary, !states.length ? "No plants yet<small>Add one in Setup.</small>"
@@ -1826,7 +1831,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
 
     // The fall between two 24 h medians of soil C over the fastest such fall this cycle (slope.ts slopeHourly ratio).
     // Informational since 2026-12-24: the reminder is the water-left line above, so this chart has no threshold and no
-    // WATER NOW marks. The cloud still sends the retired drying-speed rule's state and line per point; do not draw them.
+    // WATER NOW marks.
     function renderDryingHistory(series, isMsv4, from, until, markers) {
       $("historyDryingSection").classList.toggle("hidden", !isMsv4);
       if (!isMsv4) return;

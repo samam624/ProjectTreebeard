@@ -33,7 +33,7 @@ const parts = [
     "MOISTURE_DANGER_PERCENT", "MOISTURE_BAR_NEGATIVE_WIDTH_PERCENT", "MSV4_RSOIL_DECIOHM_MAX"].map(constant),
   block("struct PlantArtSlot", "\n};\n"),
   block("struct DashboardGrid", "\n};\n"),
-  ...["clampInt", "gridForCardCount", "moisturePercent", "moistureStale", "refreshSlotMoistureBounds", "moistureHealthColor", "batteryHealthColor"]
+  ...["clampInt", "gridForCardCount", "moisturePercent", "moistureStale", "refreshSlotMoistureBounds", "waterVerdict", "batteryHealthColor"]
     .map((name) => block(functionSignature(name))),
 ].join("\n");
 
