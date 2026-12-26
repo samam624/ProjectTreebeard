@@ -73,36 +73,16 @@ function Invoke-ReceiverRegressionChecks {
     $UseBundledElectronNode = $true
   }
 
-  # Keep every dependency-free firmware contract in the compile/upload gate. Running only
-  # verify_receiver_cloud_recovery.mjs let display geometry, moisture, battery, and MSV3
-  # reference regressions compile and flash even though dedicated checks already existed.
-  $RegressionScripts = @(
-    "verify_receiver_cloud_recovery.mjs",
-    "verify_display_card_layout.mjs",
-    "verify_moisture_alert_thresholds.mjs",
-    "verify_receiver_moisture_filter.mjs",
-    "verify_battery_curve_sync.mjs",
-    "verify_msv3_capless_policy.mjs",
-    "verify_msv3_temperature_compensation.mjs",
-    "verify_bench_packet_abi.mjs",
-    "verify_msv4_packet_abi.mjs",
-    "verify_msv4_history_decode.mjs"
-  )
+  # Every verify_*.mjs in DisplayCenter/tests, the same ones GitHub runs. There was a list here until 2026-12-25, and five
+  # checks that ran on GitHub were missing from it.
+  $ReceiverChecks = Join-Path $ScriptDir "..\tests\run_receiver_checks.mjs"
+  if (!(Test-Path -LiteralPath $ReceiverChecks)) { throw "Receiver checks not found at '$ReceiverChecks'" }
 
   $PreviousElectronRunAsNode = $env:ELECTRON_RUN_AS_NODE
   try {
     if ($UseBundledElectronNode) { $env:ELECTRON_RUN_AS_NODE = "1" }
-    foreach ($RegressionName in $RegressionScripts) {
-      $RegressionScript = Join-Path $ScriptDir "..\tests\$RegressionName"
-      if (!(Test-Path -LiteralPath $RegressionScript)) {
-        throw "Receiver regression check not found at '$RegressionScript'"
-      }
-
-      & $NodeExecutable $RegressionScript
-      if ($LASTEXITCODE -ne 0) {
-        throw "Receiver regression check '$RegressionName' failed; refusing to compile or flash"
-      }
-    }
+    & $NodeExecutable $ReceiverChecks
+    if ($LASTEXITCODE -ne 0) { throw "Receiver checks failed; refusing to compile or flash" }
   } finally {
     if ($null -eq $PreviousElectronRunAsNode) {
       Remove-Item Env:ELECTRON_RUN_AS_NODE -ErrorAction SilentlyContinue
@@ -133,12 +113,13 @@ $BuildPath = Join-Path $RepoRoot ".arduino-build\$BuildName"
 
 if ($Action -in @("compile", "upload")) {
   $Sketch = Resolve-ProjectPath $Sketch
-  Invoke-ReceiverRegressionChecks
-  # Rebuild the phone page's two headers from DisplayCenter/ui/phone_page, so every build carries it as it is there.
+  # First rebuild the phone page's two headers from DisplayCenter/ui/phone_page: the checks read them, and they are what gets
+  # flashed. The other way round, the checks passed on the page from the build before (review of 2026-12-25).
   $Python = Get-Command python -ErrorAction SilentlyContinue
   if ($null -eq $Python) { throw "python is required to build the phone page before compile/upload" }
   & $Python.Source (Join-Path $ScriptDir "build_phone_page.py")
   if ($LASTEXITCODE -ne 0) { throw "build_phone_page.py failed; refusing to compile or flash" }
+  Invoke-ReceiverRegressionChecks
   New-Item -ItemType Directory -Force -Path $BuildPath | Out-Null
 }
 

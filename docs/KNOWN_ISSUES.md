@@ -24,7 +24,7 @@ powershell -ExecutionPolicy Bypass -File DisplayCenter\scripts\arduino_display.p
 powershell -ExecutionPolicy Bypass -File DisplayCenter\scripts\arduino_display.ps1 -Action upload -Port COMx
 ```
 
-The wrapper runs `verify_receiver_cloud_recovery.mjs` first. Do not bypass a failure from that
+The wrapper runs `verify_receiver_cloud_recovery.mjs` first, with every other receiver check. Do not bypass a failure from that
 check. The required invariants are: 64-row checksum-protected RTC staging, direct healthy-path
 upload/acknowledgement, LittleFS only for outage spillover, state-pull blocking only at the 75%
 emergency threshold, cached learned ranges loaded at boot, TLS connection before streamed payload

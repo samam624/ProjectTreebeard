@@ -51,6 +51,8 @@ using std::isfinite; using std::isnan; using std::max; using std::min;
 #define pgm_read_word(p) (*(p))
 #define pgm_read_byte(p) (*(p))
 #define pgm_read_ptr(p) (*(p))
+// A macro, because newer Linux C libraries have a strlcpy of their own and Windows does not.
+#define strlcpy hostStrlcpy
 inline size_t strlcpy(char* to, const char* from, size_t size) {
   const size_t length = strlen(from);
   if (size) { const size_t n = length < size - 1 ? length : size - 1; memcpy(to, from, n); to[n] = 0; }
@@ -65,7 +67,8 @@ try {
   writeFileSync(join(dir, "Arduino.h"), arduino);
   writeFileSync(join(dir, "sketch_parts.h"), parts);
   const exe = join(dir, "cards.exe");
-  execFileSync(cxx, ["-std=c++17", "-O2", "-Wall", "-Wextra", "-Werror", "-Wno-unused-function", "-I", dir, "-I", sketch, "-o", exe, join(here, "display_cards_host_test.cpp")],
+  // No format-truncation warnings: `long` is 64 bits on Linux and 32 on the receiver, where the numbers fit.
+  execFileSync(cxx, ["-std=c++17", "-O2", "-Wall", "-Wextra", "-Werror", "-Wno-unused-function", "-Wno-format-truncation", "-I", dir, "-I", sketch, "-o", exe, join(here, "display_cards_host_test.cpp")],
     { stdio: "inherit", env });
   if (process.argv[2] === "picture") {
     execFileSync(exe, ["picture", process.argv[3], process.argv[4], resolve(process.argv[5])], { stdio: "inherit", env });

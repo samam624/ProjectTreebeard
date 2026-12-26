@@ -127,7 +127,12 @@ def main() -> int:
     if args.check:
         print(f"{names} out of date: run DisplayCenter/scripts/build_phone_page.py", file=sys.stderr)
         return 1
-    if edited_by_hand(have[PAGE_HEADER], have[GZIP_HEADER]):
+    # Writing only the compressed copy loses nothing, whatever the page says.
+    if PAGE_HEADER in stale and have[PAGE_HEADER] and not have[GZIP_HEADER]:
+        print("MobileAppPage.h is not the page in DisplayCenter/ui/phone_page, and MobileAppPageGz.h is missing, so there is no\n"
+              "way to tell whether it was edited by hand. Put both back (git checkout), then run this again.", file=sys.stderr)
+        return 1
+    if PAGE_HEADER in stale and edited_by_hand(have[PAGE_HEADER], have[GZIP_HEADER]):
         print("MobileAppPage.h was edited by hand, and building would lose that edit. Make the change in\n"
               "DisplayCenter/ui/phone_page instead, put MobileAppPage.h back (git checkout), then run this again.",
               file=sys.stderr)

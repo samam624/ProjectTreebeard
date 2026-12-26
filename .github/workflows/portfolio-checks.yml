@@ -22,46 +22,28 @@ jobs:
         run: python scripts/check_portfolio_claims.py
       - name: Check dashboard JavaScript syntax
         run: node cloud/tests/test_dashboard_link.mjs
-      - name: Verify moisture-alert parity checks
-        run: node DisplayCenter/tests/verify_moisture_alert_thresholds.mjs
+      # The list is the folder: every verify_*.mjs in DisplayCenter/tests. arduino_display.ps1 runs the same before a flash.
+      - name: Check the receiver
+        run: node DisplayCenter/tests/run_receiver_checks.mjs
       - name: Check cloud calibration and compact uploads
         run: |
           node --test cloud/supabase/functions/*/*.test.ts cloud/research/*.test.ts
           node cloud/tests/test_receiver_water_left.mjs
           node cloud/scripts/build_dashboard_history.mjs --check
-      - name: Replay receiver watering rules, timers and restarts
-        run: |
-          node DisplayCenter/tests/verify_water_left.mjs
-          node DisplayCenter/tests/verify_slope_local.mjs
       - name: Check export and progress regressions
         run: python scripts/test_review_regressions.py
       - name: Check the SWD flasher's contact gate and HEX parser
         run: python scripts/test_swd_flash_hex.py
       - name: Check the MSV4 post-OTA identity read
         run: python MSV4/tests/test_msv4_read_build.py
-      - name: Check that probe, receiver, page and cloud read packets the same way
-        run: |
-          node DisplayCenter/tests/verify_packet_decoder.mjs
-          node DisplayCenter/tests/verify_msv4_packet_abi.mjs
-          node DisplayCenter/tests/verify_msv4_history_decode.mjs
-          node DisplayCenter/tests/verify_bench_packet_abi.mjs
-          node DisplayCenter/tests/verify_battery_curve_sync.mjs
-          node DisplayCenter/tests/verify_msv3_capless_policy.mjs
-          node DisplayCenter/tests/verify_msv3_temperature_compensation.mjs
-      - name: Check receiver touch, sound, uploads and moisture display
-        run: |
-          node DisplayCenter/tests/verify_touch_input.mjs
-          node DisplayCenter/tests/verify_quiet_hours.mjs
-          node DisplayCenter/tests/verify_receiver_cloud_recovery.mjs
-          node DisplayCenter/tests/verify_receiver_moisture_filter.mjs
-          python DisplayCenter/scripts/build_phone_page.py --check
       - name: Check cloud migrations and History sampling
         run: |
           node cloud/tests/verify_supabase_migrations.mjs
           node cloud/tests/verify_history_downsampling.mjs
-      - name: Check MSV4 battery saver, water LED, ADC and update tool
+      - name: Check MSV4 battery saver, water LED, ADC, sweep constants and update tool
         run: |
           python MSV4/tests/test_msv4_battery_saver.py
           python MSV4/tests/test_msv4_water_blink.py
           python MSV4/tests/test_msv4_adc_zero.py
+          python MSV4/tests/test_msv4_sweep_constants.py
           python MSV4/tests/test_msv4_ble_ota.py

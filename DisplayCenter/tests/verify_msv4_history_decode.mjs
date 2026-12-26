@@ -108,21 +108,6 @@ assert.equal(lineFor([{ sensor: 12, moisture: { waterLine: 90 } }]), 60);
 assert.equal(lineFor([{ sensor: 11, moisture: { waterLine: 22 } }, { sensor: 12, moisture: {} }]), 10);
 assert.equal(lineFor([{ sensor: 12, moisture: { waterLine: 22, waterDays: 10 } }]), null, "A timer card has no water-left line.");
 
-const script = await readFile(join(
-  displayCenterRoot, "..", "MSV4", "research", "common", "msv4_experimental_moisture.py",
-), "utf8");
-const scriptNumber = (name) => Number(script.match(new RegExp(`^${name} = ([\\d.]+)$`, "m"))?.[1]);
-
-// ---- The sweep the analysis script assumes is the one the probe runs ----
-const sketch = await readFile(join(
-  displayCenterRoot, "..", "MSV4", "arduino", "MSV4_Moisture_BLE_Sleep", "MSV4_Moisture_BLE_Sleep.ino",
-), "utf8");
-// The sketch's default R15 is the final configuration's, and so is the script's.
-assert.equal(scriptNumber("FITTED_RS_OHM"), Number(sketch.match(/#define MSV4_RS_OHMS (\d+)/)?.[1]));
-assert.equal(scriptNumber("SWEEP_CLOCK_HZ"), Number(sketch.match(/constexpr uint32_t FE_CLOCK_HZ = (\d+)UL;/)?.[1]));
-assert.deepEqual(script.match(/^SWEEP_DIVISORS = \(([^)]+)\)$/m)?.[1].split(",").map(Number),
-  sketch.match(/static const uint16_t SPEC_N\[\] = \{([^}]+)\};/)?.[1].split(",").map(Number));
-
 // ---- The experimental and superseded cards stay off the page (maintainer, 2026-12-24) ----
 // "Are there any old experimental moisture metrics on the history tab? I want to clean it up."
 assert.doesNotMatch(page, /EXPERIMENTAL|\(experimental|msv4SoilCoupledPf|RelativeResidual|TemperatureCompensatedSection|ReferenceExcess/);

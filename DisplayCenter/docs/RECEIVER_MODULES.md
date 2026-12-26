@@ -81,6 +81,8 @@ The art, the fonts and the phone page are the other headers in the sketch folder
 - Modules are headers under `src/`, the only place where the Arduino build looks inside subfolders. The sketch includes them in one
   fixed order, and each can use only what comes before it. If a module needs a function from further down, write that function's
   declaration near the top of the module, as `cloud/CloudSettings.h` does.
+- `node DisplayCenter/tests/run_receiver_checks.mjs` runs every `verify_*.mjs` in [tests/](../tests/). `arduino_display.ps1` does the same
+  before each compile and upload, and GitHub on each push, so a new check only has to be put in that folder.
 - Tests read the sketch with its modules put back in, through [`sketch.mjs`](../tests/sketch.mjs), so moving code between modules does
   not break them.
 - To move code without changing it, compile before and after and compare the two function by function. The 2026-12-25 split was

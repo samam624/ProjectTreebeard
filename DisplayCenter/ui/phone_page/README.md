@@ -8,8 +8,8 @@ node cloud/scripts/build_dashboard_history.mjs            # the hosted copy, if 
 ```
 
 The first writes `MobileAppPage.h` and `MobileAppPageGz.h` in the sketch folder. Never edit those two. The receiver shows the change after
-it is flashed, and `arduino_display.ps1` runs the first command for you. The second does not deploy anything. GitHub runs both with
-`--check` and fails if you forgot one.
+it is flashed, and `arduino_display.ps1` runs the first command for you, before its checks. The second does not deploy anything. GitHub
+runs both with `--check` and fails if you forgot one.
 
 | File | What is in it |
 | --- | --- |
