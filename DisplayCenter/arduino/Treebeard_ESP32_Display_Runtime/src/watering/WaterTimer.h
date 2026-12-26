@@ -6,8 +6,8 @@
 //      RISE_H hours, which catches a small watering or a slow soak.
 //   3. After either, it holds while the number stays within HOLD of its highest since.
 //   4. WATER NOW after the set days, OVERDUE two days later.
-// It runs for every probe, so a card switched to days shows the real count at once. SlopeLocal.h keeps one number per
-// probe on flash, the hour the count starts from: a watering can be older than the 30 days of hours it keeps.
+// It runs for every probe, so a card switched to days shows the real count at once. SlopeLocal.h keeps the Clock below on
+// flash: a watering can be older than the 30 days of hours it keeps.
 #pragma once
 #include "WaterLeft.h"
 
@@ -19,22 +19,31 @@ constexpr double RISE = 800;
 constexpr int RISE_H = 24;
 constexpr int OVERDUE_AFTER_H = 48;
 
-// One finished hour. `origin` is the hour the count starts from, -1 = not in soil.
-inline int32_t follow(int32_t origin, int32_t previousHour, int32_t hour, bool outside) {
-  if (outside) return -1;
+// The peak is kept because rain can hold the soil soaked for longer than the hours are: without it, step 3 stopped 30 days
+// after the last climb and a soaked plant ran up days (review of 2026-12-25).
+struct Clock {
+  int32_t origin = -1;  // the hour the count starts from, -1 = not in soil
+  double peak = NA;     // the highest moisture number since the last watering or soak, NA = none seen in this pot yet
+};
+
+// One finished hour.
+inline Clock follow(Clock clock, int32_t previousHour, int32_t hour, bool outside) {
+  if (outside) return Clock{};
   const bool longSilence = previousHour >= 0 && hour - previousHour > B::MAX_GAP_H + 1;
-  return origin < 0 || longSilence ? hour : origin;
+  return clock.origin < 0 || longSilence ? Clock{hour, NA} : clock;
 }
 
 // Moves the origin to the last watering, soak or soaked hour among the hours still kept. `moistureAt(hour)` is NaN
 // for an hour without a soil reading.
 template <class MoistureAt>
-int32_t latest(int32_t origin, const water_left::Memory& soil, int32_t firstHour, int32_t lastHour, MoistureAt moistureAt) {
-  if (origin < 0) return origin;
-  origin = std::max(origin, soil.wet);
-  int32_t since = std::max(firstHour, soil.start >= 0 ? soil.start : origin);  // hours before were another watering, or pot
-  bool wetted = false;
-  double peak = NA;
+Clock latest(Clock clock, const water_left::Memory& soil, int32_t firstHour, int32_t lastHour, MoistureAt moistureAt) {
+  if (clock.origin < 0) return clock;
+  int32_t origin = std::max(clock.origin, soil.wet);
+  // Hours before `since` were another watering, or pot. The soil rule can start as late as at a watering, when a dry probe
+  // reads below its air value; the count has run since the insertion, so the climb into that hour is this pot's.
+  int32_t since = std::max(firstHour, soil.start >= 0 ? std::min(soil.start, origin) : origin);
+  double peak = clock.peak;
+  bool wetted = has(peak);
   for (int32_t h = since; h <= lastHour; ++h) {
     if (h == soil.wet) { wetted = true; peak = NA; since = h; }
     const double y = moistureAt(h);
@@ -56,7 +65,7 @@ int32_t latest(int32_t origin, const water_left::Memory& soil, int32_t firstHour
     peak = has(peak) ? std::max(peak, y) : y;
     if (y >= peak - HOLD) origin = std::max(origin, h);
   }
-  return origin;
+  return Clock{origin, peak};
 }
 
 // The timer's answer in place of the soil rule's. `soil` still says whether the probe is in the soil.

@@ -74,7 +74,7 @@ struct SlopeFileHeader
   uint16_t count;
   uint16_t flags;             // SLOPE_FILE_* (was reserved, written 0, before 2026-12-08)
   uint32_t lastWake;
-  int32_t reserved;           // written 0. 2026-12-23 to 2026-12-25: a copy of the soil rule's alert hour, +1
+  int32_t timerPeak2;         // the days timer's peak x2, only with SLOPE_FILE_TIMER_PEAK. Without it: 0, or an alert hour
   int64_t lastWakeLocalMs;    // local clock when lastWake arrived
   float msPerWake;            // learned cadence, 0 unknown
   int32_t timerHour;          // the hour the days timer counts from (WaterTimer.h), -1 none
@@ -83,6 +83,7 @@ struct SlopeFileHeader
 };
 static_assert(sizeof(SlopeFileHeader) == 48, "SlopeFileHeader is stored on flash");
 const uint16_t SLOPE_FILE_CDAIR_LEARNED = 0x0001; // storedCdAir was learned on this receiver, not sent by the cloud
+const uint16_t SLOPE_FILE_TIMER_PEAK = 0x0010;    // timerPeak2 holds the days timer's peak (2026-12-25)
 
 struct SlopeClockFile
 {
@@ -111,7 +112,8 @@ struct SlopeSlot
   uint32_t lastWake;
   int64_t lastWakeLocalMs;
   float msPerWake;
-  int32_t timerHour;
+  int32_t timerHour;          // water_timer::Clock: the hour the count starts from, and its peak (NAN none)
+  float timerPeak;
   float storedCdAir;
   bool cdAirLearned;          // storedCdAir came from this receiver's own air hours
   SlopeHourRec* rows;         // SLOPE_LOCAL_WINDOW_H, PSRAM
@@ -185,6 +187,7 @@ static void slopeResetSlot(SlopeSlot& slot, uint8_t sensorId)
   slot.used = true;
   slot.sensorId = sensorId;
   slot.timerHour = -1;
+  slot.timerPeak = NAN;
   slot.storedCdAir = NAN;
   slot.cdAirUsed = NAN;
   slot.percent = NAN;
@@ -252,6 +255,7 @@ static bool slopeLoadSlotFrom(const char* path, uint8_t sensorId, SlopeSlot& slo
   slot.lastWakeLocalMs = header.lastWakeLocalMs;
   slot.msPerWake = header.msPerWake;
   slot.timerHour = header.timerHour;
+  if (header.flags & SLOPE_FILE_TIMER_PEAK) slot.timerPeak = (float)header.timerPeak2 / 2.0f;
   slot.storedCdAir = header.storedCdAir;
   slot.cdAirLearned = (header.flags & SLOPE_FILE_CDAIR_LEARNED) != 0;
   return true;
@@ -287,6 +291,11 @@ static bool slopeSaveSlot(const SlopeSlot& slot)
   header.storedCdAir = slot.storedCdAir;
   header.flags = slot.cdAirLearned ? SLOPE_FILE_CDAIR_LEARNED : 0;
   header.flags |= SLOPE_FILE_WATER_V3;
+  if (std::isfinite(slot.timerPeak))
+  {
+    header.timerPeak2 = (int32_t)std::lround(slot.timerPeak * 2.0f);  // whole: the hours are medians kept doubled
+    header.flags |= SLOPE_FILE_TIMER_PEAK;
+  }
   const uint32_t sum = slopeChecksum((const uint8_t*)&slot.water, sizeof(slot.water)) ^ slot.resetAt;
   const size_t bytes = (size_t)slot.count * sizeof(SlopeHourRec);
   header.checksum = slopeChecksum((const uint8_t*)&header, sizeof(header)) ^ slopeChecksum((const uint8_t*)slot.rows, bytes);
@@ -681,7 +690,8 @@ static void slopeRunSlot(int s, int32_t nowHour, const SlopeSample* current, int
   if (currentCount) preview = slopeRowOf(nowHour, slopeAggregate(current, currentCount));
   auto& soil = slot.water;
   // A card saved before the timer ran in soil mode: start from what the soil rule knows.
-  int32_t origin = slot.timerHour >= 0 ? slot.timerHour : std::max(soil.start, soil.wet);
+  water_timer::Clock timer{slot.timerHour, slot.timerPeak};
+  if (timer.origin < 0) timer = {std::max(soil.start, soil.wet), NA};
   const double air = slopeAirCd(slot, currentCount ? &preview : nullptr);
   if (soil.air != air)
   {
@@ -695,7 +705,7 @@ static void slopeRunSlot(int s, int32_t nowHour, const SlopeSample* current, int
     if (!slot.rows[k].n) continue;
     const int32_t before = soil.hour;
     const bool outside = waterAdvance(soil, slot, slopeRowOf(slot.firstHour + k, slot.rows[k]), line);
-    origin = water_timer::follow(origin, before, slot.firstHour + k, outside);
+    timer = water_timer::follow(timer, before, slot.firstHour + k, outside);
   }
   water_left::decide(soil, line);
   auto moistureAt = [&](int32_t hour) {
@@ -703,19 +713,21 @@ static void slopeRunSlot(int s, int32_t nowHour, const SlopeSample* current, int
     const int k = hour - slot.firstHour;
     return k >= 0 && k < slot.count ? slopeRowOf(hour, slot.rows[k]).y : NA;
   };
-  origin = water_timer::latest(origin, soil, slot.firstHour, slot.firstHour + slot.count - 1, moistureAt);
-  if (oldLine != line || origin != slot.timerHour) slot.dirty = true;
-  slot.timerHour = origin;
+  timer = water_timer::latest(timer, soil, slot.firstHour, slot.firstHour + slot.count - 1, moistureAt);
+  const bool samePeak = has(timer.peak) ? timer.peak == slot.timerPeak : !has(slot.timerPeak);
+  if (oldLine != line || timer.origin != slot.timerHour || !samePeak) slot.dirty = true;
+  slot.timerHour = timer.origin;
+  slot.timerPeak = (float)timer.peak;
 
   auto view = soil;
   if (currentCount)
   {
     const bool outside = waterAdvance(view, slot, preview, line);
-    origin = water_timer::latest(water_timer::follow(origin, soil.hour, nowHour, outside), view, slot.firstHour, nowHour, moistureAt);
+    timer = water_timer::latest(water_timer::follow(timer, soil.hour, nowHour, outside), view, slot.firstHour, nowHour, moistureAt);
   }
   Status st = water_left::status(view, nowHour, line);
   st.cdAirDefault = !(slot.storedCdAir > 0);
-  if (waterDays) st = water_timer::status(st, origin, waterDays, nowHour);
+  if (waterDays) st = water_timer::status(st, timer.origin, waterDays, nowHour);
   int32_t dry = 0, wet = 0;
   const bool bounds = slot.latestDisplayValid &&
       msv4_soil::slopeBounds(st, (double)slot.latestDisplayMoisture, dry, wet);
@@ -836,7 +848,10 @@ void slopeLocalTick()
           slot.water = water_left::Memory{};
           if (slot.timerHour >= 0 &&
               (int64_t)slot.timerHour * 3600000LL + slopeUtcOffsetMs < (int64_t)slot.resetAt * 1000LL)
+          {
             slot.timerHour = -1;
+            slot.timerPeak = NAN;
+          }
         }
         if (!nothingOlder)
         {
@@ -844,6 +859,7 @@ void slopeLocalTick()
           slot.sampleCount = 0;
           slot.truncated = false;
           slot.timerHour = -1;
+          slot.timerPeak = NAN;
           slot.water = water_left::Memory{};
           slot.hasAnswer = true;
           slot.answer = AutoCalState{};

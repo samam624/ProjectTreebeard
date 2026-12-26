@@ -23,13 +23,20 @@ Several sessions share this checkout. Before moving a file, check that nobody ha
 | --- | --- | --- |
 | H1 | Set up at the parents' house in the order given in [Moving a probe to another pot](../DisplayCenter/docs/MSV4_LOCAL_WATER_LEFT.md#moving-a-probe-to-another-pot) | Both cards show a believable water left the next day |
 
+### T. Days timer
+
+| ID | What | Done when |
+| --- | --- | --- |
+| T1 | Flash the two [days timer fixes](../DisplayCenter/docs/MSV4_LOCAL_WATER_LEFT.md#how-the-days-timer-counts) of 2026-12-25. Only plants on the days reminder are affected | Both receivers run a build that has them, and the 30-day note is out of [CURRENT_BEHAVIOR.md](CURRENT_BEHAVIOR.md) |
+
 ## Target layout
 
 `NEW` marks a folder that does not exist yet.
 
 ```text
 ProjectTreebeard/
-├── README.md  AGENTS.md  CLAUDE.md
+├── README.md  AGENTS.md  CLAUDE.md  CONTRIBUTIONS.md
+├── netlify.toml  requirements.txt     both are looked for here; no other loose files in the root
 ├── docs/                      whole-project documents only
 │   ├── OPEN_WORK.md           this file
 │   ├── CURRENT_BEHAVIOR.md    what the system does today
@@ -88,6 +95,7 @@ ProjectTreebeard/
 | A tool someone runs on a device or for a release | The owning folder's `scripts/` |
 | A check that can fail | The owning folder's `tests/`, and the GitHub workflow if it needs no hardware or keys |
 | An experiment, replay or one-off plot | `research/`. Production code never imports from it |
+| A datasheet | `reference/datasheets/` under the board's hardware folder. Git keeps the extracted text, not the PDF |
 | A generated file | The owning folder's `generated/`, if it is small and something reads it. Otherwise keep it out of Git |
 
 ### Rules for a move
@@ -103,11 +111,16 @@ ProjectTreebeard/
 
 ## Tests not on GitHub
 
-16 test files are not in [the workflow](../.github/workflows/portfolio-checks.yml) and were not run in the 2026-12-25 check. Some need
+17 test files are not in [the workflow](../.github/workflows/portfolio-checks.yml) and were not run in the 2026-12-25 check. Some need
 hardware, a signing key or a live cloud account and should stay manual.
 
 ## Done
 
+- 2026-12-25, from the review of the reorganization: the phone page is rebuilt before the checks that read it, not after. The compile
+  script and GitHub run the same receiver checks, every `verify_*.mjs` in `DisplayCenter/tests`; five had been missing from the first and
+  one from the second. No receiver check reads `MSV4/research` any more. `build_phone_page.py` rebuilds a missing compressed copy.
+- 2026-12-25: the loose files in the root are filed: the TMUX1574 datasheet with the MSV3 ones, two old slide deck copies in `docs/archive/`
+  (local only).
 - 2026-12-25: closed, not fixed: stripes on the main receiver's screen below 100 % brightness. The maintainer does not expect to use
   dimming and takes it as a hardware fault on that unit.
   [What was tried](../DisplayCenter/docs/DISPLAY_TOUCH_BRIGHTNESS_IMPLEMENTATION.md#stripes-another-cable-and-outlet-2026-12-25). The

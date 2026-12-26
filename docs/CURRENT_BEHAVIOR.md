@@ -20,7 +20,8 @@ under Setup, plant, Watering reminders:
 - **WATER NOW ends** at a watering, or when water left climbs 10 points above the line.
 - **OVERDUE** starts 48 hours after WATER NOW, for both reminders.
 - **The days reminder** counts from the same waterings, and also from smaller ones the soil reminder ignores: a drop of about 17 % within
-  a day. Rain that keeps the soil soaked keeps the count at full. It counts for every plant, so switching a plant to days shows the real
+  a day. Rain that keeps the soil soaked keeps the count at full, for up to 30 days on the receivers' present build
+  ([fixed, not flashed](OPEN_WORK.md#open-items)). It counts for every plant, so switching a plant to days shows the real
   number at once.
 - **After moving a probe to another pot**, tap **Learn this pot again**. The receiver cannot tell a new pot from a watering by itself.
 

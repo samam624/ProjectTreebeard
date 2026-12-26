@@ -568,6 +568,107 @@ static void scenarioTimerWeather()
   CHECK(s.timerHour == t - 30 && !s.answer.outOfSoil, "timer: a new pot starts at zero, hour %d, not %d", t - 30, (int)s.timerHour);
 }
 
+// Rain that outlasts the 30 days of kept hours (review of 2026-12-25: WATER NOW on day 35, OVERDUE on day 37, in soaked soil).
+static void scenarioLongRain()
+{
+  fresh();
+  auto& s = slopeSlots[0];
+  slopeResetSlot(s, SENSOR);
+  s.storedCdAir = 15;
+  s.latestDisplayValid = true;
+  s.latestDisplayMoisture = 20000;
+  cardWaterDays[SENSOR] = 5;
+  int t = 0, notFull = 0;
+  auto hour = [&](double ohm) {
+    SlopeSample p{};
+    p.parsed = p.tipValid = 1;
+    p.tipQuarterC = 80;
+    p.cdCenti = 2500;
+    p.cmDeci = 300;
+    p.rsoilDeci = (uint32_t)std::lround(ohm * 10);
+    p.moisture = (uint16_t)std::lround(10000 * std::log10(400000 / ohm));
+    slopeAppendHour(s, t++, slopeAggregate(&p, 1));
+    slopeRunSlot(0, t, nullptr, 0);
+  };
+  auto rain = [&](int days) {
+    for (int k = 0; k < days * 24; k++)
+    {
+      hour(1500 * (1 + 0.02 * std::sin(k)));
+      if (s.verdict != msv4_soil::OK || s.answer.daysSinceLastWatering > 0.5) notFull++;
+    }
+  };
+  auto reload = [&] {
+    const bool ok = slopeSaveSlot(s) && slopeLoadSlot(SENSOR, s);
+    s.latestDisplayValid = true;
+    s.latestDisplayMoisture = 20000;
+    return ok;
+  };
+
+  double r = 3000;
+  for (int k = 0; k < 96; k++) hour(r *= std::exp(0.12 / 24));
+  rain(33);
+  CHECK(s.firstHour > s.water.wet && s.truncated, "long rain: the climb has left the record");
+  const float peak = s.timerPeak;
+  CHECK(reload() && s.timerPeak == peak && peak > 0, "long rain: the peak survives a restart (%.1f, was %.1f)", s.timerPeak, peak);
+  rain(27);
+  CHECK(notFull == 0, "long rain: full through 60 days (%d hours were not)", notFull);
+
+  // Dry again: the days count from the end of the rain, also when that is older than the record.
+  const int rained = t;
+  r = 1500;
+  for (int k = 0; k < 40 * 24; k++)
+  {
+    hour(r *= std::exp(0.12 / 24));
+    if (k == 6 * 24) CHECK(s.verdict == msv4_soil::WATER_NOW, "long rain: WATER NOW once 5 dry days are over");
+  }
+  CHECK(s.firstHour > rained + 24 && s.timerHour >= rained - 1 && s.timerHour <= rained + 24,
+        "long rain: 40 dry days on, still from the end of the rain, hour %d, not %d", rained, (int)s.timerHour);
+
+  // Another pot must not inherit the peak.
+  t += 100;
+  hour(6000);
+  CHECK(s.timerHour == t - 1 && !std::isfinite(s.timerPeak), "long rain: a possible new pot starts without a peak");
+
+  // A file from before the peak was kept: the field held 0 or an alert hour. The climb is found again in the kept hours.
+  for (int k = 0; k < 48; k++) hour(6000);
+  rain(3);
+  const int origin = s.timerHour;
+  const float found = s.timerPeak;
+  s.timerPeak = NAN;
+  CHECK(reload() && !std::isfinite(s.timerPeak), "long rain: a file without a peak loads without one");
+  slopeRunSlot(0, t, nullptr, 0);
+  CHECK(s.timerHour == origin && s.timerPeak == found, "long rain: and finds it again (%.1f, was %.1f)", s.timerPeak, found);
+}
+
+// A probe on the default air value can read below it in dry soil. The soil rule then starts at the watering itself, and the
+// timer took days to notice that watering (sensor 10's record to 2026-12-12).
+static void scenarioTimerLateSoil()
+{
+  fresh();
+  auto& s = slopeSlots[0];
+  slopeResetSlot(s, SENSOR);
+  s.latestDisplayValid = true;
+  s.latestDisplayMoisture = 20000;
+  cardWaterDays[SENSOR] = 5;
+  int t = 0;
+  auto hour = [&](double ohm, int cdCenti) {
+    SlopeSample p{};
+    p.parsed = p.tipValid = 1;
+    p.tipQuarterC = 80;
+    p.cdCenti = cdCenti;
+    p.cmDeci = 300;
+    p.rsoilDeci = (uint32_t)std::lround(ohm * 10);
+    p.moisture = (uint16_t)std::lround(10000 * std::log10(400000 / ohm));
+    slopeAppendHour(s, t++, slopeAggregate(&p, 1));
+    slopeRunSlot(0, t, nullptr, 0);
+  };
+  for (int k = 0; k < 72; k++) hour(14000, 2000);
+  CHECK(s.water.start < 0 && s.timerHour == 0, "late soil: only the timer has started (%d, %d)", (int)s.water.start, (int)s.timerHour);
+  const int poured = t;
+  for (int k = 0; k < 3; k++) hour(2800, 2600);
+  CHECK(s.water.start == poured && s.timerHour >= poured, "late soil: the watering restarts the days, hour %d, not %d", poured, (int)s.timerHour);
+}
+
 // The dry/wet pair a hosted page or an older reader turns back into a percent must land on the same verdict.
 static void scenarioBounds()
 {
@@ -733,6 +834,8 @@ static const Scenario SCENARIOS[] = {
   {"water-timer", scenarioWaterTimer},
   {"long-timer", scenarioLongTimer},
   {"timer-weather", scenarioTimerWeather},
+  {"long-rain", scenarioLongRain},
+  {"timer-late-soil", scenarioTimerLateSoil},
   {"bounds", scenarioBounds},
   {"wet-pot", scenarioWetPot},
   {"alert-outlives-record", scenarioAlertOutlivesRecord},

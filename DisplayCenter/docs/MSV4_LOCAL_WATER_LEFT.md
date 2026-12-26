@@ -35,10 +35,17 @@ Its own file since 2026-12-25, `WaterTimer.h`. Before that it ran the retired dr
 
 1. The count starts when the probe goes into the soil, and again after more than two days of silence, which may mean another pot.
 2. It restarts at each watering the soil rule finds, and when the moisture number climbs 800 within 24 hours. That is about 17% less resistance, so it also catches a small watering or a slow drizzle that the soil rule ignores.
-3. After either, it stays at full while the number is within 430 (about 10%) of its highest since, so rain that keeps the soil soaked does not use up days.
+3. After either, it stays at full while the number is within 430 (about 10%) of its highest since, so rain that keeps the soil soaked does not use up days, however long it lasts.
 4. WATER NOW after the set days, OVERDUE 48 hours later. Air ends the count.
 
-It runs for every MSV4 probe, also in soil mode, and one number per probe is kept on flash: the hour the count starts from. Replayed on every recorded pot, it counts from the same hour as the old code, and notices a new watering or pot one to three hours sooner because it does not wait for three confirming hours.
+It runs for every MSV4 probe, also in soil mode, and two numbers per probe are kept on flash: the hour the count starts from, and that highest moisture number.
+
+Two faults fixed in the source on 2026-12-25, not flashed yet:
+
+- The highest number was worked out again from the 30 days of kept hours. When rain kept the soil soaked for longer than that, the last climb was no longer among them, and a 5-day timer said WATER NOW on day 35 and OVERDUE on day 37. A file saved by an older build finds the number again if its last watering is among the kept hours.
+- A probe on the default air value can read below it in dry soil, so the soil rule only starts at the watering itself. The timer then looked for the climb from that hour on and found the watering up to four days late, as on sensor 10's record of 2026-12-12.
+
+Replayed on every recorded pot, it counts from the same hour as the old code, and notices a new watering or pot one to three hours sooner because it does not wait for three confirming hours.
 
 ## What the receiver sends
 
@@ -65,7 +72,7 @@ The firmware and cloud changes are separable for rollout. Install the new cloud 
 
 ## Offline checks
 
-- `node DisplayCenter/tests/verify_slope_local.mjs` exercises the receiver, including the threshold, timeouts, watering, the days timer in rain, soaks and pot changes, resets and persistence.
+- `node DisplayCenter/tests/verify_slope_local.mjs` exercises the receiver, including the threshold, timeouts, watering, the days timer in rain (also for 60 days), soaks and pot changes, resets and persistence. `run_receiver_checks.mjs` beside it runs this and every other receiver check.
 - `node DisplayCenter/tests/verify_water_left.mjs` holds the receiver's rule and the History page's copy equal, hour by hour.
 - `node cloud/research/rain_replay_test.mjs` puts real and simulated rain on the recorded pots (needs the raw caches).
 - `node cloud/tests/test_receiver_water_left.mjs` checks both authenticated routes with a stubbed backend using Node 24.
