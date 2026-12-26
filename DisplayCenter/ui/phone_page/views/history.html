@@ -1,0 +1,210 @@
+<section id="historyView" class="hidden">
+  <section class="panel stack">
+    <div class="row">
+      <label>Plant
+        <select id="historySensorSelect"></select>
+      </label>
+      <label>Time range
+        <select id="historyRangeSelect">
+          <option value="6">Last 6 hours</option>
+          <option value="24">Last 24 hours</option>
+          <option value="72">Last 3 days</option>
+          <option value="168" selected>Last 7 days</option>
+          <option value="336">Last 14 days</option>
+          <option value="720">Last 30 days</option>
+          <option value="87600">All time</option>
+          <option value="custom">Choose dates</option>
+        </select>
+      </label>
+    </div>
+    <!-- An exact window (for example 2026-10-29 to 2026-10-31), beside the presets. Shown only for "Choose dates". -->
+    <div class="stack hidden" id="historyCustomRangeRow">
+      <div class="row">
+        <label>From
+          <input type="date" id="historyCustomStart">
+        </label>
+        <label>To
+          <input type="date" id="historyCustomEnd">
+        </label>
+      </div>
+      <button type="button" class="primary" id="historyCustomApply">Show these dates</button>
+    </div>
+    <p class="notice" id="historyNotice" role="status"></p>
+  </section>
+
+  <!-- Order set by the maintainer, 2026-12-15: water left, drying speed, temperature, then everything else in
+       groups. Water left and drying speed come from the cloud (plant-dashboard water-left-history.ts and
+       drying-history.ts), for MSV4 probes. An older probe shows its stored moisture number in their place.
+       2026-12-24 (maintainer: "any old experimental moisture metrics on the history tab? I want to clean it up"):
+       removed the experimental readings (soil-coupled capacitance, temperature-compensated and bare-normalized FDC),
+       the MSV4 moisture number that water left replaced, and the raw FDC, bare-tank, fit-residual and Cp charts.
+       The columns they came from are still stored for every reading. Same day: measured and 25 degree resistance
+       came back as one chart, so the maintainer can watch how well the temperature correction works. -->
+  <section class="panel hidden" id="historyWaterLeftSection">
+    <div class="chart-head">
+      <div>
+        <h2 class="chart-title"><span>Water left</span></h2>
+      </div>
+      <div class="chart-latest" id="historyWaterLeftLatest"></div>
+    </div>
+    <div class="chart-wrap">
+      <svg class="chart" id="historyWaterLeftChart" role="img"></svg>
+      <div class="chart-tooltip" id="historyWaterLeftTooltip"><div class="tt-value"></div><div class="tt-time"></div></div>
+    </div>
+    <details class="chart-help">
+      <summary>How to read this</summary>
+      <p>The lower the line, the drier the soil. 100% is this pot's usual level after watering and draining: the middle of its last three waterings. A wetter watering can go above 100% here. The plant card stops at 100%.</p>
+      <p id="historyReminderHelp">Your plant card shows the current reminder. A watering timer uses days since watering.</p>
+      <p>A green line marks a detected watering, and the green numbers count the days since. A dashed gray line shows when the probe went into the soil. When the usual level changes, earlier estimates move to match.</p>
+    </details>
+  </section>
+
+  <section class="panel hidden" id="historyMoistureSection">
+    <div class="chart-head">
+      <div>
+        <h2 class="chart-title"><span>Moisture</span></h2>
+      </div>
+      <div class="chart-latest" id="historyMoistureLatest"></div>
+    </div>
+    <div class="chart-wrap">
+      <svg class="chart" id="historyMoistureChart" role="img"></svg>
+      <div class="chart-tooltip" id="historyMoistureTooltip"><div class="tt-value"></div><div class="tt-time"></div></div>
+    </div>
+    <p class="notice">Higher is wetter. This older probe uses its own scale, not a percent.</p>
+  </section>
+
+  <section class="panel hidden" id="historyDryingSection">
+    <div class="chart-head">
+      <div>
+        <h2 class="chart-title"><span>Drying speed</span><small>Compared with its fastest day since watering</small></h2>
+      </div>
+      <div class="chart-latest" id="historyDryingLatest"></div>
+    </div>
+    <div class="chart-wrap">
+      <svg class="chart" id="historyDryingChart" role="img"></svg>
+      <div class="chart-tooltip" id="historyDryingTooltip"><div class="tt-value"></div><div class="tt-time"></div></div>
+    </div>
+    <p class="chart-note" id="historyDryingSignal"></p>
+    <details class="chart-help">
+      <summary>How to read this</summary>
+      <p>At 50%, the soil is drying half as fast as on its fastest day since watering. This is for information only. It does not set the reminder.</p>
+      <p>The shaded area is the first 2 days or so after a watering, while the probe measures its first drying speed.</p>
+    </details>
+  </section>
+
+  <section class="panel hidden" id="historyTempSection">
+    <div class="chart-head">
+      <div>
+        <h2 class="chart-title"><span id="historyTempTitle">Soil temperature</span></h2>
+      </div>
+      <div class="chart-latest" id="historyTempLatest"></div>
+    </div>
+    <div class="chart-wrap">
+      <svg class="chart" id="historyTempChart" role="img"></svg>
+      <div class="chart-tooltip" id="historyTempTooltip"><div class="tt-value"></div><div class="tt-time"></div></div>
+    </div>
+  </section>
+
+  <!-- A group hides itself while none of its charts apply to the selected probe, and remembers open or closed
+       in this browser (updateHistoryGroups()). -->
+  <details class="history-group" id="historyGroupCorrection">
+    <summary>Temperature correction <span class="history-group-hint">soil resistance</span></summary>
+  <section class="panel hidden" id="historyMsv4RsoilSection">
+    <div class="chart-head">
+      <div>
+        <h2 class="chart-title"><span>Soil resistance</span></h2>
+      </div>
+      <div class="chart-latest" id="historyMsv4RsoilLatest"></div>
+    </div>
+    <div class="chart-legend" id="historyMsv4RsoilLegend"></div>
+    <div class="chart-wrap">
+      <svg class="chart" id="historyMsv4RsoilChart" role="img"></svg>
+      <div class="chart-tooltip" id="historyMsv4RsoilTooltip"><div class="tt-value"></div><div class="tt-time"></div></div>
+    </div>
+    <details class="chart-help">
+      <summary>How to read this</summary>
+      <p>Lower is wetter. Warm soil conducts better, so the measured line falls as the soil warms. The corrected line takes that out at 2% per °C. The less it follows the soil temperature above, the better the correction.</p>
+      <p>Some daily movement is real, because soil dries fastest around midday. Compare several days, not one. Water left uses its own correction: 3.3% per °C on resistance and capacitance together.</p>
+    </details>
+  </section>
+  </details>
+
+  <details class="history-group" id="historyGroupDevice">
+    <summary>Probe health <span class="history-group-hint">battery, signal</span></summary>
+  <section class="panel hidden" id="historyBatterySection">
+    <div class="chart-head">
+      <div>
+        <h2 class="chart-title"><span>Battery</span></h2>
+        <div class="chart-unit-toggle" role="group" aria-label="Battery chart units">
+          <button type="button" class="ghost active" id="historyBatteryPercentButton" aria-pressed="true">%</button>
+          <button type="button" class="ghost" id="historyBatteryMvButton" aria-pressed="false">mV</button>
+        </div>
+      </div>
+      <div class="chart-latest" id="historyBatteryLatest"></div>
+    </div>
+    <div class="chart-wrap">
+      <svg class="chart" id="historyBatteryChart" role="img"></svg>
+      <div class="chart-tooltip" id="historyBatteryTooltip"><div class="tt-value"></div><div class="tt-time"></div></div>
+    </div>
+  </section>
+
+  <section class="panel hidden" id="historyRssiSection">
+    <div class="chart-head">
+      <div>
+        <h2 class="chart-title"><span>Signal at the receiver</span><small>Closer to 0 is stronger. Below -90 is weak.</small></h2>
+      </div>
+      <div class="chart-latest" id="historyRssiLatest"></div>
+    </div>
+    <div class="chart-wrap">
+      <svg class="chart" id="historyRssiChart" role="img"></svg>
+      <div class="chart-tooltip" id="historyRssiTooltip"><div class="tt-value"></div><div class="tt-time"></div></div>
+    </div>
+  </section>
+
+  <section class="panel hidden" id="historyMsv4DieTempSection">
+    <div class="chart-head">
+      <div>
+        <h2 class="chart-title"><span>Board temperature</span><small>At the top of the probe, not in the soil</small></h2>
+      </div>
+      <div class="chart-latest" id="historyMsv4DieTempLatest"></div>
+    </div>
+    <div class="chart-wrap">
+      <svg class="chart" id="historyMsv4DieTempChart" role="img"></svg>
+      <div class="chart-tooltip" id="historyMsv4DieTempTooltip"><div class="tt-value"></div><div class="tt-time"></div></div>
+    </div>
+  </section>
+  </details>
+
+  <!-- MSV4 rows (moisture_scale 4) reuse MSV3 columns: raw_fdc_counts is soil resistance in 0.1 ohm,
+       board_temp_quarter_c the blade-tip thermistor, raw_moisture_khz the chip temperature in quarter degrees, and
+       bare_tank_fdc_counts packs Cm and Cd (msv4Diagnostics()). Column mapping and packet layout:
+       MSV4/docs/MSV4_PRODUCTION_FIRMWARE_2026-10-06.md. -->
+  <details class="history-group" id="historyGroupRaw">
+    <summary>Raw sensor signals <span class="history-group-hint">capacitance</span></summary>
+  <section class="panel hidden" id="historyMsv4CdSection">
+    <div class="chart-head">
+      <div>
+        <h2 class="chart-title"><span>Soil capacitance (Cd)</span><small>Higher is wetter. Not zero in air.</small></h2>
+      </div>
+      <div class="chart-latest" id="historyMsv4CdLatest"></div>
+    </div>
+    <div class="chart-wrap">
+      <svg class="chart" id="historyMsv4CdChart" role="img"></svg>
+      <div class="chart-tooltip" id="historyMsv4CdTooltip"><div class="tt-value"></div><div class="tt-time"></div></div>
+    </div>
+  </section>
+
+  <section class="panel hidden" id="historyMsv4CmSection">
+    <div class="chart-head">
+      <div>
+        <h2 class="chart-title"><span>Contact capacitance (Cm)</span><small>How well the blade touches the soil</small></h2>
+      </div>
+      <div class="chart-latest" id="historyMsv4CmLatest"></div>
+    </div>
+    <div class="chart-wrap">
+      <svg class="chart" id="historyMsv4CmChart" role="img"></svg>
+      <div class="chart-tooltip" id="historyMsv4CmTooltip"><div class="tt-value"></div><div class="tt-time"></div></div>
+    </div>
+  </section>
+  </details>
+</section>

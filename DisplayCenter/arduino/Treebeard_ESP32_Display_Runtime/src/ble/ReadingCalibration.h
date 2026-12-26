@@ -25,7 +25,7 @@ const float MSV4_BATTERY_FULL_MV = 4080.0f;
 // where it did.
 const float MSV3_BATTERY_FULL_MV = 3870.0f;
 // Probe 7 was NOT reworked (R11 5.62M / R14 4.42M, ceiling ~4.26 V) and floats near 4.2 V, so it
-// keeps the plain curve. Mirrored in MobileAppPage.h.
+// keeps the plain curve. Mirrored in the phone page (history_values.js).
 const uint8_t MSV3_UNREWORKED_SENSOR_ID = 7;
 
 // 2026-07-28 raw-values rework: probes now send raw oscillator kHz, raw battery mV, and a

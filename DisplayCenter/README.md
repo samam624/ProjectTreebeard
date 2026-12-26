@@ -295,11 +295,10 @@ The generator writes:
 
 - `arduino/Treebeard_ESP32_Display_Runtime/plant_sprites.h`
 - `arduino/Treebeard_ESP32_Display_Runtime/PlantSpriteCatalog.h`
-- `arduino/Treebeard_ESP32_Display_Runtime/MobileAppPage.h` art picker options and previews
+- `ui/phone_page/scripts/plant_art.js`, the phone page's picture list
 - `generated/plant_sprites/previews/*.png`
-- `generated/plant_sprites/mobile_art_catalog_snippet.js`
 
-The firmware automatically uses `PlantSpriteCatalog.h` for display-side sprite lookup. The generator also updates the phone app art picker in `MobileAppPage.h`, so future GIFs added to `assets/plant_gifs/` appear in the mobile dropdown after regenerating and reflashing the ESP32.
+The firmware automatically uses `PlantSpriteCatalog.h` for display-side sprite lookup. GIFs added to `assets/plant_gifs/` appear in the phone page's picture list after regenerating and reflashing.
 
 Animation frames keep the source GIF's shared logical-canvas coordinates and per-frame durations. The generator preserves every unique pose by default, applies one union crop to every pose instead of trimming and re-centering poses independently, and ignores tiny detached specks that would otherwise control the crop. Use `--max-poses N` only when intentionally trading animation detail for flash space. Run the sprite geometry regression tests with:
 

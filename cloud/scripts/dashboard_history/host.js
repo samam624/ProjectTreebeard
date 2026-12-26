@@ -1,10 +1,9 @@
 // History page of the hosted Display Center app (cloud/web/plant-dashboard/history.html).
 //
-// The History tab itself is NOT written here. cloud/scripts/build_dashboard_history.mjs copies it,
-// markup, styles and script, out of the receiver's own page
-// (DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/MobileAppPage.h) and inserts the script at
-// the @@RECEIVER_HISTORY@@ line below, so the phone app and the receiver can never draw a chart
-// differently. Change a chart in MobileAppPage.h, then re-run the generator.
+// The History tab itself is NOT written here. cloud/scripts/build_dashboard_history.mjs takes it,
+// markup, styles and script, from the receiver's own page (DisplayCenter/ui/phone_page) and inserts
+// the script at the @@RECEIVER_HISTORY@@ line below, so the phone app and the receiver can never draw
+// a chart differently. Change a chart there, then re-run the generator.
 //
 // This file supplies the seven names that code takes from the rest of the receiver page:
 //   $, escapeHtml          - DOM helpers

@@ -26,7 +26,7 @@ struct AutoCalState
   // Epoch ms of the last detected watering event, -1 if none observed yet. Kept alongside
   // daysSinceLastWatering (a rolling float, blind to calendar-day boundaries) because only
   // a real timestamp lets a client render a correct "today"/"yesterday"/"Nd ago" label in
-  // its own local timezone - see MobileAppPage.h's wateredAgoText(). Not consumed by
+  // its own local timezone - see the phone page's wateredAgoText(). Not consumed by
   // firmware itself, just piped through to the local /data endpoint.
   double lastWateredAtMs = -1.0;
   // 2026-11-19: millis() when this state arrived from a cloud pull, 0 if it came from the

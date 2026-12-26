@@ -69,7 +69,7 @@ assert.doesNotMatch(
   "Firmware moisturePercent() must not clamp its lower bound to 0 - it needs to go negative.",
 );
 for (const [label, source] of [["Local app", localApp], ["Cloud app", cloudApp]]) {
-  const pct = source.match(/const pct = \(value, dry, wet\) => \{[\s\S]*?\n {4}\};/)?.[0];
+  const pct = source.match(/^( *)const pct = \(value, dry, wet\) => \{[\s\S]*?\n\1\};/m)?.[0];
   assert.ok(pct, `${label} must define pct().`);
   assert.doesNotMatch(pct, /Math\.max\(0,/, `${label}'s pct() must not clamp its lower bound to 0 - it needs to go negative.`);
 }

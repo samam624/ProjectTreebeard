@@ -19,7 +19,7 @@ const char UI_DEGREE_C[] = "\xC2\xB0""C";
 // What a card says about its plant's water
 // ---------------------------------------------------------------------------------------------
 
-// The states, their order and their numbers are the phone page's (plantState() in MobileAppPage.h),
+// The states, their order and their numbers are the phone page's (plantState() in ui/phone_page/scripts/status.js),
 // so the two never disagree about a plant:
 //   Waiting        nothing heard since the receiver started
 //   No reading     no recent measurement

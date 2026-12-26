@@ -1,0 +1,12 @@
+<section id="diagnosticsView" class="hidden">
+  <h2 class="section-title" style="margin-top:4px">Probes</h2>
+  <div id="diagnosticsList"></div>
+  <p class="notice">Signal below -90 dBm is at the edge of range. Missed counts readings that never arrived since the receiver last started.</p>
+  <h2 class="section-title">Receiver</h2>
+  <section class="panel stack">
+    <dl class="facts" id="receiverFacts"></dl>
+    <p class="notice" id="cloudNotice"></p>
+    <button type="button" class="ghost" id="receiverRefreshButton">Refresh</button>
+  </section>
+  <button id="benchTab" class="link" type="button">Bench probes (for development)</button>
+</section>

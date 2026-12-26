@@ -37,6 +37,5 @@ Generated outputs are written to:
 
 - `arduino/Treebeard_ESP32_Display_Runtime/plant_sprites.h`
 - `arduino/Treebeard_ESP32_Display_Runtime/PlantSpriteCatalog.h`
-- `arduino/Treebeard_ESP32_Display_Runtime/MobileAppPage.h` art picker options and previews
+- `ui/phone_page/scripts/plant_art.js`, the phone page's picture list
 - `generated/plant_sprites/previews/`
-- `generated/plant_sprites/mobile_art_catalog_snippet.js`

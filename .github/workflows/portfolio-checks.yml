@@ -54,7 +54,7 @@ jobs:
           node DisplayCenter/tests/verify_quiet_hours.mjs
           node DisplayCenter/tests/verify_receiver_cloud_recovery.mjs
           node DisplayCenter/tests/verify_receiver_moisture_filter.mjs
-          python DisplayCenter/scripts/gzip_mobile_page.py --check
+          python DisplayCenter/scripts/build_phone_page.py --check
       - name: Check cloud migrations and History sampling
         run: |
           node cloud/tests/verify_supabase_migrations.mjs

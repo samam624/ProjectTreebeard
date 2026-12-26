@@ -8,8 +8,7 @@ runs, read [fleet.json](../MSV3/fleet.json), not this file.
 
 ## Order
 
-1. Small fixes (F).
-2. Larger changes, after the parents' unit has run for a while (R).
+The larger changes are done. What is left needs someone at the hardware.
 
 The parents have had their receiver and boards 2 and 4 since 2026-12-25. They are not set up yet and are treated as working until
 then (H).
@@ -29,12 +28,6 @@ Several sessions share this checkout. Before moving a file, check that nobody ha
 | ID | What | Where | Done when |
 | --- | --- | --- | --- |
 | F5 | Stripes roll across the older receiver's dimmed screen, still there on 2026-12-25. The parents' unit has the same R8 value on paper and was clean at 10 %, so suspect this unit's power supply or its own parts first | [Earlier tests](../DisplayCenter/docs/DISPLAY_TOUCH_BRIGHTNESS_IMPLEMENTATION.md). Next: run it from the other receiver's supply and cable | No stripes at 10 %. Then remove the temporary `/backlight-probe` and `/backlight-test` pages |
-
-### R. Larger changes
-
-| ID | What | Why |
-| --- | --- | --- |
-| R5 | Make `DisplayCenter/ui/` the source of the phone page | The page is 3,000 lines inside a C++ header, and the hosted copy is cut out of it by text markers |
 
 ## Target layout
 
@@ -121,6 +114,9 @@ hardware, a signing key or a live cloud account and should stay manual.
 
 ## Done
 
+- 2026-12-25: the phone page is edited in [ui/phone_page](../DisplayCenter/ui/phone_page/README.md), one file per view. The receiver's
+  headers and the hosted pages are both built from those files. In a browser, on the same recorded data, the old and new pages show the
+  same thing on all 35 screens tried. Not on a receiver yet, and the hosted copy is not deployed.
 - 2026-12-25: the receiver's 12,600-line sketch is about 700 lines. The rest is in
   [modules by subject](../DisplayCenter/docs/RECEIVER_MODULES.md). The compiled functions are the same as before the split, except the
   packet reader below. On the main receiver since 22:17 (`sketch-split-v1`), not on the parents'.

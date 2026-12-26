@@ -73,7 +73,8 @@ modules, `setup()` and `loop()`, plus a bare start-up mode for testing a new boa
 | [`BootDiagnostics`](../arduino/Treebeard_ESP32_Display_Runtime/src/BootDiagnostics.h) | Why it last restarted, the start-up watchdog, the lowest memory seen |
 | [`SerialCommands`](../arduino/Treebeard_ESP32_Display_Runtime/src/SerialCommands.h) | Commands typed on the USB port |
 
-The art, the fonts and the phone page are the other headers in the sketch folder.
+The art, the fonts and the phone page are the other headers in the sketch folder. The phone page is built from
+[ui/phone_page](../ui/phone_page/README.md).
 
 ## Adding or changing a module
 

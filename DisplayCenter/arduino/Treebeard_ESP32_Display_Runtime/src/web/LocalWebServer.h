@@ -40,7 +40,7 @@ bool isAdminActionAllowed()
 // the whole page is on the wire: 227 KB raw held the display 0.5 s on a good link and 5-10 s on a
 // slow one, on every refresh (2026-12-16). Now: gzip (74 KB) when the browser takes it, and an
 // ETag so a refresh revalidates with a 304 and no body. The compressed copy is generated
-// (scripts/gzip_mobile_page.py) and served only if it was made from this build's page source.
+// (scripts/build_phone_page.py) and served only if it was made from this build's page source.
 static String mobileAppEtag;
 static bool mobileAppGzipFresh = false;
 
@@ -60,7 +60,7 @@ static void prepareMobileAppPage()
   mobileAppEtag = tag;
   mobileAppGzipFresh = fnv == TREEBEARD_MOBILE_APP_GZ_SOURCE_FNV && len == TREEBEARD_MOBILE_APP_GZ_SOURCE_LEN;
   Serial.printf("[Treebeard web] phone page %u bytes, gzip %s (%u bytes), etag %s\n", (unsigned)len,
-                mobileAppGzipFresh ? "on" : "STALE - serving raw; run scripts/gzip_mobile_page.py",
+                mobileAppGzipFresh ? "on" : "STALE - serving raw; run scripts/build_phone_page.py",
                 (unsigned)TREEBEARD_MOBILE_APP_GZ_LEN, tag);
 }
 
@@ -504,7 +504,7 @@ void setupServer()
 
   // Nudges the ~10-minute autocal poll cadence (runCloudAutoCalPull) to run again in
   // ~10s instead of waiting out the rest of the interval. Used by the local app right
-  // after a successful calibration reset - resetSensorCalibration() in MobileAppPage.h
+  // after a successful calibration reset - resetSensorCalibration() in the phone page (setup_plants.js)
   // calls straight through to Supabase, bypassing this receiver entirely, so without this
   // the receiver has no way to know a reset just happened and the physical display/local
   // dashboard would keep showing the stale pre-reset range for up to ~10 minutes. No

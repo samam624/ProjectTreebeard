@@ -1,0 +1,16 @@
+<!-- Bench: MSV3 bring-up probes. A DIFFERENT DATA SOURCE from every other view here. Those read /data, which
+     carries plant sensors only. This reads /bench-data, which carries probes advertising the "MSV3" bench magic,
+     deliberately dropped by the dashboard so a board on a desk can never contribute a reading to a plant's
+     history. Keep the two apart: nothing in this section may read `readings` and nothing elsewhere may read
+     benchProbes. Reached from Diagnostics, not the tab bar (2026-12-24): plant owners have no use for it. -->
+<section id="benchView" class="hidden">
+  <section class="panel stack">
+    <h2 class="chart-title">Bench probes<small id="benchStatus">connecting...</small></h2>
+    <p class="notice">
+      Raw FDC2214 readout for probes running <code>MSV3_Probe_Bringup_Test</code>. These are not plant sensors and
+      never reach history or the cloud. A probe shows continuously only while it is in <code>bench on</code>. An
+      idle one shows for about five seconds a minute.
+    </p>
+  </section>
+  <div id="benchList"></div>
+</section>

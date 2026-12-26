@@ -13,8 +13,9 @@ dashboard.
 | **Write-ups** | [`docs/`](docs/) |
 
 Both dashboard pages are generated, not hand-written: **Plants** (`index.html`) uses the cards of the
-receiver page's own Status tab and **History** (`history.html`) is its History tab, copied out of
-`MobileAppPage.h` by [`scripts/build_dashboard_history.mjs`](scripts/build_dashboard_history.mjs). What only
+receiver page's own Status tab and **History** (`history.html`) is its History tab.
+[`scripts/build_dashboard_history.mjs`](scripts/build_dashboard_history.mjs) builds both from the receiver page's
+[source files](../DisplayCenter/ui/phone_page/README.md). What only
 the hosted app needs, such as connecting a phone, is in [`scripts/dashboard_history/`](scripts/dashboard_history/).
 After changing either, re-run that script (`--check` says whether it is needed). Every Netlify deploy uses
 monthly credits, so test locally and deploy only when the maintainer asks for it:

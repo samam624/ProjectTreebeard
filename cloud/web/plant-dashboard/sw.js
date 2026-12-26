@@ -1,6 +1,6 @@
 // Named by cloud/scripts/build_dashboard_history.mjs after a hash of the whole app, so any change to it replaces
 // every cached file at once.
-const TREEBEARD_CACHE = "display-center-a766327f3f";
+const TREEBEARD_CACHE = "display-center-a33ed96760";
 const TREEBEARD_ASSETS = [
   "/",
   "/index.html",
@@ -22,9 +22,9 @@ const TREEBEARD_ASSETS = [
   "/assets/plant_gifs/color_zigzag_pot.gif",
   // @@GENERATED_ASSETS_BEGIN (written by cloud/scripts/build_dashboard_history.mjs)
   "/history.html",
-  "/assets/history.a766327f3f.css",
-  "/assets/history.a766327f3f.js",
-  "/assets/plants.a766327f3f.js",
+  "/assets/history.a33ed96760.css",
+  "/assets/history.a33ed96760.js",
+  "/assets/plants.a33ed96760.js",
   // @@GENERATED_ASSETS_END
 ];
 

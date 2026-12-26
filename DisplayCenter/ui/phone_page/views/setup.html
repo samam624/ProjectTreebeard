@@ -1,0 +1,102 @@
+<section id="setupView" class="hidden">
+  <form id="configForm" novalidate>
+    <h2 class="section-title" style="margin-top:4px">Plants</h2>
+    <div id="editorList"></div>
+    <button class="ghost" id="addPlantButton" type="button" style="width:100%">Add a plant</button>
+    <label style="margin-top:14px">Name at the top of the display
+      <input id="titleInput" name="title" maxlength="32" autocomplete="off">
+    </label>
+    <div class="save-bar">
+      <p class="notice" id="setupNotice" role="status"></p>
+      <button class="ghost" id="reloadButton" type="button" disabled>Undo</button>
+      <button class="primary" id="saveButton" type="submit" disabled>No changes to save</button>
+    </div>
+  </form>
+
+  <h2 class="section-title">Receiver</h2>
+  <!-- Moved to the top of Setup, and opened, while the receiver has no home WiFi. -->
+  <details class="panel" id="wifiPanel">
+    <summary><span class="panel-title">WiFi<small id="wifiStatusText">Loading</small></span></summary>
+    <div class="stack">
+      <p class="notice" id="wifiHelpText"></p>
+      <label>Network name
+        <input id="wifiSsidInput" maxlength="63" autocomplete="off" autocapitalize="none" spellcheck="false">
+      </label>
+      <label>Password
+        <input id="wifiPasswordInput" type="password" maxlength="95" autocomplete="new-password" autocapitalize="none" spellcheck="false">
+      </label>
+      <label class="switch">Show password
+        <input id="wifiShowPasswordInput" type="checkbox">
+      </label>
+      <label class="switch">Use without home WiFi
+        <input id="wifiLocalOnlyInput" type="checkbox">
+        <span>The receiver keeps its own WiFi, <b class="setup-ssid">the receiver's setup WiFi</b>, and shows your plants there. History and the phone app need home WiFi.</span>
+      </label>
+      <p class="notice" id="wifiNotice" role="status"></p>
+      <div class="row">
+        <button type="button" class="danger" id="wifiForgetButton">Forget WiFi</button>
+        <button type="button" class="primary" id="wifiSaveButton">Save and restart</button>
+      </div>
+    </div>
+  </details>
+
+  <details class="panel" id="claimPanel">
+    <summary><span class="panel-title">Phone app<small>Check your plants away from home</small></span></summary>
+    <div class="stack">
+      <p class="notice" id="claimNotice" role="status"></p>
+      <div class="claim-qr hidden" id="claimQrBox">
+        <img id="claimQrImage" alt="QR code that links the phone app to this receiver">
+        <div class="meta" id="claimQrText"></div>
+      </div>
+      <div class="row">
+        <button type="button" class="ghost" id="copyClaimUrlButton">Copy link</button>
+        <button type="button" class="primary" id="openClaimUrlButton">Open app</button>
+      </div>
+      <dl class="facts">
+        <dt>Receiver ID</dt><dd id="receiverIdText">--</dd>
+        <dt>Claim code</dt><dd id="claimCodeText">--</dd>
+      </dl>
+      <div class="row">
+        <button type="button" class="ghost" id="copyReceiverIdButton">Copy ID</button>
+        <button type="button" class="ghost" id="copyClaimCodeButton">Copy code</button>
+      </div>
+    </div>
+  </details>
+
+  <details class="panel" id="soundPanel">
+    <summary><span class="panel-title">Sound<small id="soundStatusText">Loading</small></span></summary>
+    <div class="stack">
+      <label class="switch">Play sounds
+        <input id="soundEnabledInput" type="checkbox">
+        <span>A chime at startup, and a soft one every hour while a plant is overdue for water. Always silent from 8 pm to 10 am.</span>
+      </label>
+      <label>Volume <span id="soundVolumeValue">--</span>
+        <input id="soundVolumeInput" type="range" min="1" max="100" step="1">
+      </label>
+      <div class="row end">
+        <label>Startup sound
+          <select id="soundStartupInput"></select>
+        </label>
+        <button type="button" class="ghost" id="soundPlayStartupButton">Play</button>
+      </div>
+      <div class="row end">
+        <label>Water alert sound
+          <select id="soundWaterInput"></select>
+        </label>
+        <button type="button" class="ghost" id="soundTestButton">Play</button>
+      </div>
+      <p class="notice" id="soundNotice" role="status"></p>
+    </div>
+  </details>
+
+  <details class="panel" id="orientationPanel">
+    <summary><span class="panel-title">Screen<small id="orientationStatusText">Loading</small></span></summary>
+    <div class="stack">
+      <label class="switch">Flip the screen upside down
+        <input id="displayFlippedInput" type="checkbox">
+        <span>For a case that holds the screen the other way up. On the display itself: press and hold, then Flip screen.</span>
+      </label>
+      <p class="notice" id="orientationNotice" role="status"></p>
+    </div>
+  </details>
+</section>

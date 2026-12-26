@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#0e141b">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Display Center">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/app-icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/app-icon.svg">
+  <title>Display Center</title>
+  <style>
+    @@include style.css
+  </style>
+</head>
+<body>
+  <header>
+    <div class="head-row">
+      <h1 id="appTitle">Plant Monitoring Center</h1>
+      <span id="statusText" class="live" role="status">Connecting</span>
+    </div>
+    <nav class="tabs" aria-label="Pages">
+      <button id="statusTab" class="active" type="button" aria-current="page">Status</button>
+      <button id="historyTab" type="button">History</button>
+      <button id="setupTab" type="button">Setup</button>
+      <button id="diagnosticsTab" type="button">Diagnostics</button>
+    </nav>
+  </header>
+  <main>
+    @@include views/status.html
+
+    @@include views/history.html
+
+    @@include views/setup.html
+
+    @@include views/diagnostics.html
+
+    @@include views/bench.html
+  </main>
+
+  <script>
+@@include vendor/qrcode-generator-1.4.4.js
+  </script>
+
+  <script>
+    @@include scripts/plant_art.js
+
+    @@include scripts/shared.js
+
+    @@include scripts/share_token.js
+
+    @@include scripts/status.js
+
+    @@include scripts/diagnostics.js
+
+    @@include scripts/bench.js
+
+    @@include scripts/history_values.js
+
+    @@include scripts/history_chart.js
+
+    @@include scripts/history_page.js
+
+    @@include scripts/setup_receiver.js
+
+    @@include scripts/setup_plants.js
+
+    @@include scripts/start.js
+  </script>
+</body>
+</html>

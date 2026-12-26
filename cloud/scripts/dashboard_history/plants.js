@@ -1,10 +1,9 @@
 // Plants page of the hosted Display Center app (cloud/web/plant-dashboard/index.html).
 //
-// The plant cards are NOT written here. cloud/scripts/build_dashboard_history.mjs copies them, styles and
-// script, out of the receiver's own Status tab
-// (DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/MobileAppPage.h) and inserts the script at the
+// The plant cards are NOT written here. cloud/scripts/build_dashboard_history.mjs takes them, styles and
+// script, from the receiver's own Status tab (DisplayCenter/ui/phone_page) and inserts the script at the
 // @@RECEIVER_STATUS@@ line below, so the phone app and the receiver can never say different things about
-// a plant. Change a card in MobileAppPage.h, then re-run the generator.
+// a plant. Change a card there, then re-run the generator.
 //
 // This file supplies the rest: connecting a phone to a household, reading its snapshots, and the age of a
 // snapshot, which the receiver's own page never has to think about.

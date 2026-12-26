@@ -1,16 +1,16 @@
 #!/usr/bin/env node
 // Builds the hosted app (cloud/web/plant-dashboard: index.html is Plants, history.html is History) from the
-// receiver's own Status and History tabs, so there is ONE implementation of each: the one in
-// DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/MobileAppPage.h.
+// receiver's own phone page, DisplayCenter/ui/phone_page, so there is ONE implementation of each card and chart.
 //
 //   node cloud/scripts/build_dashboard_history.mjs          write both pages and their assets
 //   node cloud/scripts/build_dashboard_history.mjs --check  exit 1 if they are out of date
 //
-// It copies, unchanged: the receiver page's stylesheet, its <section id="historyView"> markup, its
-// History script (niceHistoryStep() through loadHistoryInner()) and the History event wiring. The two
-// receiver-only token functions are dropped; cloud/scripts/dashboard_history/host.js supplies the
-// rest (household token, receiver id, card config). For Plants it copies the Status tab's script (what a card
-// says, and renderStatus()); dashboard_history/plants.js supplies connecting a phone and reading snapshots.
+// It takes these files whole:
+//   both pages  style.css
+//   History     views/history.html, scripts/history_values.js, history_chart.js and history_page.js
+//   Plants      scripts/status.js
+// What the rest of the receiver's page gives them (the household token, the receiver id, the card settings) comes
+// from cloud/scripts/dashboard_history/host.js for History and plants.js for Plants.
 // Asset names carry a content hash because Netlify serves /assets/* as immutable. The service worker's
 // cache is named after the same hash, so every change replaces the whole cached app.
 //
@@ -24,7 +24,7 @@ import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, "..", "..");
-const receiverPagePath = join(repoRoot, "DisplayCenter", "arduino", "Treebeard_ESP32_Display_Runtime", "MobileAppPage.h");
+const phonePageRoot = join(repoRoot, "DisplayCenter", "ui", "phone_page");
 const dashboardRoot = join(repoRoot, "cloud", "web", "plant-dashboard");
 const sourceRoot = join(here, "dashboard_history");
 const checkOnly = process.argv.includes("--check");
@@ -50,71 +50,48 @@ function slice(text, start, end, what) {
   return text.slice(from, to);
 }
 
-const receiverSource = lf(readFileSync(receiverPagePath, "utf8"));
-const page = slice(receiverSource, 'const char TREEBEARD_MOBILE_APP_HTML[] PROGMEM = R"rawliteral(', ')rawliteral";', "receiver page");
+const phonePage = (name) => lf(readFileSync(join(phonePageRoot, name), "utf8"));
+const elementIds = (script) => [...script.matchAll(/\$\(\s*["'`]([A-Za-z0-9_-]+)["'`]\s*\)/g)].map((m) => m[1]);
+const between = (source, code) =>
+  `// ---- BEGIN ${source}, from DisplayCenter/ui/phone_page (edit it there) ----\n${code}// ---- END ${source} ----`;
 
-// 1. Stylesheet: the receiver page's whole <style> block.
-const css = slice(page, "  <style>\n", "\n  </style>", "stylesheet").replace("  <style>\n", "") + "\n";
+const css = phonePage("style.css");
 
-// 2. Markup: the History view, shown (the receiver hides it behind its own tab bar).
-const sectionOpen = '    <section id="historyView" class="hidden">';
-let section = slice(page, sectionOpen, "\n    </section>\n", "History markup") + "\n    </section>";
-section = section.replace(sectionOpen, '    <section id="historyView">');
+// The History view, shown: the receiver hides it behind its own tab bar.
+const sectionOpen = '<section id="historyView" class="hidden">';
+const historyView = phonePage("views/history.html");
+onlyIndex(historyView, sectionOpen, "views/history.html");
+const section = historyView.replace(sectionOpen, '<section id="historyView">').replace(/\n$/, "");
 
-// 3. Script: the History helpers and loader, minus the receiver's own token minting.
-let core = slice(page, "    function niceHistoryStep(", "    // Forces one sensor's learned range back", "History script");
-const tokenBlock = slice(core, "    function shareTokenStorageKey() {", "    async function fetchHistoryPage(", "receiver token functions");
-const tokenFunctions = [...tokenBlock.matchAll(/^    (?:async )?function (\w+)\(/gm)].map((m) => m[1]).sort();
-if (tokenFunctions.join(",") !== "getOrMintShareToken,shareTokenStorageKey") {
-  fail(`the block dropped for the receiver's token functions now defines ${tokenFunctions.join(", ")}; update this generator`);
-}
-core = core.replace(tokenBlock, "");
-if (!core.includes("async function loadHistoryInner(")) fail("History script no longer contains loadHistoryInner()");
+const historyFiles = ["history_values.js", "history_chart.js", "history_page.js"];
+const historyScript = historyFiles.map((name) => phonePage("scripts/" + name)).join("\n");
 
-// 4. Wiring: the receiver's History event listeners, from its init block.
-const wiringStart = '    $("historySensorSelect").addEventListener("change", loadHistory);';
-const wiringEndLine = '    $("historyBatteryMvButton").addEventListener("click", () => setBatteryHistoryUnit("mv"));';
-const wiring = slice(page, wiringStart, wiringEndLine, "History wiring") + wiringEndLine + "\n";
-
-// 5. Plants: the Status tab's script, from what a percent means to the finished cards.
-const statusCore =
-  slice(page, "    const pct = (value, dry, wet) => {", "    const labelFor = ", "status percent helpers") +
-  slice(page, "    function setHtml(element, html) {", "    // ====", "setHtml") +
-  slice(page, "    function wateredAgoText(", "    function renderDiagnostics() {", "Status script");
-const statusIds = [...statusCore.matchAll(/\$\(\s*["'`]([A-Za-z0-9_-]+)["'`]\s*\)/g)].map((m) => m[1]);
-const unknownStatusIds = statusIds.filter((id) => !["statusGrid", "statusSummary"].includes(id));
-if (unknownStatusIds.length) fail(`the Status script uses elements that plants.js does not supply: ${unknownStatusIds.join(", ")}`);
-if (/fetch\(/.test(statusCore)) fail("the Status script now fetches something; plants.js draws from the cloud snapshot only");
+const statusScript = phonePage("scripts/status.js");
+const unknownStatusIds = elementIds(statusScript).filter((id) => !["statusGrid", "statusSummary"].includes(id));
+if (unknownStatusIds.length) fail(`status.js uses elements that plants.js does not supply: ${unknownStatusIds.join(", ")}`);
+if (/fetch\(/.test(statusScript)) fail("status.js now fetches something; plants.js draws from the cloud snapshot only");
 const plantsTemplate = lf(readFileSync(join(sourceRoot, "plants.template.html"), "utf8"));
 const plantsHost = lf(readFileSync(join(sourceRoot, "plants.js"), "utf8"));
 const plantsMarker = "  // @@RECEIVER_STATUS@@\n";
 onlyIndex(plantsHost, plantsMarker, "plants.js");
-const plantsJs = plantsHost.replace(plantsMarker, () =>
-  "    // ---- BEGIN copied from MobileAppPage.h by cloud/scripts/build_dashboard_history.mjs (edit it there) ----\n" +
-  statusCore +
-  "    // ---- END copied from MobileAppPage.h ----\n");
+const plantsJs = plantsHost.replace(plantsMarker, () => between("scripts/status.js", statusScript) + "\n");
 const plantsPageIds = new Set([...plantsTemplate.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]));
 const missingOnPlants = [...plantsHost.matchAll(/byId\("([^"]+)"\)/g)].map((m) => m[1]).filter((id) => !plantsPageIds.has(id));
 if (missingOnPlants.length) fail(`plants.js uses element ids that are not on the Plants page: ${missingOnPlants.join(", ")}`);
 
-// Every element the copied script touches must exist on the generated page.
+// Every element the History files touch must exist on the generated page.
 const template = lf(readFileSync(join(sourceRoot, "history.template.html"), "utf8"));
 const host = lf(readFileSync(join(sourceRoot, "host.js"), "utf8"));
 const pageIds = new Set([...(section + template).matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]));
-const usedIds = new Set([...(core + wiring).matchAll(/\$\(\s*["'`]([A-Za-z0-9_-]+)["'`]\s*\)/g)].map((m) => m[1]));
-const missing = [...usedIds].filter((id) => !pageIds.has(id));
+const missing = [...new Set(elementIds(historyScript))].filter((id) => !pageIds.has(id));
 if (missing.length) fail(`the History script uses element ids that are not on the History page: ${missing.join(", ")}`);
-// The copied script may only reach the receiver's local server through the names host.js replaces.
-const localFetch = (core + wiring).match(/fetch\(\s*["'`]\/[^"'`]*/g);
-if (localFetch) fail(`the History script now fetches from the receiver itself: ${localFetch.join(", ")}`);
+// They may only reach the receiver's local server through the names host.js replaces.
+const localFetch = historyScript.match(/fetch\(\s*["'`]\/[^"'`]*/g);
+if (localFetch) fail(`the History files now fetch from the receiver itself: ${localFetch.join(", ")}`);
 
 const hostMarker = "// @@RECEIVER_HISTORY@@";
 onlyIndex(host, hostMarker, "host.js");
-const generated =
-  "// ---- BEGIN copied from MobileAppPage.h by cloud/scripts/build_dashboard_history.mjs (edit it there) ----\n" +
-  core + "\n" + wiring +
-  "// ---- END copied from MobileAppPage.h ----";
-const js = host.replace(hostMarker, () => generated);
+const js = host.replace(hostMarker, () => between(historyFiles.map((name) => "scripts/" + name).join(", "), historyScript));
 
 const rev = createHash("sha256").update(css).update("\0").update(section).update("\0").update(js).update("\0").update(template)
   .update("\0").update(plantsTemplate).update("\0").update(plantsJs)
@@ -122,7 +99,7 @@ const rev = createHash("sha256").update(css).update("\0").update(section).update
 const html = template.replaceAll("@@REV@@", rev).replace("@@HISTORY_SECTION@@", () => section);
 const plantsHtml = plantsTemplate.replaceAll("@@REV@@", rev);
 
-// 6. Service worker: its cache name and the generated files it precaches. The rest of sw.js is written by hand.
+// Service worker: its cache name and the generated files it precaches. The rest of sw.js is written by hand.
 const swPath = join(dashboardRoot, "sw.js");
 const sw = readFileSync(swPath, "utf8");
 const swBegin = "  // @@GENERATED_ASSETS_BEGIN (written by cloud/scripts/build_dashboard_history.mjs)\n";
@@ -149,10 +126,10 @@ if (checkOnly) {
   // Line endings are ignored: with core.autocrlf a checkout can hold the .html/.css as CRLF.
   const outdated = outputs.filter(([path, text]) => !existsSync(path) || lf(readFileSync(path, "utf8")) !== text).map(([path]) => path);
   if (outdated.length || stale.length) {
-    fail("the hosted app is out of date with MobileAppPage.h or cloud/scripts/dashboard_history. Re-run without --check.\n  " +
+    fail("the hosted app is out of date with DisplayCenter/ui/phone_page or cloud/scripts/dashboard_history. Re-run without --check.\n  " +
       [...outdated, ...stale.map((name) => join(dashboardRoot, "assets", name) + " (stale)")].join("\n  "));
   }
-  console.log(`PASS hosted app matches MobileAppPage.h (rev ${rev})`);
+  console.log(`PASS hosted app matches DisplayCenter/ui/phone_page (rev ${rev})`);
 } else {
   for (const [path, text] of outputs) writeFileSync(path, text);
   for (const name of stale) unlinkSync(join(dashboardRoot, "assets", name));
