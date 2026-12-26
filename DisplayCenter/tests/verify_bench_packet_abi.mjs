@@ -2,7 +2,7 @@
 // and three subsystems:
 //
 //   1. MSV3/arduino/MSV3_Probe_Bringup_Test/MSV3_Probe_Bringup_Test.ino   bleStartAdv()  (writer)
-//   2. DisplayCenter/.../Treebeard_ESP32_Display_Runtime.ino  parseBenchAdvertisement()  (reader)
+//   2. DisplayCenter/.../src/ble/BenchProbes.h  parseBenchAdvertisement()  (reader)
 //   3. scripts/ble_periodic_reader.py                        parse_msv3_manufacturer_data()
 //
 // CLAUDE.md records what happens when a layout like this is changed on one side only: during the

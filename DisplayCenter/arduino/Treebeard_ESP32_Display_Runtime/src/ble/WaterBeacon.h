@@ -1,6 +1,6 @@
 // The WATER NOW answer the receiver broadcasts for MSV4 probes, so a probe can blink its own LED
 // (2026-12-12). Only the packet is here, as plain C++ so the host test compiles it together with
-// the probe's reader; when it is sent is in the .ino, at serviceWaterBeacon().
+// the probe's reader; when it is sent is in Beacons.h, at serviceWaterBeacon().
 //
 // THE PACKET IS AN ABI with MSV4/arduino/MSV4_Moisture_BLE_Sleep/WaterStatus.h, whose header comment
 // has the layout. Change one side, change the other; MSV4/tests/test_msv4_water_blink.py checks it.

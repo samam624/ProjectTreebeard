@@ -39,7 +39,7 @@ MSV3_MAGIC = b"MSV3"  # MSV3_Probe_Bringup_Test.ino's blecycle/blestart/bench --
                        # BLE section comment).
 # Bench packet ABI. The authoritative layout is the comment above bleStartAdv() in
 # MSV3_Probe_Bringup_Test.ino; the other two decoders are that sketch itself and
-# Treebeard_ESP32_Display_Runtime.ino's parseBenchAdvertisement(). Change one, change all three.
+# DisplayCenter's src/ble/BenchProbes.h parseBenchAdvertisement(). Change one, change all three.
 #
 # NOTE ON OFFSETS: bleak strips the 2-byte company ID before handing over manufacturer_data, so
 # every index here is the firmware's mfg[] index MINUS 2. mfg[16] (flags) is payload[14].

@@ -9,7 +9,8 @@
 // Plain C++ with no Arduino dependency: MSV4/tests/test_msv4_water_blink.py compiles exactly this
 // file on the host, together with the receiver's writer.
 //
-// THE PACKET IS AN ABI with DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/WaterBeacon.h.
+// THE PACKET IS AN ABI with DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/
+// src/ble/WaterBeacon.h.
 // Change one side, change the other. Manufacturer data of a non-connectable advertisement:
 //   [0-1]  company ID 0xFFFF, LE
 //   [2-5]  magic "TBWS" (Treebeard water status), distinct from "MSV2", "MSV3" and "TBCM"

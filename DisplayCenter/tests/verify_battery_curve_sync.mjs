@@ -1,5 +1,5 @@
 // The browser History-chart port (MobileAppPage.h) hand-transcribes the firmware's
-// LiPo voltage->percent curve (Treebeard_ESP32_Display_Runtime.ino), with only a code comment
+// LiPo voltage->percent curve (src/ble/ReadingCalibration.h), with only a code comment
 // ("keep in sync") enforcing agreement. This script makes a divergence a build-time failure
 // instead of a silently wrong History chart. Battery percentage intentionally uses measured
 // voltage directly; raw charging state remains diagnostic-only.

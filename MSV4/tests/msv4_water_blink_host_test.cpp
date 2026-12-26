@@ -1,7 +1,7 @@
 // Host test for the WATER NOW beacon: the probe's reader (WaterStatus.h) against the receiver's
 // writer (WaterBeacon.h), both compiled exactly as shipped. Run by test_msv4_water_blink.py.
 #include "../arduino/MSV4_Moisture_BLE_Sleep/WaterStatus.h"
-#include "../../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/WaterBeacon.h"
+#include "../../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/ble/WaterBeacon.h"
 #include <cstdio>
 #include <cstdlib>
 #include <random>

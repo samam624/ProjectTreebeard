@@ -34,7 +34,7 @@ Several sessions share this checkout. Before moving a file, check that nobody ha
 
 | ID | What | Why |
 | --- | --- | --- |
-| R4 | Split the 12,600-line receiver sketch into [the modules below](#receiver-modules-r4). `watering/` is out | One file held everything, so a change to one part meant reading all of it |
+| R4 | Split the 12,600-line receiver sketch into [the modules below](#receiver-modules-r4). `watering/`, `ble/` and `SensorStore` are out | One file held everything, so a change to one part meant reading all of it |
 | R5 | Make `DisplayCenter/ui/` the source of the phone page | The page is 3,000 lines inside a C++ header, and the hosted copy is cut out of it by text markers |
 
 ## Target layout
@@ -113,14 +113,18 @@ function with the build before it. A module that is out has a link:
 | Module | Owns |
 | --- | --- |
 | [`watering/`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/watering) | Hourly record, soil or air, watering detection, water left, days timer, the final verdict |
-| `BleReceiver` | Scanning, decoding, dropping duplicates |
-| `SensorStore` | Latest readings and how fresh they are |
-| `WaterBeacon` | Sending the watering state back to the probes |
+| [`SensorStore`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/SensorStore.h) | Latest readings and how fresh they are |
+| [`ble/BleReceiver`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/ble/BleReceiver.h) | Scanning, decoding, dropping duplicates |
+| [`ble/ProbePacket`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/ble/ProbePacket.h), [`ReadingCalibration`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/ble/ReadingCalibration.h) | What each probe sends, and turning it into moisture and battery percent |
+| [`ble/Beacons`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/ble/Beacons.h) | Sending the watering state back to the probes, bench commands, the signal-strength beacon |
+| [`ble/BenchProbes`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/ble/BenchProbes.h) | Boards on a bench: shown on the Bench page, never a plant's record |
 | `HistoryStore` | Upload queue and saving to flash |
 | `CloudClient` | Uploads, settings from the cloud, recovery |
 | `CardRenderer` | Screen layout and painting (`CardUi.h` is the start of this) |
 | `LocalWebServer` | Phone page, setup and diagnostics |
 | `SoundController` | Alerts and quiet hours |
+| `TemperatureCompensation` | The MSV3 probes' learned temperature correction |
+| `TouchInput` | Taps, holds and the brightness window |
 | `WifiProvisioning` | First setup and reconnecting |
 
 ### Rules for a move

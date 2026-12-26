@@ -1,7 +1,7 @@
 // The MSV4 production advertisement is an ABI shared by five readers in four subsystems:
 //
 //   1. MSV4/arduino/MSV4_Moisture_BLE_Sleep/MSV4_Moisture_BLE_Sleep.ino   startAdv()   (writer)
-//   2. DisplayCenter/.../Treebeard_ESP32_Display_Runtime.ino   onResult()              (reader)
+//   2. DisplayCenter/.../src/ble/BleReceiver.h                    onResult()              (reader)
 //   3. MSV4/scripts/msv4_adv_scan.py                           decode()                (reader)
 //   4. cloud/supabase/functions/receiver-snapshot/msv3-diagnostics.ts   (stores it)
 //   5. DisplayCenter/.../MobileAppPage.h                       History page            (reader)

@@ -61,7 +61,8 @@ def main() -> int:
             "if (longWindow) waterService(vbatOk, vbatMv);", "sleepToNextWake(")
 
     receiver = text("DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/Treebeard_ESP32_Display_Runtime.ino")
-    answer = receiver.split("bool waterNowAnswer(", 1)[1].split("\n}", 1)[0]
+    beacons = text("DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/ble/Beacons.h")
+    answer = beacons.split("bool waterNowAnswer(", 1)[1].split("\n}", 1)[0]
     ordered(answer, "waterNowAnswer", "!reading.msv4", "moistureStale(&reading)", "!learned.ready", "!learned.region",
             "waterVerdict(learned.verdict, reading.moisture,", "!= WaterVerdict::Ok")
     ordered(receiver.split("void loop()", 1)[1], "receiver loop", "serviceBenchCommandBroadcast();",
