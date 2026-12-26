@@ -7,6 +7,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { readSketch } from "./sketch.mjs";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
 const msys = "C:/msys64/ucrt64/bin";
@@ -34,7 +35,7 @@ try {
   rmSync(work, { recursive: true, force: true });
 }
 
-const ino = readFileSync(join(here, "../arduino/Treebeard_ESP32_Display_Runtime/Treebeard_ESP32_Display_Runtime.ino"), "utf8").replace(/\r\n/g, "\n").replace(/[ \t]*\/\/.*$/gm, "");
+const ino = readSketch().replace(/[ \t]*\/\/.*$/gm, "");
 const body = (name) => {
   const at = ino.indexOf(`\n${name}(`);
   assert.ok(at >= 0, `${name} is missing`);

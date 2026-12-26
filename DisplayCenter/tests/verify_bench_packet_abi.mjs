@@ -19,6 +19,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { readSketch } from "./sketch.mjs";
 
 const displayCenterRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const repoRoot = resolve(displayCenterRoot, "..");
@@ -26,10 +27,7 @@ const repoRoot = resolve(displayCenterRoot, "..");
 const probe = await readFile(join(
   repoRoot, "MSV3", "arduino", "MSV3_Probe_Bringup_Test", "MSV3_Probe_Bringup_Test.ino",
 ), "utf8");
-const receiver = await readFile(join(
-  displayCenterRoot, "arduino", "Treebeard_ESP32_Display_Runtime",
-  "Treebeard_ESP32_Display_Runtime.ino",
-), "utf8");
+const receiver = readSketch();
 const reader = await readFile(join(repoRoot, "scripts", "ble_periodic_reader.py"), "utf8");
 const app = await readFile(join(
   displayCenterRoot, "arduino", "Treebeard_ESP32_Display_Runtime", "MobileAppPage.h",

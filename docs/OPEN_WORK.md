@@ -34,7 +34,7 @@ Several sessions share this checkout. Before moving a file, check that nobody ha
 
 | ID | What | Why |
 | --- | --- | --- |
-| R4 | Split the 12,600-line receiver sketch into the modules below | Start with the watering code and the packet decoder, which already have tests |
+| R4 | Split the 12,600-line receiver sketch into [the modules below](#receiver-modules-r4). `watering/` is out | One file held everything, so a change to one part meant reading all of it |
 | R5 | Make `DisplayCenter/ui/` the source of the phone page | The page is 3,000 lines inside a C++ header, and the hosted copy is cut out of it by text markers |
 
 ## Target layout
@@ -76,7 +76,7 @@ ProjectTreebeard/
 ├── DisplayCenter/             the receiver
 │   ├── arduino/Treebeard_ESP32_Display_Runtime/
 │   │   ├── Treebeard_ESP32_Display_Runtime.ino    start-up and wiring between modules
-│   │   └── src/               NEW, the modules below
+│   │   └── src/               the modules below
 │   ├── ui/                    phone page source
 │   ├── scripts/               build, flash, generate
 │   ├── tests/
@@ -106,11 +106,13 @@ ProjectTreebeard/
 
 ### Receiver modules (R4)
 
-The Arduino build only compiles subfolders that sit under `src/`, so modules go there.
+The Arduino build only compiles subfolders that sit under `src/`, so modules go there. Each is a header the `.ino` includes at the
+place its code came from, so the build is still one program. Code moves unchanged, and the compiled result is compared function by
+function with the build before it. A module that is out has a link:
 
 | Module | Owns |
 | --- | --- |
-| `watering/` | Hourly record, soil or air, watering detection, water left, days timer, the final verdict |
+| [`watering/`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/watering) | Hourly record, soil or air, watering detection, water left, days timer, the final verdict |
 | `BleReceiver` | Scanning, decoding, dropping duplicates |
 | `SensorStore` | Latest readings and how fresh they are |
 | `WaterBeacon` | Sending the watering state back to the probes |

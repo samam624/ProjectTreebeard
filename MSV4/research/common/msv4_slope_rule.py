@@ -1,7 +1,7 @@
 """The previous WATER NOW rule (drying speed, 2026-12-08 to 2026-12-24): builds test data and runs replays.
 
 NOT what the displays run now. MSV4 cards use water left (DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/
-WaterLeft.h, DisplayCenter/docs/MSV4_LOCAL_WATER_LEFT.md). This stays the reference for receiver-snapshot slope.ts,
+src/watering/WaterLeft.h, DisplayCenter/docs/MSV4_LOCAL_WATER_LEFT.md). This stays the reference for receiver-snapshot slope.ts,
 which draws the drying-speed chart and serves receivers from before 2026-12-24.
 
     python MSV4/research/common/msv4_slope_rule.py --export-parity cloud/supabase/functions/receiver-snapshot/fixtures

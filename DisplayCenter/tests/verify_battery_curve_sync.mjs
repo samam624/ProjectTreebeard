@@ -8,12 +8,10 @@ import { readFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
+import { readSketch } from "./sketch.mjs";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const firmware = await readFile(
-  join(repoRoot, "arduino", "Treebeard_ESP32_Display_Runtime", "Treebeard_ESP32_Display_Runtime.ino"),
-  "utf8",
-);
+const firmware = readSketch();
 const mobileApp = await readFile(
   join(repoRoot, "arduino", "Treebeard_ESP32_Display_Runtime", "MobileAppPage.h"),
   "utf8",

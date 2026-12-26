@@ -80,7 +80,7 @@ const received = execFileSync(exe, ["--hours"], { input, env, maxBuffer: 1 << 28
 
 let failed = 0, hours = 0, waterings = 0;
 // The air Cd of a probe without one of its own must be the same number on both sides.
-const header = readFileSync(join(here, "../arduino/Treebeard_ESP32_Display_Runtime/Msv4Soil.h"), "utf8");
+const header = readFileSync(join(here, "../arduino/Treebeard_ESP32_Display_Runtime/src/watering/Msv4Soil.h"), "utf8");
 if (Number(header.match(/DEFAULT_AIR_CD_PF = ([\d.]+);/)?.[1]) !== DEFAULT_AIR_CD_PF) { failed++; console.log("FAIL: DEFAULT_AIR_CD_PF differs"); }
 cases.forEach((c, k) => {
   const run = runBalance(c.rows, c.air), cloud = waterLeftOfRun(run);

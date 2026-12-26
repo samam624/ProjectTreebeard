@@ -7,10 +7,11 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { readSketch } from "./sketch.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const sketch = join(here, "../arduino/Treebeard_ESP32_Display_Runtime");
-const ino = readFileSync(join(sketch, "Treebeard_ESP32_Display_Runtime.ino"), "utf8").replace(/\r\n/g, "\n");
+const ino = readSketch();
 
 function block(signature, end = "\n}\n") {
   const start = ino.indexOf(`${signature}\n{`);
@@ -29,11 +30,11 @@ const functionSignature = (name) => {
 };
 
 const parts = [
-  ...["BATTERY_UNKNOWN", "MAX_ART_SLOTS", "MAX_SENSOR_ID", "DETAIL_FULL_RESYNC_MS", "CARD_FIELD_COUNT", "MOISTURE_WATER_LINE_PERCENT",
-    "MOISTURE_DANGER_PERCENT", "MOISTURE_BAR_NEGATIVE_WIDTH_PERCENT", "MSV4_RSOIL_DECIOHM_MAX"].map(constant),
+  ...["BATTERY_UNKNOWN", "MAX_ART_SLOTS", "MAX_SENSOR_ID", "DETAIL_FULL_RESYNC_MS", "CARD_FIELD_COUNT", "MSV4_RSOIL_DECIOHM_MAX"].map(constant),
+  '#include "src/watering/WaterVerdict.h"\nbool copyAutoCalState(uint8_t sensorId, AutoCalState& destination);',
   block("struct PlantArtSlot", "\n};\n"),
   block("struct DashboardGrid", "\n};\n"),
-  ...["clampInt", "gridForCardCount", "moisturePercent", "moistureStale", "refreshSlotMoistureBounds", "waterVerdict", "batteryHealthColor"]
+  ...["clampInt", "gridForCardCount", "moistureStale", "refreshSlotMoistureBounds", "batteryHealthColor"]
     .map((name) => block(functionSignature(name))),
 ].join("\n");
 

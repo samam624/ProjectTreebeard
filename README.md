@@ -255,7 +255,7 @@ capacitance readings to estimate water left. It learns a wet reference from sett
 after watering. A reading of 100% represents that pot's wet level. The default WATER NOW line
 is 10%. An alert becomes OVERDUE after 48 hours and clears on a detected watering or when
 the estimate rises at least ten percentage points above the line.
-[Receiver code](DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/WaterLeft.h) and
+[Receiver code](DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/watering/WaterLeft.h) and
 [History calculation](cloud/supabase/functions/plant-dashboard/water-left-history.ts)
 
 **Moving a probe to a new pot.** Start the receiver and verify that it hears the probe. Place

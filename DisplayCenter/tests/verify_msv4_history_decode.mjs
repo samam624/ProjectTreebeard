@@ -99,7 +99,7 @@ assert.match(page, /lastHistoryRows = rows;\s*lastHistorySensor = Number\(sensor
 const lineSource = page.slice(page.indexOf("const DEFAULT_REMINDER_LINE"), page.indexOf("function renderWaterLeftHistory"));
 const lineFor = (cards, sensor = 12) => new Function("config", lineSource + "return reminderLineFor;")({ cards })(sensor);
 const waterLeftHeader = await readFile(join(
-  displayCenterRoot, "arduino", "Treebeard_ESP32_Display_Runtime", "WaterLeft.h"), "utf8");
+  displayCenterRoot, "arduino", "Treebeard_ESP32_Display_Runtime", "src", "watering", "WaterLeft.h"), "utf8");
 assert.equal(lineFor([{ sensor: 12, moisture: { auto: true } }]), Number(waterLeftHeader.match(/DEFAULT_LINE = (\d+);/)[1]),
   "History must draw the reminder at the receiver's own default (WaterLeft.h).");
 assert.equal(lineFor([]), 10);
@@ -129,7 +129,7 @@ assert.doesNotMatch(page, /EXPERIMENTAL|\(experimental|msv4SoilCoupledPf|Relativ
 
 // The help under the resistance chart quotes both corrections.
 const waterLeft = await readFile(join(
-  displayCenterRoot, "arduino", "Treebeard_ESP32_Display_Runtime", "WaterLeft.h",
+  displayCenterRoot, "arduino", "Treebeard_ESP32_Display_Runtime", "src", "watering", "WaterLeft.h",
 ), "utf8");
 const percentPerC = (value) => Number((100 * Number(value)).toFixed(2));
 assert.ok(page.includes(`takes that out at ${percentPerC(page.match(/const MSV4_EC_TEMPCO_PER_C = ([\d.]+);/)?.[1])}% per °C`));

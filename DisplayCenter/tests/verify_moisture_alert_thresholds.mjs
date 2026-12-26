@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { readSketch } from "./sketch.mjs";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 // This script checks firmware (here in DisplayCenter) against the web client, which lives in the
@@ -9,7 +10,7 @@ const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 // else this file reads.
 const cloudRoot = resolve(repoRoot, "..", "cloud");
 
-const firmware = await readFile(join(repoRoot, "arduino", "Treebeard_ESP32_Display_Runtime", "Treebeard_ESP32_Display_Runtime.ino"), "utf8");
+const firmware = readSketch();
 const cardUi = (await readFile(join(repoRoot, "arduino", "Treebeard_ESP32_Display_Runtime", "CardUi.h"), "utf8")).replace(/\r\n/g, "\n");
 const localApp = await readFile(join(repoRoot, "arduino", "Treebeard_ESP32_Display_Runtime", "MobileAppPage.h"), "utf8");
 const dashboardHtml = await readFile(join(cloudRoot, "web", "plant-dashboard", "index.html"), "utf8");

@@ -25,6 +25,7 @@ inline int64_t fakeUptimeUs = 0;
 inline int64_t esp_timer_get_time() { return fakeUptimeUs; }
 inline uint32_t millis() { return (uint32_t)(fakeUptimeUs / 1000); }
 template <class A, class B> inline auto max(A a, B b) -> decltype(a + b) { return a > b ? a : b; }
+template <class A, class B> inline auto min(A a, B b) -> decltype(a + b) { return a < b ? a : b; }
 
 // ---- FreeRTOS / heap
 typedef int portMUX_TYPE;
@@ -130,24 +131,6 @@ const uint32_t MSV4_RSOIL_MASK = 0x00FFFFFFUL;
 static inline uint16_t msv4CmDeciPf(uint32_t packed) { return (uint16_t)(packed & 0xFFFFUL); }
 static inline uint16_t msv4CdCentiPf(uint32_t packed) { return (uint16_t)(packed >> 16); }
 
-enum class WaterVerdict : uint8_t { None, Ok, WaterNow, Overdue };
-struct AutoCalState
-{
-  bool ready = false;
-  WaterVerdict verdict = WaterVerdict::None;
-  int16_t waterLeft = -1;
-  int dryBound = 0;
-  int wetBound = 0;
-  float daysSinceLastWatering = -1.0f;
-  double lastWateredAtMs = -1.0;
-  uint32_t pulledAtMillis = 0;
-  bool dryBoundTrendingLower = false;
-  bool uncertain = false;
-  bool outOfSoil = false;
-  bool soonerThanUsual = false;
-  bool region = false;
-};
-
 struct SensorReading
 {
   uint32_t wake = 0;
@@ -166,8 +149,7 @@ struct SensorReading
 inline portMUX_TYPE historyQueueMux = 0;
 // 2026-12-15: each plant's water-now line from its card (the sketch's cacheTemperatureCompensationModes)
 inline portMUX_TYPE temperatureCompensationMux = 0;
-inline uint8_t cardWaterLinePercent[MAX_SENSOR_ID + 1] = {};
-inline uint8_t cardWaterDays[MAX_SENSOR_ID + 1] = {};   // 2026-12-17 watering timer
+#include "../arduino/Treebeard_ESP32_Display_Runtime/src/watering/WaterVerdict.h"
 inline uint64_t cloudTimeAnchorEpochMs = 0;
 inline uint32_t cloudTimeAnchorMillis = 0;
 inline volatile bool sensorDataDirty = false;

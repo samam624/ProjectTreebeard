@@ -10,6 +10,8 @@
 #define TREEBEARD_ENABLE_WIFI 1
 #define portENTER_CRITICAL(lock) (void)(lock)
 #define portEXIT_CRITICAL(lock) (void)(lock)
+typedef int portMUX_TYPE;
+#define portMUX_INITIALIZER_UNLOCKED 0
 int temperatureCompensationMux = 0;
 uint32_t clockMs = 400000000UL;
 uint32_t millis() { return clockMs; }
@@ -52,28 +54,16 @@ struct SensorReading
   int rssi = 0;
   int16_t rawBoardTempQuarterC = 0;
 };
-enum class WaterVerdict : uint8_t { None, Ok, WaterNow, Overdue };
-struct AutoCalState
-{
-  WaterVerdict verdict = WaterVerdict::None;
-  int16_t waterLeft = -1;
-  bool ready = false, region = false, uncertain = false, outOfSoil = false, soonerThanUsual = false;
-  int dryBound = 0, wetBound = 0;
-  float daysSinceLastWatering = -1.0f;
-  uint32_t pulledAtMillis = 0;
-};
 namespace water_left { inline int threshold(int line) { return line ? std::max(5, std::min(60, line)) : 10; } }
 struct IPAddress { uint8_t part[4]; uint8_t operator[](int i) const { return part[i]; } };
 IPAddress currentIpAddress() { return {{10, 0, 0, 35}}; }
 bool wifiSetupPortalActive = false, wifiStationDesired = true, wifiStationConnected = true;
 SensorReading sensors[17];
-AutoCalState autoCal[17];
-uint8_t cardWaterDays[17] = {}, cardWaterLinePercent[17] = {};
 uint32_t staleSeconds = 3900;
 bool copySensorReading(uint8_t id, SensorReading& out) { if (id == 0 || id > 16) return false; out = sensors[id]; return true; }
-bool copyAutoCalState(uint8_t id, AutoCalState& out) { if (id == 0 || id > 16) return false; out = autoCal[id]; return true; }
 
-#include "sketch_parts.h"
+#include "sketch_parts.h"   // brings in the real src/watering/WaterVerdict.h
+bool copyAutoCalState(uint8_t id, AutoCalState& out) { if (id == 0 || id > 16) return false; out = autoCal[id]; return true; }
 PlantArtSlot artSlots[MAX_ART_SLOTS];
 uint8_t artSlotCount = 0;
 #include "CardUi.h"

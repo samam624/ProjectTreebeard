@@ -15,7 +15,7 @@
 //   - a save cut short (power cut before the rename, or a failed rename) does not lose the record.
 // Build and run: node DisplayCenter/tests/verify_slope_local.mjs [-v]
 #include "slope_local_host_stubs.h"
-#include "../arduino/Treebeard_ESP32_Display_Runtime/SlopeLocal.h"
+#include "../arduino/Treebeard_ESP32_Display_Runtime/src/watering/SlopeLocal.h"
 
 static int failures = 0;
 #define CHECK(cond, ...) do { if (!(cond)) { failures++; printf("FAIL: " __VA_ARGS__); printf("\n"); } } while (0)

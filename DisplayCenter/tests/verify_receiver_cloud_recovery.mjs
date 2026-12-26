@@ -2,12 +2,10 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { readSketch } from "./sketch.mjs";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const firmware = await readFile(
-  join(repoRoot, "arduino", "Treebeard_ESP32_Display_Runtime", "Treebeard_ESP32_Display_Runtime.ino"),
-  "utf8",
-);
+const firmware = readSketch();
 
 function functionBody(signaturePattern) {
   const definition = new RegExp(`${signaturePattern}\\s*\\{`, "g");

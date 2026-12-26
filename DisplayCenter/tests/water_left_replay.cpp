@@ -2,7 +2,7 @@
 // actual receiver update. Missing observations remain absent.
 // With --hours (verify_water_left.mjs): every hour's start, last watering, 100 % level and water left instead of alerts.
 #include "slope_local_host_stubs.h"
-#include "../arduino/Treebeard_ESP32_Display_Runtime/SlopeLocal.h"
+#include "../arduino/Treebeard_ESP32_Display_Runtime/src/watering/SlopeLocal.h"
 #include <iostream>
 
 int main(int argc, char** argv)

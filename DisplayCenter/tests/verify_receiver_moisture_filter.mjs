@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
+import { readSketch } from "./sketch.mjs";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 // Normalize CRLF -> LF: this Windows checkout's working-tree files are CRLF (git core.autocrlf),
@@ -10,9 +11,7 @@ const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 // between - a stray \r there breaks the match. Normalizing once here, rather than teaching
 // every regex to tolerate \r, keeps this file's other patterns simple and correct regardless
 // of which line-ending convention a given checkout renders.
-const firmware = (
-  await readFile(join(repoRoot, "arduino", "Treebeard_ESP32_Display_Runtime", "Treebeard_ESP32_Display_Runtime.ino"), "utf8")
-).replace(/\r\n/g, "\n");
+const firmware = readSketch();
 const mobileApp = (
   await readFile(join(repoRoot, "arduino", "Treebeard_ESP32_Display_Runtime", "MobileAppPage.h"), "utf8")
 ).replace(/\r\n/g, "\n");

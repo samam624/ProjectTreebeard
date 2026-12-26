@@ -25,8 +25,8 @@ under Setup, plant, Watering reminders:
 - **After moving a probe to another pot**, tap **Learn this pot again**. The receiver cannot tell a new pot from a watering by itself.
 
 Details, limits and test results: [MSV4 soil reminders](../DisplayCenter/docs/MSV4_LOCAL_WATER_LEFT.md). Code:
-[WaterLeft.h](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/WaterLeft.h) and
-[WaterTimer.h](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/WaterTimer.h).
+[WaterLeft.h](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/watering/WaterLeft.h) and
+[WaterTimer.h](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/watering/WaterTimer.h).
 
 **MSV2 and MSV3 probes: the cloud decides.** It learns the watering line from the pot's first waterings and then keeps it fixed until a
 calibration reset. The receiver shows the last answer it got. Code: [region.ts](../cloud/supabase/functions/receiver-snapshot/region.ts).
