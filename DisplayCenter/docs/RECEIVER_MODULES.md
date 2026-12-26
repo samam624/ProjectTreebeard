@@ -2,7 +2,7 @@
 
 What each part of the receiver's firmware does. The sketch,
 [`Treebeard_ESP32_Display_Runtime.ino`](../arduino/Treebeard_ESP32_Display_Runtime/Treebeard_ESP32_Display_Runtime.ino), keeps only the build settings, the list of
-modules, `setup()` and `loop()`.
+modules, `setup()` and `loop()`, plus a bare start-up mode for testing a new board.
 
 ## Probes
 
@@ -83,4 +83,5 @@ The art, the fonts and the phone page are the other headers in the sketch folder
 - Tests read the sketch with its modules put back in, through [`sketch.mjs`](../tests/sketch.mjs), so moving code between modules does
   not break them.
 - To move code without changing it, compile before and after and compare the two function by function. The 2026-12-25 split was
-  checked that way: 1,835 functions and variables, none different apart from the order in which variables are set up at the start.
+  checked that way: 1,835 functions and variables, none different apart from the order in which variables are set up at the start. The
+  packet reader was rewritten in its own commit and has its own test.

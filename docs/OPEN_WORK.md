@@ -75,7 +75,7 @@ ProjectTreebeard/
 ├── DisplayCenter/             the receiver
 │   ├── arduino/Treebeard_ESP32_Display_Runtime/
 │   │   ├── Treebeard_ESP32_Display_Runtime.ino    start-up and wiring between modules
-│   │   └── src/               the modules below
+│   │   └── src/               one module per subject; see DisplayCenter/docs/RECEIVER_MODULES.md
 │   ├── ui/                    phone page source
 │   ├── scripts/               build, flash, generate
 │   ├── tests/
@@ -121,7 +121,7 @@ hardware, a signing key or a live cloud account and should stay manual.
 
 ## Done
 
-- 2026-12-25: the receiver's 12,600-line sketch is 710 lines. The rest is in
+- 2026-12-25: the receiver's 12,600-line sketch is about 700 lines. The rest is in
   [modules by subject](../DisplayCenter/docs/RECEIVER_MODULES.md). The compiled functions are the same as before the split, except the
   packet reader below. Not on a receiver yet.
 - 2026-12-25: the receiver reads probe packets in one place, `ble/PacketDecoder.h`, which a test runs on the PC with packets from every

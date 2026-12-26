@@ -18,9 +18,7 @@ const uint32_t BLE_SCAN_IDLE_MS = 50;
 const uint32_t BLE_SCAN_RECYCLE_FREE_HEAP_BYTES = 49152;
 const uint32_t BLE_SCAN_MIN_SESSION_MS = 5000;
 
-// Defined further down the sketch.
-extern volatile bool backlightTestBlePaused;  // the /backlight-test page pauses scanning
-extern uint32_t minFreeHeapEverBytes;
+extern volatile bool backlightTestBlePaused;  // display/BacklightTest.h: a sweep can pause scanning
 
 #if TREEBEARD_ENABLE_BLE
 #include "BleScanFlush.h"

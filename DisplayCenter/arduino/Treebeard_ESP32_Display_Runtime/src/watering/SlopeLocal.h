@@ -152,7 +152,7 @@ uint32_t slopeLastClockSaveMs = 0;
 bool slopeLocalReady = false;
 int64_t slopeUtcOffsetMs = 0;          // UTC minus local ms, 0 unknown; good only once the clock is resolved
 
-// The cloud's or a phone's time, when either has told this boot (Treebeard_ESP32_Display_Runtime.ino).
+// The cloud's or a phone's time, when either has told this boot (LiveClock.h).
 bool liveClockUtcMs(uint64_t& utcMs);
 
 static inline int64_t slopeUptimeMs() { return esp_timer_get_time() / 1000LL; }
@@ -775,7 +775,7 @@ void slopeRequestReset(uint8_t sensorId, uint32_t resetAt)
   portEXIT_CRITICAL(&slopeLocalMux);
 }
 
-extern volatile bool sensorDataDirty; // defined later in the sketch
+extern volatile bool sensorDataDirty; // display/CardSlots.h
 
 // The slope task folds finished hours, runs the rule every 10 minutes and saves.
 void slopeLocalTick()
