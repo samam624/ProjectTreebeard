@@ -126,7 +126,8 @@ function with the build before it. A module that is out has a link:
 | [`Storage`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/Storage.h) | The settings files, mounting without erasing, writing safely through a power cut |
 | [`UiConfig`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/UiConfig.h), [`DeviceIdentity`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/DeviceIdentity.h) | The title, layout and cards (`/ui.json`); this receiver's id and claim code |
 | `CardRenderer` | Screen layout and painting (`CardUi.h` is the start of this) |
-| `LocalWebServer` | Phone page, setup and diagnostics |
+| [`web/LocalWebServer`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/web/LocalWebServer.h) | Phone page, setup, and every address the receiver answers |
+| [`web/StatusJson`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/web/StatusJson.h) | What the page and the tools read: `/data`, `/device`, `/claim` |
 | [`SoundController`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/SoundController.h) | The buzzer, its settings and the hourly reminder |
 | [`LiveClock`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/LiveClock.h) | The time across restarts, and the quiet hours |
 | [`TemperatureCompensation`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/TemperatureCompensation.h) | The MSV3 probes' learned temperature correction |
