@@ -143,6 +143,10 @@ struct Hour
   double open = NA, y = NA, cs = NA, cm = NA, rsoil = NA, tip = NA;
 };
 
+// Whether any reading of the hour can tell soil from air (water-balance.ts located()). A repeated packet carries the last
+// moisture number without the values behind it: an hour of nothing else is a gap, not air.
+static inline bool located(const Hour& h) { return h.n > 0 && (has(h.y) || (has(h.open) && h.open > 0)); }
+
 // Whether hour i was measured in air; ctx is filled up to i (water-balance.ts isAir()).
 static inline bool isAir(const Vec<Hour>& hours, const Vec<Ctx>& ctx, int i)
 {

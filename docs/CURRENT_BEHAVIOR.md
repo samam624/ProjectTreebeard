@@ -23,7 +23,11 @@ under Setup, plant, Watering reminders:
   a day. Rain that keeps the soil soaked keeps the count at full, for up to 30 days on the receivers' present build
   ([fixed, not flashed](OPEN_WORK.md#open-items)). It counts for every plant, so switching a plant to days shows the real
   number at once.
-- **After moving a probe to another pot**, tap **Learn this pot again**. The receiver cannot tell a new pot from a watering by itself.
+- **After moving a probe to another pot**, tap **Learn this pot again**. The receiver cannot tell a new pot from a watering by itself. If
+  you also changed the probe number, save that first.
+- **A changed reminder setting** reaches the card within 10 minutes.
+- **Not on the receivers yet:** [six fixes of 2026-12-26](../DisplayCenter/docs/MSV4_LOCAL_WATER_LEFT.md#fixed-2026-12-26-not-flashed-yet),
+  among them the time off after a power cut and resets heard late.
 
 Details, limits and test results: [MSV4 soil reminders](../DisplayCenter/docs/MSV4_LOCAL_WATER_LEFT.md). Code:
 [WaterLeft.h](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/watering/WaterLeft.h) and
@@ -71,6 +75,8 @@ Code: [WaterStatus.h](../MSV4/arduino/MSV4_Moisture_BLE_Sleep/WaterStatus.h).
 
 - The hosted app is built from the receiver page's Status and History tabs, so its cards follow the same rules. It shows the receiver's
   answer from the last upload.
+- After a receiver restart, the hosted app can show a probe that has gone silent as heard just now, until it is heard again
+  ([fixed, not deployed](OPEN_WORK.md#open-items)).
 - A phone is linked to one household at a time. Scanning another receiver's QR code switches it.
 - A change to the receiver page reaches the hosted app only after a rebuild and a Netlify deploy. See the [cloud README](../cloud/README.md).
 

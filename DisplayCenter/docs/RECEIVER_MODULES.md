@@ -67,7 +67,7 @@ modules, `setup()` and `loop()`, plus a bare start-up mode for testing a new boa
 | [`wifi/WifiScreens`](../arduino/Treebeard_ESP32_Display_Runtime/src/wifi/WifiScreens.h) | The setup screens on the panel |
 | [`web/LocalWebServer`](../arduino/Treebeard_ESP32_Display_Runtime/src/web/LocalWebServer.h) | The phone page, setup, and every address the receiver answers |
 | [`web/StatusJson`](../arduino/Treebeard_ESP32_Display_Runtime/src/web/StatusJson.h) | What the page and the tools read: `/data`, `/device`, `/claim` |
-| [`UiConfig`](../arduino/Treebeard_ESP32_Display_Runtime/src/UiConfig.h) | The title, layout and cards (`/ui.json`) |
+| [`UiConfig`](../arduino/Treebeard_ESP32_Display_Runtime/src/UiConfig.h) | The title, layout and cards (`/ui.json`), and what the watering rules need to know about each card |
 | [`DeviceIdentity`](../arduino/Treebeard_ESP32_Display_Runtime/src/DeviceIdentity.h) | This receiver's id and claim code |
 | [`Storage`](../arduino/Treebeard_ESP32_Display_Runtime/src/Storage.h) | The settings files, written so a power cut cannot spoil them |
 | [`BootDiagnostics`](../arduino/Treebeard_ESP32_Display_Runtime/src/BootDiagnostics.h) | Why it last restarted, the start-up watchdog, the lowest memory seen |

@@ -17,6 +17,55 @@ void cacheUiMetadata(JsonVariantConst meta)
   strlcpy(uiUpdatedBy, updatedBy, sizeof(uiUpdatedBy));
 }
 
+// What the watering rules and the beacon need to know about each card. SlopeLocal.h works an MSV4 plant's answer out again
+// within a few seconds of a change here.
+void cacheCardSettings(JsonVariantConst config)
+{
+  cacheTemperatureCompensationModes(config);
+  BeaconCardMode nextCards[MAX_SENSOR_ID + 1] = {};
+  uint8_t nextLines[MAX_SENSOR_ID + 1] = {};
+  uint8_t nextDays[MAX_SENSOR_ID + 1] = {};
+  for (JsonObjectConst card : config["cards"].as<JsonArrayConst>())
+  {
+    const int sensorId = card["sensor"] | 0;
+    if (sensorId < 1 || sensorId > MAX_SENSOR_ID) continue;
+    JsonObjectConst moisture = card["moisture"].as<JsonObjectConst>();
+    // If several cards show this sensor, any auto card can display WATER NOW.
+    if (moisture["auto"] | false) nextCards[sensorId] = BeaconCardMode::Auto;
+    else if (nextCards[sensorId] == BeaconCardMode::Absent) nextCards[sensorId] = BeaconCardMode::Manual;
+    // Several cards on one probe: the first card that sets a line wins.
+    const float line = moisture["waterLine"] | 0.0f;
+    if (nextLines[sensorId] == 0 && isfinite(line) && line > 0)
+    {
+      nextLines[sensorId] = (uint8_t)lroundf(constrain(line, (float)WATER_LINE_MIN_PERCENT, (float)WATER_LINE_MAX_PERCENT));
+    }
+    // The watering timer, the same way: the first card that sets one wins. Rounded like slope.ts waterDaysOf.
+    const float days = moisture["waterDays"] | 0.0f;
+    if (nextDays[sensorId] == 0 && isfinite(days) && days > 0)
+    {
+      nextDays[sensorId] = (uint8_t)constrain((long)floorf(days + 0.5f), (long)WATER_DAYS_MIN, (long)WATER_DAYS_MAX);
+    }
+  }
+  portENTER_CRITICAL(&cardSettingsMux);
+  memcpy(beaconCardModes, nextCards, sizeof(nextCards));
+  memcpy(cardWaterLinePercent, nextLines, sizeof(nextLines));
+  memcpy(cardWaterDays, nextDays, sizeof(nextDays));
+  portEXIT_CRITICAL(&cardSettingsMux);
+}
+
+// Once, from setup(). Without a readable file every card has the default settings.
+void loadCardSettings()
+{
+  DynamicJsonDocument doc(12288);
+  File file = LittleFS.open(UI_PATH, FILE_READ);
+  if (file)
+  {
+    if (deserializeJson(doc, file)) doc.clear();
+    file.close();
+  }
+  cacheCardSettings(doc.as<JsonVariantConst>());
+}
+
 void ensureDefaultUi()
 {
   if (LittleFS.exists(UI_PATH))
@@ -153,7 +202,7 @@ bool writeUiJson(const String& body)
     return false;
   }
   staleSeconds = validation["staleSeconds"] | DEFAULT_STALE_SECONDS;
-  cacheTemperatureCompensationModes(validation.as<JsonVariantConst>());
+  cacheCardSettings(validation.as<JsonVariantConst>());
   cacheUiMetadata(validation["_meta"]);
   displayDirty = true;
   scheduleCloudSnapshotAfterStateChange();

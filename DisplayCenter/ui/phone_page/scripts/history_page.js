@@ -12,7 +12,7 @@ let dryingCache = null;
 
 // 2026-12-24 (maintainer: "the plots are showing the old waterings system and not the new simple 10% one"): the
 // percent of water left at which this probe's card shows WATER NOW, or null when the card is on a watering timer.
-// It comes from the card's own setting, as the firmware reads it (cacheTemperatureCompensationModes(): the first
+// It comes from the card's own setting, as the firmware reads it (cacheCardSettings() in UiConfig.h: the first
 // card that sets one wins; blank = WaterLeft.h DEFAULT_LINE), never from the probe's live reading: after a receiver
 // restart there is none for up to 10 minutes, and the charts then drew the retired drying-speed rule's 25% lines.
 const DEFAULT_REMINDER_LINE = 10;

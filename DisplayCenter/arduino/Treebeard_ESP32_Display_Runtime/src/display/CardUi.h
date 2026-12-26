@@ -80,10 +80,10 @@ void readCardMoisture(PlantArtSlot& slot, const SensorReading* reading, CardMois
 
   AutoCalState learned;
   copyAutoCalState((uint8_t)slot.sensorId, learned);
-  portENTER_CRITICAL(&temperatureCompensationMux);
+  portENTER_CRITICAL(&cardSettingsMux);
   const uint8_t timerDays = cardWaterDays[slot.sensorId];
   const uint8_t lineSetting = cardWaterLinePercent[slot.sensorId];
-  portEXIT_CRITICAL(&temperatureCompensationMux);
+  portEXIT_CRITICAL(&cardSettingsMux);
   const WaterVerdict verdict = waterVerdict(slot.verdict, reading->moisture, slot.dry, slot.wet);
   const bool own = slot.verdict != WaterVerdict::None;
   const int16_t percent = own ? slot.waterLeft : moisturePercent(reading->moisture, slot.dry, slot.wet);

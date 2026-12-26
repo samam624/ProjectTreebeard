@@ -8,7 +8,7 @@ runs, read [fleet.json](../MSV3/fleet.json), not this file.
 
 ## Order
 
-The larger changes are done. What is left needs someone at the hardware.
+The larger changes are done. What is left needs someone at the hardware, or the maintainer's word for a deploy.
 
 The parents have had their receiver and boards 2 and 4 since 2026-12-25. They are not set up yet and are treated as working until
 then (H).
@@ -23,11 +23,12 @@ Several sessions share this checkout. Before moving a file, check that nobody ha
 | --- | --- | --- |
 | H1 | Set up at the parents' house in the order given in [Moving a probe to another pot](../DisplayCenter/docs/MSV4_LOCAL_WATER_LEFT.md#moving-a-probe-to-another-pot) | Both cards show a believable water left the next day |
 
-### T. Days timer
+### T. Fixed in the source, not running yet
 
 | ID | What | Done when |
 | --- | --- | --- |
-| T1 | Flash the two [days timer fixes](../DisplayCenter/docs/MSV4_LOCAL_WATER_LEFT.md#how-the-days-timer-counts) of 2026-12-25. Only plants on the days reminder are affected | Both receivers run a build that has them, and the 30-day note is out of [CURRENT_BEHAVIOR.md](CURRENT_BEHAVIOR.md) |
+| T1 | Flash both receivers: the two [days timer fixes](../DisplayCenter/docs/MSV4_LOCAL_WATER_LEFT.md#how-the-days-timer-counts) of 2026-12-25, which affect only plants on the days reminder, and the [six fixes](../DisplayCenter/docs/MSV4_LOCAL_WATER_LEFT.md#fixed-2026-12-26-not-flashed-yet) of 2026-12-26 | Both receivers run a build that has them, and the notes about the old build are out of [CURRENT_BEHAVIOR.md](CURRENT_BEHAVIOR.md) and that document |
+| T2 | Deploy `receiver-snapshot` and `plant-dashboard` to Supabase. A silent probe's reading keeps getting older after a receiver restart, and History no longer takes an hour of repeated packets for air. Both functions carry the rule, so both are needed | Both run the code in this repo, and the note about it is out of [CURRENT_BEHAVIOR.md](CURRENT_BEHAVIOR.md) |
 
 ## Target layout
 
@@ -116,6 +117,9 @@ hardware, a signing key or a live cloud account and should stay manual.
 
 ## Done
 
+- 2026-12-26, in the source only (T1, T2): seven faults from a second review, each with a test that fails without its fix. A reset could
+  go to the wrong probe, a silent probe could look freshly heard, and the receiver could misjudge the time it was off, lose a new pot's
+  watering to a late reset, show a changed setting up to 10 minutes late, take repeated packets for air, and answer for only eight probes.
 - 2026-12-25, from the review of the reorganization: the phone page is rebuilt before the checks that read it, not after. The compile
   script and GitHub run the same receiver checks, every `verify_*.mjs` in `DisplayCenter/tests`; five had been missing from the first and
   one from the second. No receiver check reads `MSV4/research` any more. `build_phone_page.py` rebuilds a missing compressed copy.

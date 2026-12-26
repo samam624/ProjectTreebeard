@@ -174,10 +174,10 @@ JsonObject writeAutoCal(JsonObject item, uint8_t sensorId, bool msv4)
 #if TREEBEARD_ENABLE_WIFI
   if (msv4)
   {
-    portENTER_CRITICAL(&temperatureCompensationMux);
+    portENTER_CRITICAL(&cardSettingsMux);
     const uint8_t line = cardWaterLinePercent[sensorId];
     const bool timer = cardWaterDays[sensorId] != 0;
-    portEXIT_CRITICAL(&temperatureCompensationMux);
+    portEXIT_CRITICAL(&cardSettingsMux);
     if (!timer) out["waterLeftLine"] = water_left::threshold(line);
   }
 #endif

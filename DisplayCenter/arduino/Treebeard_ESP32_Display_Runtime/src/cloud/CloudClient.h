@@ -88,7 +88,7 @@ bool applyCloudUiConfig(JsonVariantConst configValue, uint32_t remoteVersion)
     return false;
   }
   staleSeconds = nextConfig["staleSeconds"] | DEFAULT_STALE_SECONDS;
-  cacheTemperatureCompensationModes(nextConfig.as<JsonVariantConst>());
+  cacheCardSettings(nextConfig.as<JsonVariantConst>());
   cacheUiMetadata(nextConfig["_meta"]);
   displayDirty = true;
   scheduleCloudSnapshotAfterStateChange();

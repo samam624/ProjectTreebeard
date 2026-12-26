@@ -8,11 +8,15 @@
 //   - A restart (receiver off 2 h) keeps the record and the air reference, and the clock measures the
 //     time off from the probe's wake counter.
 //   - The days timer: waterings, rain, slow soaks, a new pot, a switch from the soil rule and back.
+//   - A changed reminder setting shows at once, and every probe number has a place.
 // And from reviews:
 //   - the probe silent 100 h with the receiver on: it may be another pot, so no OVERDUE from before the silence;
 //   - the air reference is the median of ALL the air hours before insertion, not the first three;
 //   - the real time, once told, comes back after a restart with no cloud and no phone (2026-12-13);
-//   - a save cut short (power cut before the rename, or a failed rename) does not lose the record.
+//   - a save cut short (power cut before the rename, or a failed rename) does not lose the record;
+//   - a probe that changed how often it reports while the receiver was off does not spoil the clock (2026-12-25);
+//   - a reset heard of days late keeps the hours since it was made;
+//   - an hour of repeated packets alone is not a probe out of its soil.
 // Build and run: node DisplayCenter/tests/verify_slope_local.mjs [-v]
 #include "slope_local_host_stubs.h"
 #include "../arduino/Treebeard_ESP32_Display_Runtime/src/watering/SlopeLocal.h"
@@ -127,7 +131,7 @@ static void restart(double offHours)
   slopeSlots = nullptr;
   slopeLocalReady = false;
   slopeClockResolved = false;
-  slopeClockFromProbe = false;
+  slopeClockFrom = SlopeClockFrom::Zero;
   slopeClockOutageMs = 0;
   slopeLastRunMs = 0;
   slopeLastClockSaveMs = 0;
@@ -728,6 +732,11 @@ static void scenarioWetPot();
 static void scenarioAlertOutlivesRecord();
 static void scenarioRestartAfterWatering();
 static void scenarioWateringShowsAtOnce();
+static void scenarioClockAfterOutage();
+static void scenarioLateReset();
+static void scenarioSettingsAtOnce();
+static void scenarioRepeatsOnly();
+static void scenarioEveryProbe();
 
 static void scenarioFiftyDays()
 {
@@ -788,7 +797,7 @@ static void scenarioFiftyDays()
   for (int k = 0; k < 18; k++) step(false); // 3 h more
   sl = slot();
   if (!Serial.quiet) printf("time off measured: %lld min\n", (long long)(slopeClockOutageMs / 60000));
-  CHECK(slopeClockResolved && slopeClockFromProbe, "a probe packet measured the time off");
+  CHECK(slopeClockResolved && slopeClockFrom == SlopeClockFrom::Probe, "a probe packet measured the time off");
   CHECK(std::llabs(slopeClockOutageMs - 2LL * 3600000LL) < 15LL * 60000LL,
         "time off measured as %lld min, not ~120", (long long)(slopeClockOutageMs / 60000));
   CHECK(sl->firstHour + sl->count - 1 >= lastHourBefore + 3, "hours continue after the time off");
@@ -841,6 +850,11 @@ static const Scenario SCENARIOS[] = {
   {"alert-outlives-record", scenarioAlertOutlivesRecord},
   {"restart-after-watering", scenarioRestartAfterWatering},
   {"watering-shows-at-once", scenarioWateringShowsAtOnce},
+  {"clock-after-outage", scenarioClockAfterOutage},
+  {"late-reset", scenarioLateReset},
+  {"settings-at-once", scenarioSettingsAtOnce},
+  {"repeats-only", scenarioRepeatsOnly},
+  {"every-probe", scenarioEveryProbe},
 };
 
 int main(int argc, char** argv)
@@ -1153,27 +1167,35 @@ static void scenarioKeptTime()
   CHECK(keptTime(err) && std::llabs(err + 3600000) < 1000, "kept time: an hour's correction is taken");
   tellTime();
 
-  // No probe within 30 minutes: the time off is unknown, so the time is too, for good.
+  // No probe within 65 minutes: the time off is unknown, so the time is too, for good.
   restart(5.0);
-  for (int k = 0; k < 5; k++) step(false, true, false);
-  CHECK(slopeClockResolved && !slopeClockFromProbe, "kept time: no probe heard, the time off counted as zero");
+  for (int k = 0; k < 6; k++) step(false, true, false);
+  CHECK(!slopeClockResolved, "kept time: an hour without a probe is not given up yet");
+  step(false, true, false);
+  CHECK(slopeClockResolved && slopeClockFrom == SlopeClockFrom::Zero, "kept time: no probe heard, the time off counted as zero");
   CHECK(!keptTime(err) && !keptPending(), "kept time: then the time is unknown, not 5 h slow");
   for (int k = 0; k < 18; k++) step(false);
   restart(1.0);
   for (int k = 0; k < 3; k++) step(false);
-  CHECK(slopeClockFromProbe && !keptTime(err), "kept time: and stays unknown after the next restart");
+  CHECK(slopeClockFrom == SlopeClockFrom::Probe && !keptTime(err), "kept time: and stays unknown after the next restart");
   tellTime();
   for (int k = 0; k < 18; k++) step(false);
   restart(1.0);
   step(false);
   CHECK(keptTime(err) && std::llabs(err) < 60000, "kept time: told again, it is kept again");
 
-  // A phone's time arriving before the first probe is kept once the probe reports.
+  // A phone's time arriving before the first probe says by itself how long the receiver was off.
   restart(3.0);
   tellTime();
-  CHECK(!keptTime(err), "kept time: not combined with a clock that still misses the time off");
+  CHECK(slopeClockFrom == SlopeClockFrom::Time && keptTime(err) && std::llabs(err) < 1000 &&
+        std::llabs(slopeClockOutageMs - 3 * 3600000LL) < 10 * 60000LL, "kept time: no probe needed once told");
+  // Without a kept difference it cannot, and must not be combined with a clock that still misses the time off.
+  hostFiles.erase("/utc-clock.bin");
+  restart(3.0);
+  tellTime();
+  CHECK(!slopeClockResolved && !keptTime(err), "kept time: no kept difference, so it waits for a probe");
   step(false);
-  CHECK(keptTime(err) && std::llabs(err) < 60000, "kept time: taken after the first packet");
+  CHECK(slopeClockFrom == SlopeClockFrom::Probe && keptTime(err) && std::llabs(err) < 60000, "kept time: taken after the first packet");
 
   // A power cut during the save keeps the old time or the new one, whole.
   hostFaultTarget = "/utc-clock.bin";
@@ -1239,4 +1261,267 @@ static void scenarioWaterTimer()
   slopeRequestReset(SENSOR, (uint32_t)(EPOCH_MS / 1000 + 19 * 86400));
   slopeLocalTick();
   CHECK(slot()->timerHour == slot()->firstHour, "newer reset drops the day-17 watering, which left the record: hour %d", (int)slot()->timerHour);
+}
+
+// One wake every `minutes`, as a probe in or out of battery saver: its counter counts reports, not time.
+static void wakes(int minutes, double hours, bool receiverOn, bool told = false)
+{
+  for (int k = 0; k < (int)std::lround(hours * 60 / minutes); k++)
+  {
+    realHours += minutes / 60.0;
+    w *= std::exp(-(minutes / 60.0) / tauH);
+    wake++;
+    if (!receiverOn) continue;
+    fakeUptimeUs += (int64_t)minutes * 60000000LL;
+    if (told) tellTime(0);
+    slopeLocalIngest(SENSOR, reading(false));
+    slopeLocalTick();
+    checkAnswer();
+  }
+}
+
+// Review 2026-12-25: a probe went from 30-minute to 10-minute reports while the receiver was off for 6 h, and the wake count
+// made that 18 h. The other way round it made 48 h into 16. With the real time known, it says how long the receiver was off.
+static void scenarioClockAfterOutage()
+{
+  struct Case { int before, after; double off; };
+  for (const Case c : {Case{10, 10, 48}, Case{30, 10, 6}, Case{10, 30, 48}, Case{30, 30, 6}})
+    for (const double toldAfterMin : {0.5, 8.0, -1.0})   // the cloud at once, after a slow router, or never
+    {
+      fresh();
+      cardWaterDays[SENSOR] = 4;
+      tellTime(0);
+      wakes(c.before, 60, true, true);
+      w = 1.0;
+      wakes(c.before, 30, true, true);
+      const double watered = realHours - 30;
+      restart(0);
+      wakes(c.after, c.off, false);
+      fakeUptimeUs = 2000000;
+      // A packet a minute after start-up, then the time.
+      realHours += 1.0 / 60;
+      fakeUptimeUs += 60000000LL;
+      wake++;
+      if (toldAfterMin >= 0 && toldAfterMin < 1) tellTime(0);
+      slopeLocalIngest(SENSOR, reading(false));
+      slopeLocalTick();
+      if (toldAfterMin > 1)
+      {
+        CHECK(!slopeClockResolved, "clock %d->%d min: waits for the real time before it counts wakes", c.before, c.after);
+        realHours += (toldAfterMin - 1) / 60;
+        fakeUptimeUs += (int64_t)((toldAfterMin - 1) * 60000000);
+        tellTime(0);
+      }
+      wakes(c.after, 2, true, toldAfterMin >= 0);
+      const double offH = slopeClockOutageMs / 3600000.0, since = realHours - watered;
+      const double thinks = slot()->answer.daysSinceLastWatering * 24;
+      if (toldAfterMin < 0)
+      {
+        CHECK(slopeClockFrom == SlopeClockFrom::Probe, "clock %d->%d min: never told, so the wakes are counted", c.before, c.after);
+        if (c.before != c.after) continue;   // the count is all there is, and it is wrong
+      }
+      else CHECK(slopeClockFrom == SlopeClockFrom::Time, "clock %d->%d min: told after %.1f min", c.before, c.after, toldAfterMin);
+      CHECK(std::fabs(offH - c.off) < 0.75, "clock %d->%d min, told after %.1f: %.1f h off, not %.1f", c.before, c.after, toldAfterMin, c.off, offH);
+      CHECK(slot()->answer.ready && std::fabs(thinks - since) < 3, "clock %d->%d min, told after %.1f: watered %.1f h ago, not %.1f",
+            c.before, c.after, toldAfterMin, since, thinks);
+      // The next restart starts from a clock and a wake count that agree again.
+      restart(0);
+      wakes(c.after, 3, false);
+      fakeUptimeUs = 2000000;
+      wakes(c.after, 1, true);
+      CHECK(slopeClockFrom == SlopeClockFrom::Probe && std::fabs(slopeClockOutageMs / 3600000.0 - 3) < 0.75,
+            "clock %d->%d min: the restart after it reads %.1f h, not 3", c.before, c.after, slopeClockOutageMs / 3600000.0);
+    }
+
+  // One packet, then the time, then no other packet before the power goes again: the second count starts from that packet, not
+  // from before the first outage, in which the probe reported every 30 minutes instead of every 10.
+  fresh();
+  tellTime(0);
+  wakes(10, 60, true, true);
+  restart(0);
+  wakes(30, 48, false);
+  wake++;
+  realHours += 1.0 / 60;
+  fakeUptimeUs = 62000000;
+  slopeLocalIngest(SENSOR, reading(false));
+  slopeLocalTick();
+  tellTime(0);
+  CHECK(slopeClockFrom == SlopeClockFrom::Time, "clock: the time came after the packet");
+  for (int k = 0; k < 9; k++)
+  {
+    realHours += 1.0 / 6;
+    fakeUptimeUs += 600000000LL;
+    slopeLocalTick();
+  }
+  wake += 9;
+  restart(0);
+  wakes(10, 3, false);
+  fakeUptimeUs = 2000000;
+  wakes(10, 1, true);
+  CHECK(slopeClockFrom == SlopeClockFrom::Probe && std::fabs(slopeClockOutageMs / 3600000.0 - 3) < 0.75,
+        "clock: the second of two power cuts in a row reads %.1f h, not 3", slopeClockOutageMs / 3600000.0);
+
+  // The packet of a probe in battery saver can come half an hour after start-up. That used to be too late: zero hours off.
+  fresh();
+  wakes(30, 60, true);
+  restart(0);
+  wakes(30, 6, false);
+  fakeUptimeUs = 2000000;
+  wakes(30, 1, true);
+  CHECK(slopeClockFrom == SlopeClockFrom::Probe && std::fabs(slopeClockOutageMs / 3600000.0 - 6) < 0.75,
+        "clock: a report every 30 minutes still measures the time off (%.1f h)", slopeClockOutageMs / 3600000.0);
+}
+
+// Review 2026-12-25: a receiver that was offline for three days heard of a reset and threw away the three days since, with
+// the new pot's watering in them. It then took soil that had dried for four days as 100 %.
+static void scenarioLateReset()
+{
+  using msv4_soil::has;
+  double left[2];
+  int hours[2];
+  for (const int lateH : {0, 72})
+  {
+    fresh();
+    cardWaterDays[SENSOR] = 0;
+    for (int k = 0; k < 36; k++) step(true);
+    for (int k = 0; k < 40 * 6 + 2; k++) step(false);
+    tellTime(0);
+    const auto at = (uint32_t)(trueUtcMs() / 1000);  // moved to a freshly watered pot, and reset, a third into an hour
+    w = 1.0;
+    if (lateH == 0) slopeRequestReset(SENSOR, at);
+    for (int k = 0; k < 72 * 6; k++) step(false);
+    const int before = slot()->count;
+    if (lateH != 0)
+    {
+      CHECK(before > 110 && slot()->water.wet >= 0, "late reset: until then the new pot is a watering of the old one");
+      slopeRequestReset(SENSOR, at);
+      sensorDataDirty = false;
+      slopeLocalTick();
+      CHECK(sensorDataDirty && slot()->savedResetAt == at && has(slot()->water.floor) && slot()->answer.ready,
+            "late reset: taken at once, and the new pot is known");
+    }
+    const int k = lateH != 0;
+    hours[k] = slot()->count;
+    left[k] = slot()->waterLeft;
+    const double floor = slot()->water.floor;
+    cardWaterDays[SENSOR] = 30;
+    slopeLocalTick();
+    const double days = slot()->answer.daysSinceLastWatering;
+    CHECK(slot()->water.wet < 0 && !slot()->truncated, "late reset: the old pot's hours are gone");
+    CHECK(std::fabs(days - 3) < 0.15, "late reset: the days count from the reset, %.2f, not 3", days);
+    restart(0);
+    CHECK(slot()->count == hours[k] && slot()->water.floor == floor, "late reset: and it is all on flash");
+  }
+  // Not to the digit: the hour of the reset holds readings of both pots, so the late one starts at the next.
+  CHECK(hours[0] - hours[1] == 1 && std::fabs(left[1] - left[0]) < 3, "late reset: as one heard at once (%d and %d hours, %.1f and %.1f %% left)", hours[1], hours[0], left[1], left[0]);
+
+  // Packets that wait for their hour to end are sorted the same way.
+  fresh();
+  for (int k = 0; k < 60 * 6 + 3; k++) step(false);
+  tellTime(0);
+  const auto at = (uint32_t)(trueUtcMs() / 1000) - 60;
+  const int waiting = slot()->sampleCount;
+  slopeRequestReset(SENSOR, at);
+  slopeLocalTick();
+  CHECK(waiting > 1 && slot()->sampleCount == 1 && slot()->count == 0, "late reset: only the packet after it is left (%d of %d)",
+        slot()->sampleCount, waiting);
+}
+
+// Review 2026-12-25: a new reminder setting showed at the next 10-minute run, after the page had said the display was up to
+// date. The settings arrive as cacheCardSettings() leaves them: nothing tells SlopeLocal.h.
+static void scenarioSettingsAtOnce()
+{
+  fresh();
+  cardWaterDays[SENSOR] = 1;
+  for (int k = 0; k < 36; k++) step(true);
+  for (int k = 0; k < 96 * 6; k++) step(false);
+  auto tick = [] { fakeUptimeUs += 5000000; sensorDataDirty = false; slopeLocalTick(); };
+  auto midRun = [&] { while (millis() - slopeLastRunMs > 60000) tick(); tick(); };   // the next one is 9 minutes away
+  midRun();
+  CHECK(slot()->verdict == msv4_soil::OVERDUE, "settings: overdue on a 1-day timer, not %s", verdictName());
+  tick();
+  CHECK(!sensorDataDirty, "settings: nothing to do while nothing changed");
+  cardWaterDays[SENSOR] = 10;
+  tick();
+  CHECK(slot()->verdict == msv4_soil::OK && sensorDataDirty, "settings: OK at once on 10 days, not %s", verdictName());
+  tick();
+  CHECK(!sensorDataDirty, "settings: worked out once");
+  midRun();
+  cardWaterDays[SENSOR] = 0;
+  tick();
+  const int left = (int)slot()->waterLeft;
+  CHECK(slot()->answer.ready && slot()->verdict == msv4_soil::OK && left > 10 && left < 58, "settings: soil rule at once (%s, %d %%)", verdictName(), left);
+  midRun();
+  cardWaterLinePercent[SENSOR] = (uint8_t)(left + 2);
+  tick();
+  CHECK(slot()->verdict == msv4_soil::WATER_NOW, "settings: a higher line at once, not %s", verdictName());
+  cardWaterLinePercent[SENSOR] = 0;
+  tick();
+  CHECK(slot()->verdict == msv4_soil::OK, "settings: and a lower one, not %s", verdictName());
+}
+
+// Review 2026-12-25: a repeated packet has a moisture number and none of the values behind it. An hour of those alone read as
+// a probe in air, which ended the pot.
+static void scenarioRepeatsOnly()
+{
+  fresh();
+  cardWaterDays[SENSOR] = 0;
+  auto repeats = [](int count) {
+    for (int k = 0; k < count; k++)
+    {
+      realHours += 1.0 / 6;
+      wake++;
+      fakeUptimeUs += WAKE_US;
+      SensorReading r = reading(false);
+      r.tankPhase = 0;
+      slopeLocalIngest(SENSOR, r);
+      slopeLocalTick();
+    }
+  };
+  for (int k = 0; k < 36; k++) step(true);
+  repeats(12);
+  CHECK(slot()->answer.outOfSoil, "repeats: a probe in air stays in air");
+  for (int k = 0; k < 40 * 6; k++) step(false);
+  w = 1.0;
+  for (int k = 0; k < 72 * 6; k++) step(false);
+  const auto before = slot()->water;
+  const int origin = slot()->timerHour;
+  CHECK(before.wet >= 0 && msv4_soil::has(before.floor), "repeats: a known pot first");
+  repeats(3 * 6);
+  CHECK(slot()->answer.ready && !slot()->answer.outOfSoil && slot()->verdict == msv4_soil::OK, "repeats: still its last answer, not %s", verdictName());
+  for (int k = 0; k < 12; k++) step(false);
+  CHECK(slot()->water.wet == before.wet && slot()->water.floor == before.floor && slot()->water.start == before.start &&
+        slot()->timerHour == origin, "repeats: the pot, its watering and the days are all kept");
+  for (int k = 0; k < 12; k++) step(true);
+  CHECK(slot()->answer.outOfSoil, "repeats: a real removal still ends it");
+}
+
+// Review 2026-12-25: there were 8 places, taken for good by the first 8 probes ever heard.
+static void scenarioEveryProbe()
+{
+  fresh();
+  auto heard = [] {
+    int n = 0;
+    for (int id = 1; id <= MAX_SENSOR_ID; id++)
+    {
+      const int s = slopeFindSlot((uint8_t)id);
+      if (s >= 0 && slopeSlots[s].hasAnswer && slopeSlots[s].count > 0) n++;
+    }
+    return n;
+  };
+  auto hour = [] {
+    for (int k = 0; k < 6; k++)
+    {
+      realHours += 1.0 / 6;
+      wake++;
+      fakeUptimeUs += WAKE_US;
+      for (int id = 1; id <= MAX_SENSOR_ID; id++) slopeLocalIngest((uint8_t)id, reading(false));
+      slopeLocalTick();
+    }
+  };
+  for (int k = 0; k < 3; k++) hour();
+  CHECK(heard() == MAX_SENSOR_ID, "every probe: %d of %d have an answer", heard(), MAX_SENSOR_ID);
+  restart(1);
+  hour();
+  CHECK(heard() == MAX_SENSOR_ID, "every probe: %d of %d after a restart", heard(), MAX_SENSOR_ID);
 }

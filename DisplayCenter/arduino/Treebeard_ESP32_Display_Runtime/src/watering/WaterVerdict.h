@@ -1,5 +1,6 @@
 // Does this plant need water? The answer's type, the thresholds behind it for older probes, and each card's own
-// reminder settings. Everything that shows or acts on an answer goes through waterVerdict().
+// reminder settings, which cacheCardSettings() (UiConfig.h) reads from /ui.json. Everything that shows or acts on an answer
+// goes through waterVerdict().
 //
 // Part of the sketch, not a separate translation unit: included where the shared types are known.
 #pragma once
@@ -60,6 +61,7 @@ AutoCalState autoCal[MAX_SENSOR_ID + 1];
 // record for the same reason as sensors[].
 portMUX_TYPE autoCalMux = portMUX_INITIALIZER_UNLOCKED;
 
+portMUX_TYPE cardSettingsMux = portMUX_INITIALIZER_UNLOCKED;  // for the three settings below
 enum class BeaconCardMode : uint8_t { Absent, Manual, Auto };
 BeaconCardMode beaconCardModes[MAX_SENSOR_ID + 1] = {};
 // Per-card MSV4 percentage of estimated water left. Zero selects the default.

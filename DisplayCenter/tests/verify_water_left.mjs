@@ -1,6 +1,6 @@
 // The card and the History page must agree. Runs the receiver's water left (WaterLeft.h, through SlopeLocal.h) and
 // the cloud's copy for the History charts (plant-dashboard/water-left-history.ts) on the same recorded pots, as measured
-// and with rain, heat, a pulled probe and a silent receiver added, and compares every hour: which soil, last watering,
+// and with rain, heat, a pulled probe, repeated packets and a silent receiver added, and compares every hour: which soil, last watering,
 // the 100 % level and water left.  node DisplayCenter/tests/verify_water_left.mjs   (g++ as verify_slope_local.mjs)
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync } from "node:fs";
@@ -47,6 +47,7 @@ const CHANGES = {
   "hot noons": rows => changed(rows, r => r.tip === null || r.rsoil === null ? {} :
     { tip: r.tip + 12 * Math.max(0, Math.sin(r.hour / 24 * 2 * Math.PI)), rsoil: r.rsoil * Math.exp(-0.36 * Math.max(0, Math.sin(r.hour / 24 * 2 * Math.PI))) }),
   "pulled for 5 h": rows => changed(rows, (r, h) => h >= 0 && h < 5 ? { open: 1, rsoil: null } : {}),
+  "only repeats for 5 h": rows => changed(rows, (r, h) => h >= 0 && h < 5 ? { open: 0, y: null, cd: null, cm: null, rsoil: null } : {}),
   "silent 40 h": rows => rows.filter(r => r.hour < at(rows, 120) || r.hour >= at(rows, 160)),
   "silent 80 h": rows => rows.filter(r => r.hour < at(rows, 120) || r.hour >= at(rows, 200)),
 };

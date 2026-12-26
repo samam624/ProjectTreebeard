@@ -12,7 +12,6 @@
 #define portEXIT_CRITICAL(lock) (void)(lock)
 typedef int portMUX_TYPE;
 #define portMUX_INITIALIZER_UNLOCKED 0
-int temperatureCompensationMux = 0;
 uint32_t clockMs = 400000000UL;
 uint32_t millis() { return clockMs; }
 

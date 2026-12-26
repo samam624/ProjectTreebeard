@@ -147,8 +147,6 @@ struct SensorReading
 };
 
 inline portMUX_TYPE historyQueueMux = 0;
-// 2026-12-15: each plant's water-now line from its card (the sketch's cacheTemperatureCompensationModes)
-inline portMUX_TYPE temperatureCompensationMux = 0;
 #include "../arduino/Treebeard_ESP32_Display_Runtime/src/watering/WaterVerdict.h"
 inline uint64_t cloudTimeAnchorEpochMs = 0;
 inline uint32_t cloudTimeAnchorMillis = 0;

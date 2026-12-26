@@ -232,6 +232,10 @@ export type BalanceRun = {
   cs: (number | null)[];                // soil capacitance, spliced like the stored number
 };
 
+// Whether any reading of the hour can tell soil from air. A repeated packet carries the last moisture number without the
+// values behind it: an hour of nothing else is a gap, not air.
+const located = (h: Hour) => h.n > 0 && (h.y !== null || (h.open ?? 0) > 0);
+
 // Whether hour i was measured in air; ctx is filled up to i. Sure, or likely AND reached in a jump: soil
 // dries over hours, a pull is sudden.
 function isAir(hours: Hour[], ctx: Ctx[], i: number): boolean {
@@ -263,8 +267,7 @@ export function runBalance(rows: BalanceRow[], cdAir: number | null): BalanceRun
   const B = BALANCE;
   const ctx: Ctx[] = new Array(n).fill("gap");
   for (let i = 0; i < n; i++) {
-    const h = hours[i];
-    if (!h.n) continue;
+    if (!located(hours[i])) continue;
     ctx[i] = isAir(hours, ctx, i) ? "air" : "soil";
   }
   for (let i = 0; i < n; i++) {

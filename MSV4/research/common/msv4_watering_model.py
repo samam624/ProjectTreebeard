@@ -324,6 +324,11 @@ class Segment:
     uncertain: bool = False
 
 
+def _located(h: dict) -> bool:
+    """Whether any reading of the hour can tell soil from air. An hour of repeated packets alone cannot: a gap."""
+    return bool(h["n"]) and (h["y"] is not None or (h["open"] or 0) > 0)
+
+
 def _is_air(hours: list[dict], ctx: list[str], i: int) -> bool:
     """Whether hour i was measured in air (see AIR_RSOIL_ANY_OHM). ctx is filled up to i."""
     h = hours[i]
@@ -358,7 +363,7 @@ def run(hours: list[dict], end_utc: datetime | None = None) -> dict:
         if end_utc and h["t"] >= end_utc:
             ctx[i] = "gap"
             continue
-        if not h["n"]:
+        if not _located(h):
             continue
         ctx[i] = "air" if _is_air(hours, ctx, i) else "soil"
     for i, h in enumerate(hours):
@@ -1037,6 +1042,12 @@ def self_test():
     for h in dry[480:500]:
         h["cs"], h["cm"] = 0.1, 20.0
     assert all(c == "air" for c in run(dry)["ctx"][480:500])
+
+    # hours of repeated packets alone say nothing: neither air nor a new pot
+    repeats = copy.deepcopy(hours)
+    for h in repeats[480:485]:
+        h["open"], h["y"], h["cs"], h["cm"], h["rsoil"] = 0.0, None, None, None, None
+    assert run(repeats)["ctx"][480:485] == ["gap"] * 5 and len(run(repeats)["segments"]) == len(run(hours)["segments"])
 
     # a lasting fall whose jump hour is hot is spliced as a shift, never booked as a watering
     hot = copy.deepcopy(hours)

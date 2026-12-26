@@ -3,16 +3,19 @@
 // hourly record. Older files seed the checkpoint from their retained rows.
 //
 // The receiver has no wall clock. Hours here are on its own clock: milliseconds since this feature
-// first ran, saved to /slope-clock.bin every 10 minutes. After a restart the time it was off is worked
-// out from the first MSV4 packet whose probe it knows: wakes since its last packet x that probe's
-// learned milliseconds per wake. Until then (at most SLOPE_LOCAL_RESOLVE_TIMEOUT_MS) readings wait
-// in RAM with their uptime; if no probe can tell, the time off counts as zero, which can only make
-// WATER NOW later, never sooner.
+// first ran, saved to /slope-clock.bin every 10 minutes. After a restart the time it was off comes from
+// (slopeResolveClock()):
+//   1. The real time, when the cloud or a phone has told this boot, and an earlier boot kept the difference
+//      between UTC and the local clock in /utc-clock.bin.
+//   2. Else the first MSV4 packet whose probe it knows: wakes since its last packet x that probe's learned
+//      milliseconds per wake. Wrong when the probe went between 10 and 30 minute readings (battery saver)
+//      while the receiver was off, so with a kept difference it waits SLOPE_LOCAL_UTC_WAIT_MS for the time.
+//   3. Else, after SLOPE_LOCAL_RESOLVE_TIMEOUT_MS, zero, which can only make WATER NOW later, never sooner.
+// Until then readings wait in RAM with their uptime.
 //
-// The same clock carries the real time across a restart (2026-12-13), for the quiet hours: while the
-// cloud or a phone has told this boot the time, /utc-clock.bin keeps UTC minus the local clock. Once a
-// probe has measured the time off, that gives the time back with no cloud and no phone. When the time
-// off had to be counted as zero the kept difference is wrong, so it is deleted and the time is unknown.
+// The same clock carries the real time across a restart (2026-12-13), for the quiet hours: once the time
+// off is known, the kept difference gives the time back with no cloud and no phone. When the time off had
+// to be counted as zero that difference is wrong, so it is deleted and the time is unknown.
 //
 // Included by Treebeard_ESP32_Display_Runtime.ino after copyAutoCalState()'s globals; not a separate
 // translation unit.
@@ -20,12 +23,13 @@
 
 #include "WaterTimer.h"
 
-const uint8_t SLOPE_LOCAL_SLOTS = 8;
+const uint8_t SLOPE_LOCAL_SLOTS = MAX_SENSOR_ID;                 // one for every probe number: 15 KB of PSRAM each
 const uint16_t SLOPE_LOCAL_WINDOW_H = 720;                       // 30 days
 const uint8_t SLOPE_LOCAL_SAMPLE_CAP = 96;                       // readings waiting for their hour
 const uint32_t SLOPE_LOCAL_RUN_INTERVAL_MS = 600000UL;           // like the cloud pull
 const uint32_t SLOPE_LOCAL_CLOCK_SAVE_MS = 600000UL;
-const uint32_t SLOPE_LOCAL_RESOLVE_TIMEOUT_MS = 30UL * 60UL * 1000UL;
+const uint32_t SLOPE_LOCAL_UTC_WAIT_MS = 10UL * 60UL * 1000UL;   // a router is back by then after a power cut
+const uint32_t SLOPE_LOCAL_RESOLVE_TIMEOUT_MS = 65UL * 60UL * 1000UL; // two readings of a probe in battery saver
 const int64_t SLOPE_LOCAL_MAX_OUTAGE_MS = 60LL * 24LL * 3600000LL;
 const uint32_t SLOPE_LOCAL_FILE_MAGIC = 0x534C5031UL;            // "SLP1"
 const uint32_t SLOPE_LOCAL_CLOCK_MAGIC = 0x534C4331UL;           // "SLC1"
@@ -137,6 +141,7 @@ struct SlopeSlot
   float percent;
   float waterLeft;            // the soil rule's water left at the latest hour, NaN none
   float level;                // the reminder line it ran with
+  uint8_t ranLine, ranDays;   // the card's settings it ran with, as cardWaterLinePercent and cardWaterDays
   float cdAirUsed;
   bool cdAirDefault;          // the global default (Msv4Soil.h DEFAULT_AIR_CD_PF), not this probe's
   uint16_t hoursInRecord;
@@ -147,8 +152,10 @@ portMUX_TYPE slopeLocalMux = portMUX_INITIALIZER_UNLOCKED;
 bool slopeClockResolved = false;
 int64_t slopeClockBaseMs = 0;          // local ms at uptime 0, once resolved
 int64_t slopeClockSavedMs = 0;         // what the clock file said at boot (and floors the base)
-bool slopeClockFromProbe = false;
+enum class SlopeClockFrom : uint8_t { Zero, Probe, Time };
+SlopeClockFrom slopeClockFrom = SlopeClockFrom::Zero;
 int64_t slopeClockOutageMs = 0;
+int64_t slopeWakeBaseMs = -1;          // slopeClockBaseMs by a probe's wake count, -1 = no probe heard that can tell
 uint32_t slopeLastRunMs = 0;
 uint32_t slopeLastClockSaveMs = 0;
 bool slopeLocalReady = false;
@@ -393,7 +400,7 @@ static void slopeKeepUtc(int64_t uptimeMs)
   portEXIT_CRITICAL(&slopeLocalMux);
 }
 
-// The time kept from before the restart. False until a probe has measured the time off; `pending`
+// The time kept from before the restart. False until the time off is known; `pending`
 // then says that one still may.
 bool slopeRestoredUtcMs(uint64_t& utcMs, bool& pending)
 {
@@ -438,31 +445,67 @@ void slopeLocalBegin()
   slopeClockBaseMs = latest;
   // Nothing stored: nothing to line up with, start the clock here. A saved clock with no stored
   // probe can never be resolved either (only a stored probe's wake rate measures the time off),
-  // so it starts at once instead of holding every reading for the 30-minute timeout.
+  // so it starts at once instead of holding every reading until the timeout.
   slopeClockResolved = !haveClock || loaded == 0;
+  slopeWakeBaseMs = -1;
   slopeUtcOffsetMs = 0;
   if (slopeClockResolved) slopeForgetUtcFile();
   else if (!slopeLoadStamp("/utc-clock.tmp", SLOPE_LOCAL_UTC_MAGIC, slopeUtcOffsetMs))
     slopeLoadStamp("/utc-clock.bin", SLOPE_LOCAL_UTC_MAGIC, slopeUtcOffsetMs);
   slopeLocalReady = true;
   Serial.printf("[Treebeard slope] %d stored sensor(s); clock %s at local %lld ms\n", loaded,
-                slopeClockResolved ? "started" : "waiting for a probe to measure the time off", (long long)latest);
+                slopeClockResolved ? "started" : "waiting for the real time or a probe to say how long it was off", (long long)latest);
 }
 
 static inline int32_t slopeHourOf(int64_t localMs) { return (int32_t)(localMs / 3600000LL); }
 
-// Called (with slopeLocalMux held) on the first packet from a probe the store knows.
-static bool slopeTryResolveClock(const SlopeSlot& slot, uint32_t wake, int64_t uptimeMs)
+// The clock's base by one probe's wake count, -1 if it cannot tell. With slopeLocalMux held.
+static int64_t slopeBaseByWakes(const SlopeSlot& slot, uint32_t wake, int64_t uptimeMs)
 {
-  if (slot.msPerWake <= 0 || slot.lastWake == 0 || wake <= slot.lastWake) return false;
+  if (slot.msPerWake <= 0 || slot.lastWake == 0 || wake <= slot.lastWake) return -1;
   const int64_t elapsed = (int64_t)((double)(wake - slot.lastWake) * (double)slot.msPerWake);
-  if (elapsed < 0 || elapsed > SLOPE_LOCAL_MAX_OUTAGE_MS) return false;
-  const int64_t base = slot.lastWakeLocalMs + elapsed - uptimeMs;
-  slopeClockBaseMs = std::max(base, slopeClockSavedMs); // the time off is never negative
+  if (elapsed < 0 || elapsed > SLOPE_LOCAL_MAX_OUTAGE_MS) return -1;
+  return std::max(slot.lastWakeLocalMs + elapsed - uptimeMs, slopeClockSavedMs);
+}
+
+// With slopeLocalMux held.
+static void slopeStartClock(int64_t baseMs, SlopeClockFrom from)
+{
+  slopeClockBaseMs = std::max(baseMs, slopeClockSavedMs); // the time off is never negative
   slopeClockOutageMs = slopeClockBaseMs - slopeClockSavedMs;
+  slopeClockFrom = from;
   slopeClockResolved = true;
-  slopeClockFromProbe = true;
-  return true;
+  // The next restart counts wakes from the packets already heard in this one.
+  for (int s = 0; s < SLOPE_LOCAL_SLOTS; s++)
+  {
+    SlopeSlot& slot = slopeSlots[s];
+    if (!slot.used || !slot.bootSeen) continue;
+    slot.lastWake = slot.bootLastWake;
+    slot.lastWakeLocalMs = slopeLocalMsAt(slot.bootLastUptimeMs);
+  }
+}
+
+// From the tick, until the time off is known: the order at the top of this file.
+static void slopeResolveClock(int64_t uptimeMs)
+{
+  uint64_t utcMs = 0;
+  const bool told = liveClockUtcMs(utcMs);
+  bool zero = false;
+  portENTER_CRITICAL(&slopeLocalMux);
+  if (told && slopeUtcOffsetMs != 0)
+    slopeStartClock((int64_t)utcMs - slopeUtcOffsetMs - uptimeMs, SlopeClockFrom::Time);
+  else if (slopeWakeBaseMs >= 0 && (slopeUtcOffsetMs == 0 || uptimeMs >= (int64_t)SLOPE_LOCAL_UTC_WAIT_MS))
+    slopeStartClock(slopeWakeBaseMs, SlopeClockFrom::Probe);
+  else if (uptimeMs > (int64_t)SLOPE_LOCAL_RESOLVE_TIMEOUT_MS)
+  {
+    slopeStartClock(slopeClockSavedMs, SlopeClockFrom::Zero);
+    slopeUtcOffsetMs = 0;
+    zero = true;
+  }
+  portEXIT_CRITICAL(&slopeLocalMux);
+  if (!zero) return;
+  slopeForgetUtcFile();
+  Serial.println("[Treebeard slope] nothing measured the time off; counted as zero");
 }
 
 // Every MSV4 reading, from the BLE path, after it is published (one call per unique wake).
@@ -510,8 +553,11 @@ void slopeLocalIngest(uint8_t sensorId, const SensorReading& r)
   slot.bootSeen = true;
   slot.bootLastWake = r.wake;
   slot.bootLastUptimeMs = sample.uptimeMs;
-  if (!slopeClockResolved) slopeTryResolveClock(slot, r.wake, sample.uptimeMs);
-  if (slopeClockResolved)
+  if (!slopeClockResolved)
+  {
+    if (slopeWakeBaseMs < 0) slopeWakeBaseMs = slopeBaseByWakes(slot, r.wake, sample.uptimeMs);
+  }
+  else
   {
     slot.lastWake = r.wake;
     slot.lastWakeLocalMs = slopeLocalMsAt(sample.uptimeMs);
@@ -620,7 +666,7 @@ static void slopeAppendHour(SlopeSlot& slot, int32_t hour, const SlopeHourRec& r
   slot.dirty = true;
 }
 
-// Takes one hour into the soil rule. True when the probe was out of the soil in that hour.
+// Takes one hour into the soil rule. True when the probe was out of the soil in that hour, or was last seen so.
 static bool waterAdvance(water_left::Memory& m, const SlopeSlot& slot, const msv4_soil::Row& r, int line)
 {
   using namespace msv4_soil;
@@ -638,9 +684,9 @@ static bool waterAdvance(water_left::Memory& m, const SlopeSlot& slot, const msv
     // start has already passed isAir. Reclassifying the oldest of those
     // without its predecessor turns gradual drying into a removal.
     const bool knownSoil = t < r.hour && m.start >= 0 && t >= m.start;
-    ctx.push_back(!q.n ? GAP : knownSoil ? SOIL : isAir(hours, ctx, (int)hours.size()-1) ? AIR : SOIL);
+    ctx.push_back(!located(h) ? GAP : knownSoil ? SOIL : isAir(hours, ctx, (int)hours.size()-1) ? AIR : SOIL);
   }
-  const bool outside = ctx.back() == AIR;
+  const bool outside = ctx.back() == AIR || (ctx.back() == GAP && m.outside);
   water_left::advance(m, r, outside, line);
   return outside;
 }
@@ -682,10 +728,11 @@ static void slopeRunSlot(int s, int32_t nowHour, const SlopeSample* current, int
 {
   using namespace msv4_soil;
   SlopeSlot& slot = slopeSlots[s];
-  portENTER_CRITICAL(&temperatureCompensationMux);
-  const int line = water_left::threshold(cardWaterLinePercent[slot.sensorId]);  // the card's reminder line
+  portENTER_CRITICAL(&cardSettingsMux);
+  const uint8_t lineSetting = cardWaterLinePercent[slot.sensorId];
   const uint8_t waterDays = cardWaterDays[slot.sensorId];                       // the days timer, 0 = the soil rule
-  portEXIT_CRITICAL(&temperatureCompensationMux);
+  portEXIT_CRITICAL(&cardSettingsMux);
+  const int line = water_left::threshold(lineSetting);                          // the card's reminder line
   Row preview;
   if (currentCount) preview = slopeRowOf(nowHour, slopeAggregate(current, currentCount));
   auto& soil = slot.water;
@@ -769,6 +816,8 @@ static void slopeRunSlot(int s, int32_t nowHour, const SlopeSample* current, int
   slot.percent = (float)st.percent;
   slot.waterLeft = (float)st.waterLeft;
   slot.level = (float)st.level;
+  slot.ranLine = lineSetting;
+  slot.ranDays = waterDays;
   slot.cdAirUsed = (float)st.cdAir;
   slot.cdAirDefault = st.cdAirDefault;
   slot.hoursInRecord = slot.count;
@@ -787,33 +836,55 @@ void slopeRequestReset(uint8_t sensorId, uint32_t resetAt)
   portEXIT_CRITICAL(&slopeLocalMux);
 }
 
+// Whether the card's reminder settings are not the ones its answer was worked out with. The tick asks, so a change from
+// the phone page or the cloud needs no signal of its own.
+static bool slopeSettingsChanged(const SlopeSlot& slot)
+{
+  portENTER_CRITICAL(&cardSettingsMux);
+  const bool changed = slot.ranLine != cardWaterLinePercent[slot.sensorId] || slot.ranDays != cardWaterDays[slot.sensorId];
+  portEXIT_CRITICAL(&cardSettingsMux);
+  return slot.hasAnswer && changed;
+}
+
+// "Learn this pot again", with slopeLocalMux held and the real time known. Forgets everything before the reset and keeps the
+// hours since: a receiver that was offline can hear of a reset days after it was made, and those hours hold the new pot's
+// watering. The caller runs both rules over them again.
+static void slopeApplyReset(SlopeSlot& slot)
+{
+  slot.resetAt = slot.requestedReset;
+  slot.dirty = true;
+  // On the local clock. The stamp is in whole seconds, so readings of that second count as before it, and the hour it was
+  // made in goes too: it holds readings of both pots.
+  const int64_t since = ((int64_t)slot.resetAt + 1) * 1000LL - slopeUtcOffsetMs;
+  const int64_t firstWholeHour = (since + 3599999LL) / 3600000LL;
+  const uint16_t old = (uint16_t)std::max<int64_t>(0, std::min<int64_t>(slot.count, firstWholeHour - slot.firstHour));
+  // 2026-12-24: one from before the oldest hour on record has nothing to clear (sensor 11's of 10-15 would have wiped its
+  // record of 12-12 on). A record already cut at its window may still carry an older reference, so that is rebuilt.
+  if (slot.count > 0 && old == 0 && !slot.truncated) return;
+  const bool keepTimer = slot.count > 0 && old == 0 && (int64_t)slot.timerHour * 3600000LL >= since;
+  if (slot.count == 0 || old > 0) slot.truncated = false;   // nothing since the reset is missing
+  slot.count -= old;
+  slot.firstHour += old;
+  memmove(slot.rows, slot.rows + old, (size_t)slot.count * sizeof(SlopeHourRec));
+  uint8_t oldSamples = 0;
+  while (oldSamples < slot.sampleCount && slopeLocalMsAt(slot.samples[oldSamples].uptimeMs) < since) oldSamples++;
+  slot.sampleCount -= oldSamples;
+  memmove(slot.samples, slot.samples + oldSamples, slot.sampleCount * sizeof(SlopeSample));
+  slot.water = water_left::Memory{};
+  if (keepTimer) return;
+  slot.timerHour = -1;
+  slot.timerPeak = NAN;
+}
+
 extern volatile bool sensorDataDirty; // display/CardSlots.h
 
-// The slope task folds finished hours, runs the rule every 10 minutes and saves.
+// The slope task folds finished hours, runs the rule every 10 minutes, and at once after a reset or a new setting, and saves.
 void slopeLocalTick()
 {
   if (!slopeLocalReady || slopeSlots == nullptr) return;
   const uint32_t nowMs = millis();
   const int64_t uptime = slopeUptimeMs();
-  if (!slopeClockResolved && uptime > (int64_t)SLOPE_LOCAL_RESOLVE_TIMEOUT_MS)
-  {
-    bool zero = false;
-    portENTER_CRITICAL(&slopeLocalMux);
-    if (!slopeClockResolved)
-    {
-      slopeClockBaseMs = slopeClockSavedMs; // no probe could tell: count the time off as zero
-      slopeClockOutageMs = 0;
-      slopeUtcOffsetMs = 0;
-      slopeClockResolved = true;
-      zero = true;
-    }
-    portEXIT_CRITICAL(&slopeLocalMux);
-    if (zero)
-    {
-      slopeForgetUtcFile();
-      Serial.println("[Treebeard slope] no probe measured the time off; counted as zero");
-    }
-  }
+  if (!slopeClockResolved) slopeResolveClock(uptime);
   if (!slopeClockResolved) return;
   slopeKeepUtc(uptime);
   const int32_t nowHour = slopeHourOf(slopeLocalMsAt(uptime));
@@ -825,7 +896,7 @@ void slopeLocalTick()
     // Take the readings out under the lock; aggregate, run and save outside it.
     int count = 0;
     bool used = false;
-    bool reset = false;
+    bool atOnce = false;
     portENTER_CRITICAL(&slopeLocalMux);
     used = slopeSlots[s].used;
     if (used)
@@ -834,42 +905,15 @@ void slopeLocalTick()
       // Held until the time is known: the reset is in UTC, the hours are not.
       if (slot.requestedReset > slot.resetAt && slopeUtcOffsetMs != 0)
       {
-        // 2026-12-24: a receiver can hear of a reset months after it was made. One from before the
-        // oldest hour on record has nothing to clear (sensor 11's of 10-15 would have wiped its
-        // record of 12-12 on). A record already cut at its window may still carry an older
-        // reference, so that is rebuilt from the hours kept.
-        const bool nothingOlder = slot.count > 0 &&
-            (int64_t)slot.requestedReset * 1000LL <= (int64_t)slot.firstHour * 3600000LL + slopeUtcOffsetMs;
-        slot.resetAt = slot.requestedReset;
-        reset = true;
-        slot.dirty = true;
-        if (nothingOlder && slot.truncated)
-        {
-          slot.water = water_left::Memory{};
-          if (slot.timerHour >= 0 &&
-              (int64_t)slot.timerHour * 3600000LL + slopeUtcOffsetMs < (int64_t)slot.resetAt * 1000LL)
-          {
-            slot.timerHour = -1;
-            slot.timerPeak = NAN;
-          }
-        }
-        if (!nothingOlder)
-        {
-          slot.count = 0;
-          slot.sampleCount = 0;
-          slot.truncated = false;
-          slot.timerHour = -1;
-          slot.timerPeak = NAN;
-          slot.water = water_left::Memory{};
-          slot.hasAnswer = true;
-          slot.answer = AutoCalState{};
-        }
+        slopeApplyReset(slot);
+        atOnce = true;
       }
       count = slopeSlots[s].sampleCount;
       memcpy(local, slopeSlots[s].samples, sizeof(SlopeSample) * count);
     }
     portEXIT_CRITICAL(&slopeLocalMux);
     if (!used) continue;
+    atOnce |= slopeSettingsChanged(slopeSlots[s]);
     // Fold every finished hour (readings come in uptime order).
     int k = 0;
     bool folded = false;
@@ -896,12 +940,10 @@ void slopeLocalTick()
       slot.sampleCount = remaining;
       portEXIT_CRITICAL(&slopeLocalMux);
     }
-    if (runDue || folded || reset)
-    {
-      slopeRunSlot(s, nowHour, local + k, count - k);
-      if (reset) sensorDataDirty = true;
-    }
-    if (slopeSlots[s].dirty && (folded || runDue || reset))
+    if (!runDue && !folded && !atOnce) continue;
+    slopeRunSlot(s, nowHour, local + k, count - k);
+    if (atOnce) sensorDataDirty = true;
+    if (slopeSlots[s].dirty)
     {
       // Cleared before the save so a change made meanwhile re-marks it; put back if the save failed.
       slopeSlots[s].dirty = false;
@@ -1016,7 +1058,8 @@ void slopeLocalDescribe(uint8_t sensorId, bool shown, JsonObject out)
   if (copy.savedResetAt) local["savedResetAt"] = copy.savedResetAt;
   local["truncated"] = copy.truncated;
   local["waiting"] = copy.sampleCount;
-  local["clock"] = !slopeClockResolved ? "waiting" : slopeClockFromProbe ? "probe" : "zero";
+  local["clock"] = !slopeClockResolved ? "waiting" : slopeClockFrom == SlopeClockFrom::Time ? "time"
+      : slopeClockFrom == SlopeClockFrom::Probe ? "probe" : "zero";
   local["timeOffMin"] = (long)(slopeClockOutageMs / 60000LL);
   if (copy.msPerWake > 0) local["msPerWake"] = copy.msPerWake;
   if (!copy.hasAnswer) return;

@@ -343,7 +343,7 @@ void setup()
   }
   ensureDefaultUi();
   ensureUiMetadata();
-  loadTemperatureCompensationModes();
+  loadCardSettings();
   loadDeviceIdentity();
   loadCloudConfig();
   if (littleFsMounted)

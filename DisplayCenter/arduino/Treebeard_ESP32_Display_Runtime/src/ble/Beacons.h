@@ -65,9 +65,9 @@ bool waterNowAnswer(uint8_t sensorId, bool& waterNow)
   {
     return false;
   }
-  portENTER_CRITICAL(&temperatureCompensationMux);
+  portENTER_CRITICAL(&cardSettingsMux);
   const BeaconCardMode mode = beaconCardModes[sensorId];
-  portEXIT_CRITICAL(&temperatureCompensationMux);
+  portEXIT_CRITICAL(&cardSettingsMux);
   if (mode == BeaconCardMode::Absent) return false;
   if (mode == BeaconCardMode::Manual)
   {

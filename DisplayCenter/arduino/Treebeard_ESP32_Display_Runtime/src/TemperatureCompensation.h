@@ -1,5 +1,4 @@
-// The MSV3 probes' learned temperature correction, one model per probe. Also reads each card's settings (automatic,
-// reminder line, days timer, compensation mode) out of ui.json.
+// The MSV3 probes' learned temperature correction, one model per probe.
 #pragma once
 
 // MSV3 receiver-side temperature compensation. The probe continues to transmit only raw
@@ -101,7 +100,6 @@ struct TemperatureCompensationResult
 };
 
 void cacheTemperatureCompensationModes(JsonVariantConst config);
-bool loadTemperatureCompensationModes();
 bool loadTemperatureCompensationModels();
 bool saveTemperatureCompensationModels();
 void serviceTemperatureCompensationPersistence();
@@ -158,12 +156,10 @@ float temperatureCompensationSeedReferenceC(uint8_t sensorId)
       : TEMPERATURE_COMPENSATION_DEFAULT_REFERENCE_C;
 }
 
+// Each card's choice, from ui.json (cacheCardSettings() in UiConfig.h).
 void cacheTemperatureCompensationModes(JsonVariantConst config)
 {
   uint8_t nextModes[MAX_SENSOR_ID + 1];
-  BeaconCardMode nextCards[MAX_SENSOR_ID + 1] = {};
-  uint8_t nextLines[MAX_SENSOR_ID + 1] = {};
-  uint8_t nextDays[MAX_SENSOR_ID + 1] = {};
   for (uint8_t sensorId = 0; sensorId <= MAX_SENSOR_ID; sensorId++)
   {
     // Shadow learning is safe for existing configurations because it never changes the
@@ -176,53 +172,13 @@ void cacheTemperatureCompensationModes(JsonVariantConst config)
   {
     const int sensorId = card["sensor"] | 0;
     if (sensorId < 1 || sensorId > MAX_SENSOR_ID) continue;
-    JsonObjectConst moisture = card["moisture"].as<JsonObjectConst>();
-    // If several cards show this sensor, any auto card can display WATER NOW.
-    if (moisture["auto"] | false) nextCards[sensorId] = BeaconCardMode::Auto;
-    else if (nextCards[sensorId] == BeaconCardMode::Absent) nextCards[sensorId] = BeaconCardMode::Manual;
     nextModes[sensorId] = parseTemperatureCompensationMode(
-        moisture["temperatureCompensation"] | "learning");
-    // Several cards on one probe: the first card that sets a line wins.
-    const float line = moisture["waterLine"] | 0.0f;
-    if (nextLines[sensorId] == 0 && isfinite(line) && line > 0)
-    {
-      nextLines[sensorId] = (uint8_t)lroundf(constrain(line, (float)WATER_LINE_MIN_PERCENT, (float)WATER_LINE_MAX_PERCENT));
-    }
-    // The watering timer, the same way: the first card that sets one wins. Rounded like slope.ts waterDaysOf.
-    const float days = moisture["waterDays"] | 0.0f;
-    if (nextDays[sensorId] == 0 && isfinite(days) && days > 0)
-    {
-      nextDays[sensorId] = (uint8_t)constrain((long)floorf(days + 0.5f), (long)WATER_DAYS_MIN, (long)WATER_DAYS_MAX);
-    }
+        card["moisture"]["temperatureCompensation"] | "learning");
   }
 
   portENTER_CRITICAL(&temperatureCompensationMux);
   memcpy(temperatureCompensationMode, nextModes, sizeof(nextModes));
-  memcpy(beaconCardModes, nextCards, sizeof(nextCards));
-  memcpy(cardWaterLinePercent, nextLines, sizeof(nextLines));
-  memcpy(cardWaterDays, nextDays, sizeof(nextDays));
   portEXIT_CRITICAL(&temperatureCompensationMux);
-}
-
-bool loadTemperatureCompensationModes()
-{
-  portENTER_CRITICAL(&temperatureCompensationMux);
-  for (uint8_t sensorId = 0; sensorId <= MAX_SENSOR_ID; sensorId++)
-  {
-    temperatureCompensationMode[sensorId] = TEMPERATURE_COMPENSATION_LEARNING;
-  }
-  portEXIT_CRITICAL(&temperatureCompensationMux);
-  File file = LittleFS.open(UI_PATH, FILE_READ);
-  if (!file)
-  {
-    return false;
-  }
-  DynamicJsonDocument doc(12288);
-  DeserializationError error = deserializeJson(doc, file);
-  file.close();
-  if (error) return false;
-  cacheTemperatureCompensationModes(doc.as<JsonVariantConst>());
-  return true;
 }
 
 bool loadTemperatureCompensationModels()

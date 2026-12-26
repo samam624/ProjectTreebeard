@@ -1781,7 +1781,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
 
     // 2026-12-24 (maintainer: "the plots are showing the old waterings system and not the new simple 10% one"): the
     // percent of water left at which this probe's card shows WATER NOW, or null when the card is on a watering timer.
-    // It comes from the card's own setting, as the firmware reads it (cacheTemperatureCompensationModes(): the first
+    // It comes from the card's own setting, as the firmware reads it (cacheCardSettings() in UiConfig.h: the first
     // card that sets one wins; blank = WaterLeft.h DEFAULT_LINE), never from the probe's live reading: after a receiver
     // restart there is none for up to 10 minutes, and the charts then drew the retired drying-speed rule's 25% lines.
     const DEFAULT_REMINDER_LINE = 10;
@@ -2507,7 +2507,8 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     async function resetSensorCalibration(button) {
       const index = button.dataset.index;
       const sensorId = Number(button.dataset.sensor);
-      if (!confirm("Reset the learned moisture range for this plant? It will show as \"learning\" again until enough new data comes in.")) {
+      const plant = button.closest(".plant-edit").querySelector("[data-name]").textContent;
+      if (!confirm(`Learn this pot again for ${plant}, probe ${sensorId}? The card says "learning" until enough new readings have come in.`)) {
         return;
       }
       const status = document.querySelector(`[data-reset-status="${index}"]`);
@@ -2631,7 +2632,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
                   </div>
                 </div>
                 <label class="msv3-only">Temperature correction<select data-field="temperatureCompensation" data-index="${index}">${options(temperatureCompensationOptions, temperatureCompensation)}</select></label>
-                <div class="stack auto-settings reset-row">
+                <div class="stack reset-row">
                   <button type="button" class="ghost" data-action="reset-cal" data-index="${index}" data-sensor="${card.sensor || index + 1}">Learn this pot again</button>
                   <span class="notice" data-reset-status="${index}">Use this after moving the probe to another pot. Your history stays saved.</span>
                 </div>
@@ -2660,6 +2661,9 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       const scale = Number(readings[field("sensor").value]?.moistureScale) || 4;
       const auto = field("auto").checked;
       item.querySelectorAll(".auto-settings").forEach((el) => el.classList.toggle("hidden", !auto || (el.matches(".msv4-only") && scale !== 4)));
+      // The reset goes to the number the button was drawn with, so it is hidden while the box above says another one.
+      const resets = Number(item.querySelector('[data-action="reset-cal"]').dataset.sensor);
+      item.querySelector(".reset-row").classList.toggle("hidden", !auto || resets !== Number(field("sensor").value));
       item.querySelector(".older-only").classList.toggle("hidden", scale === 4 || !auto);
       item.querySelector(".msv3-only").classList.toggle("hidden", scale !== 2 && scale !== 3);
       const timer = reminderByDays(item);
@@ -2683,9 +2687,6 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       item.querySelector(".line-setting").classList.toggle("hidden", timer);
       item.querySelector(".days-setting").classList.toggle("hidden", !timer);
       showProbeSettings(item);
-      // The reset goes to the probe number the receiver has saved, so it waits until a changed number is saved.
-      const reset = item.querySelector('[data-action="reset-cal"]');
-      if (Number(reset.dataset.sensor) !== Number(field("sensor").value)) reset.closest(".reset-row").classList.add("hidden");
       const n = Number(field("sensor").dataset.index) + 1;
       item.querySelector("[data-name]").textContent = field("plant").value.trim() || "Plant " + n;
       item.querySelector("summary img").src = artSrc(field("art").value);
@@ -2831,7 +2832,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         await postJson("/ui", candidate);
         config = candidate;
         savedConfigText = JSON.stringify(candidate);
-        $("setupNotice").textContent = "Saved. The display is up to date.";
+        $("setupNotice").textContent = "Saved. The display changes within a few seconds.";
         await loadConfig().catch(() => {});   // the save went through, whether or not this re-read does
       } catch (err) {
         $("setupNotice").textContent = "Not saved. " + err.message;

@@ -23,7 +23,7 @@ Changed 2026-12-24 (evening): the simpler rule, with its rain tests, is in
 2. A watering or rain is soil resistance under 60% of its highest in the last 24 hours, both as measured and corrected to 25 °C. At most one a day, and none in a probe's first day in soil. Knocks and pushes are not told apart from water.
 3. The wet reference is the median of the last three waterings. Each adds the wettest settled level of its hours 6 to 24, unless it left the pot under 70% (too light). Before the first watering it is the level after insertion.
 4. An estimate at or below the selected percentage starts WATER NOW. OVERDUE follows 48 hours later. A watering ends it, and so does water left climbing 10 points above the line. A watering shows at once during the current hour, but only completed hours are saved. Lowering the threshold can clear a reminder.
-5. Air clears the pot reference. After more than two days of silence the receiver waits for a watering before treating the soil as a wet reference. An explicit calibration reset retains the air calibration and clears local measurement history when the receiver learns of the reset. A reset made before the oldest hour on record clears nothing (added 2026-12-24): the first pull on the new route would otherwise have applied sensor 11's reset of 2026-10-15 and wiped its record from 12-12 on.
+5. Air clears the pot reference. After more than two days of silence the receiver waits for a watering before treating the soil as a wet reference. An explicit calibration reset keeps the air calibration and forgets every hour up to the reset, including the hour it was made in. The hours since then stay, and the estimate is worked out from them again. A reset made before the oldest hour on record clears nothing (added 2026-12-24): the first pull on the new route would otherwise have applied sensor 11's reset of 2026-10-15 and wiped its record from 12-12 on.
 
 If heat or missing readings prevent normal learning in hours 11–23, the receiver can recover an initial reference or the first qualifying watering from at least three cool hours still in its 24-hour buffer. It uses only hours 6–23 after insertion or watering. Later dry readings cannot set that reference. Without a reference the immediate 100% indication after a watering expires at 24 hours, and the card returns to learning. A confirmed removal still clears the pot. Gradual drying keeps the earlier soil classification when the six-hour comparison window advances.
 
@@ -46,6 +46,33 @@ Two faults fixed in the source on 2026-12-25, not flashed yet:
 - A probe on the default air value can read below it in dry soil, so the soil rule only starts at the watering itself. The timer then looked for the climb from that hour on and found the watering up to four days late, as on sensor 10's record of 2026-12-12.
 
 Replayed on every recorded pot, it counts from the same hour as the old code, and notices a new watering or pot one to three hours sooner because it does not wait for three confirming hours.
+
+## The clock after a power cut
+
+The rules count hours on the receiver's own clock, so after a restart it has to work out how long it was off. In this order:
+
+1. The real time from the cloud or a phone, if the receiver knew the time before it went off.
+2. The number of reports a probe sent meanwhile, times its usual interval. This is wrong when the probe switched between 10 and 30 minute
+   reports (battery saver) during the outage, so the receiver first waits 10 minutes for the real time.
+3. After 65 minutes with neither, no time at all. That can only make a reminder later.
+
+`/data` shows which one was used: `autoCal.receiverSlope.clock` is `time`, `probe` or `zero`.
+
+## Fixed 2026-12-26, not flashed yet
+
+Until both receivers are flashed they still do the following:
+
+- **Setup page:** after a probe number is changed but not saved, **Learn this pot again** comes back within 3 seconds and resets the old
+  number. Save first, then reset. The new build keeps the button away until the save, and its question names the plant and the probe.
+- **Power cut:** the receiver counts a probe's reports without waiting for the real time, and gives up after 30 minutes. A probe that
+  changed its interval meanwhile makes the time off three times too long or too short.
+- **Late reset:** a receiver that was offline clears everything up to the moment it hears of the reset, including the new pot's watering.
+- **Reminder settings:** a change reaches the card, the sound and the probe's LED only at the next run, up to 10 minutes later. Now it is
+  within 5 seconds.
+- **Repeated packets:** an hour with nothing but repeats of an old packet counts as air, which makes the receiver forget the pot. Now it
+  counts as an hour without readings. The cloud's copy of the rule, which draws History, has the same fix, not deployed yet.
+- **Number of probes:** only the first eight MSV4 probes get an answer. Now all 16 do. Each takes about 16 KB of flash, so with more than
+  about 11 of them and a completely full upload backlog, new hours might not be saved (estimated, not tried).
 
 ## What the receiver sends
 
@@ -72,10 +99,11 @@ The firmware and cloud changes are separable for rollout. Install the new cloud 
 
 ## Offline checks
 
-- `node DisplayCenter/tests/verify_slope_local.mjs` exercises the receiver, including the threshold, timeouts, watering, the days timer in rain (also for 60 days), soaks and pot changes, resets and persistence. `run_receiver_checks.mjs` beside it runs this and every other receiver check.
+- `node DisplayCenter/tests/verify_slope_local.mjs` exercises the receiver, including the threshold, timeouts, watering, the days timer in rain (also for 60 days), soaks and pot changes, resets, power cuts, changed settings and persistence. `run_receiver_checks.mjs` beside it runs this and every other receiver check.
 - `node DisplayCenter/tests/verify_water_left.mjs` holds the receiver's rule and the History page's copy equal, hour by hour.
 - `node cloud/research/rain_replay_test.mjs` puts real and simulated rain on the recorded pots (needs the raw caches).
-- `node cloud/tests/test_receiver_water_left.mjs` checks both authenticated routes with a stubbed backend using Node 24.
+- `node cloud/tests/test_receiver_water_left.mjs` checks both authenticated routes, and that a silent probe's reading keeps getting older, with a stubbed backend using Node 24.
+- `node DisplayCenter/tests/verify_setup_page.mjs` runs the phone page as it is flashed and checks where a reset goes.
 - `python MSV4/research/watering/replay_water_left.py` compiles the receiver calculation and feeds it hourly rows from the main receiver cache, with no watering dates supplied to the model. The first alert per cycle is reported in UTC and elapsed days. It uses completed hours only.
 
 The following replay used cached histories through December 23, 2026. The Hoya starts at insertion. The other listed intervals start at detected waterings.
