@@ -141,12 +141,12 @@ hardware, a signing key or a live cloud account and should stay manual.
 
 - 2026-12-25: the receiver sends an MSV4 plant's `verdict` and `waterLeft` as their own fields. The card, the blink, the buzzer, the
   probe's LED and both pages read those, no longer a dry/wet range made up to give the right answer. The hosted page can now show the
-  number beside "Water now". In the code only: no receiver has been flashed with it, and the hosted page is not deployed.
+  number beside "Water now". On the main receiver since that evening. The parents' receiver and the hosted page do not have it yet.
 - 2026-12-25: the days timer is its own 78-line file, `WaterTimer.h`, and the retired drying-speed rule is out of the receiver (about
   1,000 lines). On every recorded pot it counts from the same hour as before or notices a watering up to 4 hours sooner. Two records
-  with an artificial bump added differ by 3 and 15 hours. In the code only: no receiver has been flashed with it.
+  with an artificial bump added differ by 3 and 15 hours. On the main receiver since that evening, not on the parents'.
 - 2026-12-25: the drying-speed series carries only its time and ratio, about 76 % smaller, with the same points as before. Both
-  receivers and the hosted page already read only those two. In the code only: `plant-dashboard` has not been deployed with it.
+  receivers and the hosted page already read only those two. Live since that evening (`plant-dashboard` v42).
 - 2026-12-25: nine rebuildable fit-check STEP files (179 MiB) and the unused `DisplayCenter/esp32_plant_sprite_pack/` are out of Git. The
   enclosure READMEs say how to rebuild the STEP files; both are still in the Git history.
 - 2026-12-25: `MSV4/scripts/` split into `scripts/` (8 files), `tests/` (12) and `research/` (95, plus the shared spectrum fit).

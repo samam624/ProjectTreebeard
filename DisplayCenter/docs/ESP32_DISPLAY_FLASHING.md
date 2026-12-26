@@ -1,5 +1,15 @@
 # ESP32 Display Flashing Notes
 
+**FLASHED 2026-12-25 ~21:25 PST, main receiver only** (COM16, MAC `28:84:85:46:70:d8` read before the write; hash verified; `/device` reports
+it; layout, brightness and rotation unchanged): `Treebeard runtime build 2026-12-25 own-verdict-v1`, commit 06dcf48 plus this build tag.
+The parents' receiver still runs `card-redesign-v2`.
+
+- An MSV4 plant's answer is sent as `autoCal.verdict` and `autoCal.waterLeft`. The days timer has its own file and the retired
+  drying-speed rule is gone. No change to what a card says, except a days-timer card in the minutes after a restart
+  ([What the receiver sends](MSV4_LOCAL_WATER_LEFT.md#what-the-receiver-sends)).
+- `plant-dashboard` v42 was deployed the same evening: the drying-speed series carries only its time and ratio.
+- To go back: the `card-redesign-v2` image in `.arduino-build/parents-card-redesign-v2/` (local only). The files on the receiver keep their layout.
+
 **FLASHED 2026-12-25 ~00:17 PST, main receiver** (COM16, MAC `28:84:85:46:70:d8` read before the write; hash verified; `/device` reports
 it; cards, brightness, rotation and sound settings unchanged): `Treebeard runtime build 2026-12-25 card-redesign-v2`, the same image as
 build two below. Both receivers now run one build.
