@@ -134,7 +134,8 @@ function with the build before it. A module that is out has a link:
 | [`SoundController`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/SoundController.h) | The buzzer, its settings and the hourly reminder |
 | [`LiveClock`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/LiveClock.h) | The time across restarts, and the quiet hours |
 | [`TemperatureCompensation`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/TemperatureCompensation.h) | The MSV3 probes' learned temperature correction |
-| `TouchInput` | Taps, holds and the brightness window |
+| [`touch/TouchInput`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/touch/TouchInput.h), [`TouchState`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/touch/TouchState.h) | Taps and holds; the timing rules and what the current touch is doing |
+| [`touch/BrightnessWindow`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/touch/BrightnessWindow.h), [`TouchCalibration`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/touch/TouchCalibration.h) | The window a hold opens; turning a raw touch into a place on the screen |
 | [`wifi/WifiConnection`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/wifi/WifiConnection.h) | Joining at start-up, the setup hotspot, reconnecting |
 | [`wifi/WifiSettings`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/wifi/WifiSettings.h), [`WifiScreens`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/wifi/WifiScreens.h) | The saved network; the setup screens on the panel |
 
