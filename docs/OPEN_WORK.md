@@ -123,9 +123,9 @@ hardware, a signing key or a live cloud account and should stay manual.
 
 - 2026-12-25: the receiver's 12,600-line sketch is about 700 lines. The rest is in
   [modules by subject](../DisplayCenter/docs/RECEIVER_MODULES.md). The compiled functions are the same as before the split, except the
-  packet reader below. Not on a receiver yet.
+  packet reader below. On the main receiver since 22:17 (`sketch-split-v1`), not on the parents'.
 - 2026-12-25: the receiver reads probe packets in one place, `ble/PacketDecoder.h`, which a test runs on the PC with packets from every
-  probe generation. Old and new gave the same reading on 3 million random packets. Not on a receiver yet.
+  probe generation. Old and new gave the same reading on 3 million random packets. On the main receiver with the split.
 - 2026-12-25: the receiver sends an MSV4 plant's `verdict` and `waterLeft` as their own fields. The card, the blink, the buzzer, the
   probe's LED and both pages read those, no longer a dry/wet range made up to give the right answer. The hosted page can now show the
   number beside "Water now". On the main receiver since that evening. The parents' receiver and the hosted page do not have it yet.

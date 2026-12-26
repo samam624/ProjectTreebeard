@@ -1,5 +1,13 @@
 # ESP32 Display Flashing Notes
 
+**FLASHED 2026-12-25 ~22:17 PST, main receiver only** (COM16, MAC `28:84:85:46:70:d8` read before the write; hash verified; `/device` reports
+it; cards, rotation and sound settings unchanged): `Treebeard runtime build 2026-12-25 sketch-split-v1`, commit a428cd5. The parents'
+receiver still runs `card-redesign-v2`.
+
+- The sketch is split into [modules](RECEIVER_MODULES.md), and probe packets are read in one place, `src/ble/PacketDecoder.h`. No change to
+  what the receiver does.
+- To go back: check out 06dcf48 and flash it. The files on the receiver keep their layout.
+
 **FLASHED 2026-12-25 ~21:25 PST, main receiver only** (COM16, MAC `28:84:85:46:70:d8` read before the write; hash verified; `/device` reports
 it; layout, brightness and rotation unchanged): `Treebeard runtime build 2026-12-25 own-verdict-v1`, commit 06dcf48 plus this build tag.
 The parents' receiver still runs `card-redesign-v2`.
