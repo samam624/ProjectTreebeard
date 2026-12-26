@@ -17,11 +17,11 @@ the water best.
 
 Reproduce:
 
-    python MSV4/scripts/msv4_cloud_sweeps.py --sensor 11 --since-hours 290 --rs 3300 --cp 8.75 --cd0 13.71 \
+    python MSV4/research/impedance/msv4_cloud_sweeps.py --sensor 11 --since-hours 290 --rs 3300 --cp 8.75 --cd0 13.71 \
         --out data/sensor_logs/msv4_sensor11_sweep_fits_2026-10-27.csv
     python cloud/scripts/fetch_supabase_history.py --receiver MSV2088A3104A7AC --sensor 11 --raw \
         --since-hours 290 --csv data/sensor_logs/msv4_sensor11_history_2026-10-27.csv
-    python MSV4/scripts/msv4_sweep_cycle.py --fits data/sensor_logs/msv4_sensor11_sweep_fits_2026-10-27.csv \
+    python MSV4/research/common/msv4_sweep_cycle.py --fits data/sensor_logs/msv4_sensor11_sweep_fits_2026-10-27.csv \
         --history data/sensor_logs/msv4_sensor11_history_2026-10-27.csv \
         --water "2026-10-18 13:31" "2026-10-27 12:31" --plot MSV4/docs/figures/msv4_sensor11_cycle_2026-10-27.png
 

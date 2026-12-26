@@ -20,7 +20,7 @@ written, and it does not remove the temperature swing.** Numbers below.
 
 ```
 python cloud/scripts/fetch_supabase_history.py --receiver MSV2088A3104A7AC --sensor 10 --raw --since-hours 32 --csv data/sensor_logs/msv4_sensor10_soil_2026-10-09.csv
-python MSV4/scripts/msv4_soil_thermal_check.py data/sensor_logs/msv4_sensor10_soil_2026-10-09.csv --since "2026-10-08 22:08" --edges "2026-10-08 22:18" 01:30 09:00 11:30 12:30 15:00 15:19 --window "2026-10-09 11:00" "2026-10-09 15:20"
+python MSV4/research/moisture/msv4_soil_thermal_check.py data/sensor_logs/msv4_sensor10_soil_2026-10-09.csv --since "2026-10-08 22:08" --edges "2026-10-08 22:18" 01:30 09:00 11:30 12:30 15:00 15:19 --window "2026-10-09 11:00" "2026-10-09 15:20"
 ```
 
 ## The correction is applied as designed (measured)
@@ -155,7 +155,7 @@ along that was doing this swing then? it seems like there is no coorleation". **
 leans that way, and the reading on the morning of 2026-10-10 decides it.** 1333 measurements.
 
 ```
-python MSV4/scripts/msv4_soil_thermal_check.py data/sensor_logs/msv4_sensor10_soil_2026-10-09.csv --since "2026-10-08 22:08" --window "2026-10-09 11:00" "2026-10-09 15:20" --match "2026-10-09 09:00" "2026-10-09 15:20"
+python MSV4/research/moisture/msv4_soil_thermal_check.py data/sensor_logs/msv4_sensor10_soil_2026-10-09.csv --since "2026-10-08 22:08" --window "2026-10-09 11:00" "2026-10-09 15:20" --match "2026-10-09 09:00" "2026-10-09 15:20"
 ```
 
 Correlation of `ln Rsoil` with the tip temperature (measured): −0.93 while warming (09:00–15:20,

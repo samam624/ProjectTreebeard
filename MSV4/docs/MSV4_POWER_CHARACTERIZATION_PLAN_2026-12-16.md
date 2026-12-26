@@ -1,6 +1,6 @@
 # MSV4 power characterization on board 4: bench plan (2026-12-16)
 
-**No MSV4 supply current has ever been measured.** Every current in `MSV4/scripts/msv4_power_budget.py`
+**No MSV4 supply current has ever been measured.** Every current in `MSV4/research/power/msv4_power_budget.py`
 is a datasheet figure or an assumption, and its sleep current (10-15 µA) is borrowed from MSV3
 (`MSV4_SLEEP_CURRENT_AUDIT_2026-12-12.md`). Two readings on board 4 replace the two numbers that
 matter: the **sleep floor** and the **charge per wake**.

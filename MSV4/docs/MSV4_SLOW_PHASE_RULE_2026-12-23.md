@@ -15,7 +15,7 @@ water it again?" The bare Dugtrio pot dries slowly from the start and must not a
 
 ## Result
 
-`python MSV4/scripts/msv4_slow_phase_test.py`; plot `data/sensor_logs/latest/slow_phase_rule.png`.
+`python MSV4/research/watering/msv4_slow_phase_test.py`; plot `data/sensor_logs/latest/slow_phase_rule.png`.
 
 | Pot, cycle | New rule, day | Live rule, day | What is known |
 |---|---:|---:|---|
@@ -72,7 +72,7 @@ water it again?" The bare Dugtrio pot dries slowly from the start and must not a
 ## Two older faults, fixed the same evening
 
 1. **A watering of a very dry pot could be taken for the blade being pushed deeper** (`keepClockThroughDepth`, 12-15), so
-   the cycle did not restart and WATER NOW would stay on. `node MSV4/scripts/msv4_timer_rewet_test.mjs`: Hoya 12 of 27
+   the cycle did not restart and WATER NOW would stay on. `node MSV4/research/watering/msv4_timer_rewet_test.mjs`: Hoya 12 of 27
    replayed waterings, 3.5 to 5.8 days into the drydown; the other three probes 2 of 505. Every real watering on record
    was kept. The 12 fell 3.9 to 4.7 in ln(R/C); the pushes on record fell 1.0, the largest settling step 2.5.
    **Fix:** a fall of 3.0 or more is water whatever R x C did (`DEPTH_MAX`). Now 27 of 27; the other probes unchanged.

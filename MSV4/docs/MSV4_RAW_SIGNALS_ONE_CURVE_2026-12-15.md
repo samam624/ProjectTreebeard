@@ -6,7 +6,7 @@ residual all the same thing?
 
 **Data:** cloud raw cache, 24 h ending 2026-12-15 18:00 PST, 143-144 wakes per sensor, sensors 10, 11 and
 12 (Dugtrio depth test, boards 1/2/3). Tip 17.0-22.5 °C on all three. Script:
-`MSV4/scripts/msv4_raw_signal_independence.py --end "2026-12-16T02:00:00+00:00" --hours 24`.
+`MSV4/research/impedance/msv4_raw_signal_independence.py --end "2026-12-16T02:00:00+00:00" --hours 24`.
 
 ## Measured
 

@@ -1,7 +1,7 @@
 # Starting the WATER NOW ratio sooner than 84 h (2026-12-17)
 
 The maintainer asked whether the wait after a watering can be shortened. Script:
-`MSV4/scripts/msv4_ref_window_sweep.py` (`--no-hold` scores the slope trigger without the water-left hold).
+`MSV4/research/watering/msv4_ref_window_sweep.py` (`--no-hold` scores the slope trigger without the water-left hold).
 
 ## Where the wait comes from
 

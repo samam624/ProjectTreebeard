@@ -27,8 +27,8 @@ Reproduce:
 
     python cloud/scripts/fetch_supabase_history.py --receiver MSV2088A3104A7AC --sensor 10 --raw \
         --since-hours 490 --csv data/sensor_logs/msv4_sensor10_all_2026-10-27.csv
-    python MSV4/scripts/msv4_tempco_check.py data/sensor_logs/msv4_sensor10_all_2026-10-27.csv
-    python MSV4/scripts/msv4_tempco_check.py --self-test
+    python MSV4/research/moisture/msv4_tempco_check.py data/sensor_logs/msv4_sensor10_all_2026-10-27.csv
+    python MSV4/research/moisture/msv4_tempco_check.py --self-test
 
 The outputs are in [msv4_tempco_check_2026-10-27.txt](../../data/sensor_logs/studies/temperature/msv4_tempco_check_2026-10-27.txt) and
 [msv4_tempco_check_selftest_2026-10-27.txt](../../data/sensor_logs/studies/temperature/msv4_tempco_check_selftest_2026-10-27.txt).
@@ -129,9 +129,9 @@ Misses are in grams, given as cycle 1 / cycle 2.
 The maintainer pointed out, with a crop of the moisture-vs-mass plot from 10-22 to 10-27, that the
 lines wobble far more late in a dry-down than right after a watering. Reproduce with:
 
-    python MSV4/scripts/msv4_daily_staircase.py data/sensor_logs/msv4_sensor10_all_2026-10-27.csv \
+    python MSV4/research/moisture/msv4_daily_staircase.py data/sensor_logs/msv4_sensor10_all_2026-10-27.csv \
         --plot MSV4/docs/figures/msv4_sensor10_daily_staircase_2026-10-27.png
-    python MSV4/scripts/msv4_daily_staircase.py --self-test
+    python MSV4/research/moisture/msv4_daily_staircase.py --self-test
 
 The output is in [msv4_daily_staircase_2026-10-27.txt](../../data/sensor_logs/studies/temperature/msv4_daily_staircase_2026-10-27.txt). The self-test recovers a
 synthetic pot's 53 % noon share (52 % found) and its 20 g of noon loss (19.7 g found).

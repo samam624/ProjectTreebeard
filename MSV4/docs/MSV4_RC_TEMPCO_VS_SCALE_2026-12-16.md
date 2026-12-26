@@ -14,7 +14,7 @@ The same fit gave ln R only 0.71–0.78 %/°C, where the scale gives about 1.9. 
 
 ## Against the scale
 
-`MSV4/scripts/msv4_rc_tempco_scale.py` uses the same interval regression as `msv4_tempco_check.py`.
+`MSV4/research/moisture/msv4_rc_tempco_scale.py` uses the same interval regression as `msv4_tempco_check.py`.
 It only uses pairs of weighings in the same drydown that start 30 h or more after a watering.
 Miss is the rms grams over those intervals.
 

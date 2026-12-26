@@ -36,7 +36,7 @@ capacitance, and paid for it with a 1.5 mm pitch that made the sensor blind belo
 > Mirrored it is **1.21x** the v1.2 lossless and **~1.45x** in real conductive soil at equal
 > inserted length — i.e. the narrower traces are more than paid for, and no capacitance was traded
 > away for depth. Numbers and a reproducible runner:
-> `MSV4/scripts/msv4_electrode_compare.py`, `MSV4/generated/electrode_compare_2026-09-23.json`.
+> `MSV4/research/impedance/msv4_electrode_compare.py`, `MSV4/generated/electrode_compare_2026-09-23.json`.
 
 | | MSV3 now | v1.2 | MSV4 |
 |---|---:|---:|---:|

@@ -48,7 +48,7 @@ never been tested in real rain. The card says "Watered 0d ago" right after inser
 
 ## What the old timer did wrong (measured offline, before the change)
 
-`MSV4/scripts/msv4_timer_rewet_test.mjs` joins real dry hours to the real hours after a real watering:
+`MSV4/research/watering/msv4_timer_rewet_test.mjs` joins real dry hours to the real hours after a real watering:
 
 | Sensor | Waterings tried | Clock restarted | Thrown out as "blade pushed deeper" | No step seen |
 |---|---:|---:|---:|---:|

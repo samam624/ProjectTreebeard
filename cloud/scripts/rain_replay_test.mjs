@@ -9,7 +9,7 @@ import { pathToFileURL } from "node:url";
 const FN = pathToFileURL(process.cwd() + "/cloud/supabase/functions/").href;
 const { runBalance } = await import(FN + "receiver-snapshot/water-balance.ts");
 const { waterLeftOfRun } = await import(FN + "plant-dashboard/water-left-history.ts");
-const PY = "import sys,json; sys.path.insert(0,'MSV4/scripts'); import msv4_watering_model as m; print(json.dumps({s:m.cloud_hour_rows(s) for s in (10,11,13,14)}))";
+const PY = "import sys,json; sys.path.insert(0,'MSV4/research/common'); import msv4_watering_model as m; print(json.dumps({s:m.cloud_hour_rows(s) for s in (10,11,13,14)}))";
 const all = JSON.parse(execFileSync("python", ["-c", PY], { maxBuffer: 1 << 29 }));
 const AIR = { 10: 15.20, 11: 15.13, 13: 15.11, 14: 23.7825 };
 // How the soil wetted, hour by hour, in 11 rains at outdoor sensor 1 (10-22 to 12-03; share of each rain's own rise).

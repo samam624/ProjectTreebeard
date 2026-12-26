@@ -2,16 +2,16 @@
 
 **Everything here is modelled.** No MSV4 board has taken a reading. Element values are the repo's
 field-solve / spectrum-fit ones for moist potting mix at the 1.000 MHz routine frequency. Reproduce
-with `python MSV4/scripts/msv4_small_signal_iq_figure.py`. It imports `node_h`, the Python replica
+with `python MSV4/research/figures/msv4_small_signal_iq_figure.py`. It imports `node_h`, the Python replica
 of the firmware's `specNodeH` in
-[`test_msv4_spectrum_fit.py`](../scripts/test_msv4_spectrum_fit.py), so the figure and the fit use
+[`test_msv4_spectrum_fit.py`](../tests/test_msv4_spectrum_fit.py), so the figure and the fit use
 the same model.
 
 ![small-signal model](figures/MSV4_SMALL_SIGNAL_MODEL_IQ_2026-09-29.png)
 
 A clean version for slides, with symbols only and no values, is
 [`MSV4_SENSOR_SMALL_SIGNAL_SCHEMATIC.png`](figures/MSV4_SENSOR_SMALL_SIGNAL_SCHEMATIC.png)
-(`python MSV4/scripts/msv4_sensor_schematic.py`, needs `pip install schemdraw`). It draws the
+(`python MSV4/research/figures/msv4_sensor_schematic.py`, needs `pip install schemdraw`). It draws the
 textbook two-mixer I/Q demodulator. The board gets the same I and Q from one chopper swept in phase.
 
 ## The model, as built

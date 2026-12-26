@@ -14,11 +14,11 @@ water.
 
 Reproduce:
 
-    python MSV4/scripts/msv4_cloud_sweeps.py --sensor 11 --since-hours 24 --rs 3300 --cp 8.75 --cd0 13.71 \
+    python MSV4/research/impedance/msv4_cloud_sweeps.py --sensor 11 --since-hours 24 --rs 3300 --cp 8.75 --cd0 13.71 \
         --out data/sensor_logs/msv4_sensor11_sweep_fits_2026-10-16.csv
     python cloud/scripts/fetch_supabase_history.py --receiver MSV2088A3104A7AC --sensor 11 --raw \
         --since-hours 24 --csv data/sensor_logs/msv4_sensor11_history_2026-10-16.csv
-    python MSV4/scripts/msv4_sweep_record.py --fits data/sensor_logs/msv4_sensor11_sweep_fits_2026-10-16.csv \
+    python MSV4/research/common/msv4_sweep_record.py --fits data/sensor_logs/msv4_sensor11_sweep_fits_2026-10-16.csv \
         --history data/sensor_logs/msv4_sensor11_history_2026-10-16.csv \
         --step "2026-10-16 11:20" --flat "2026-10-16 04:00" "2026-10-16 11:20"
 

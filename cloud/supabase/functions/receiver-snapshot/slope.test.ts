@@ -1,5 +1,5 @@
 // Parity: slope.ts must give the reference rule's state, display percent and ratio in every hour of
-// every exported record (MSV4/scripts/msv4_slope_rule.py --export-parity <this fixtures dir>). Each
+// every exported record (MSV4/research/common/msv4_slope_rule.py --export-parity <this fixtures dir>). Each
 // slope-<name>.json names the water-balance-<name>.json whose rows it was computed from.
 // Run: node --test supabase/functions/receiver-snapshot/slope.test.ts  (from cloud/)
 import { test } from "node:test";

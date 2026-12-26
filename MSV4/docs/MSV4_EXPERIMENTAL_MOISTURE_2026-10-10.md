@@ -32,13 +32,13 @@ worked out, and the build gate no longer compares the two.
 
 | | |
 |---|---|
-| `MSV4/scripts/msv4_experimental_moisture.py` | the reading, a comparison table, the watering test, the figure; `--self-test` |
+| `MSV4/research/common/msv4_experimental_moisture.py` | the reading, a comparison table, the watering test, the figure; `--self-test` |
 | History page, card "EXPERIMENTAL moisture reading" | `msv4SoilCoupledPf()` in `MobileAppPage.h`, receiver build tag `2026-10-10 msv4-soil-coupled-v1`. **Flashed 2026-10-10 14:19 PDT** at the maintainer's word ("Ok you can flash, add it as an experimental new thing in the history tab, not replacing old moisture"); the page the receiver serves contains the card. Not yet seen rendered in a browser |
 | `DisplayCenter/scripts/verify_msv4_history_decode.mjs` | runs the page's function on the same cases as the script's self-test and holds the two air-value tables equal; in the receiver's build gate |
 
 ```
 python cloud/scripts/fetch_supabase_history.py --receiver MSV2088A3104A7AC --sensor 10 --raw --since-hours 100 --csv data/sensor_logs/msv4_sensor10_all_2026-10-10.csv
-python MSV4/scripts/msv4_experimental_moisture.py data/sensor_logs/msv4_sensor10_all_2026-10-10.csv --bin 30 --window "2026-10-09 19:00" "2026-10-10 23:59" --figure MSV4/docs/figures/MSV4_EXPERIMENTAL_MOISTURE_2026-10-10.png
+python MSV4/research/common/msv4_experimental_moisture.py data/sensor_logs/msv4_sensor10_all_2026-10-10.csv --bin 30 --window "2026-10-09 19:00" "2026-10-10 23:59" --figure MSV4/docs/figures/MSV4_EXPERIMENTAL_MOISTURE_2026-10-10.png
 ```
 
 ## Is it the firmware? What was checked (measured)
@@ -408,7 +408,7 @@ The maintainer: "which of all of these many metrics at this point, is the best p
 moisutre? Can we do a competion between them to see vs the mass of water in the pot which one
 tracks it the best?"
 
-`MSV4/scripts/msv4_moisture_competition.py` (`--self-test`). The truth is the pot's weight above
+`MSV4/research/common/msv4_moisture_competition.py` (`--self-test`). The truth is the pot's weight above
 its driest weighing, from `pots.shared-alocasia.mass.log` in `MSV3/fleet.json` (every new
 weighing needs an `at` time there). Each candidate is paired with each weighing and scored **in
 grams of water**: how far the weighings sit from its line (miss), how far it strays from a
@@ -419,7 +419,7 @@ saucer is marked. The porous terracotta saucer can also retain absorbed water af
 water is gone, so a "dry" saucer row means no standing water, not zero saucer water.
 
 ```
-python MSV4/scripts/msv4_moisture_competition.py data/sensor_logs/msv4_sensor10_all_2026-10-10.csv
+python MSV4/research/common/msv4_moisture_competition.py data/sensor_logs/msv4_sensor10_all_2026-10-10.csv
 ```
 
 Standing at 23:46 on 10-10, on four weighings (three amounts of water: 0, 24 and 462 g) and one
@@ -601,7 +601,7 @@ Uncertainty of each fitted value for the same noise on all sixteen numbers (0.1 
 
 ![Bode diagram of board 1's front end](figures/MSV4_BODE_BOARD1_2026-10-11.png)
 
-The same thing as a Bode diagram (`MSV4/scripts/msv4_bode_figure.py`): SENSE ÷ DRV and its delay
+The same thing as a Bode diagram (`MSV4/research/figures/msv4_bode_figure.py`): SENSE ÷ DRV and its delay
 against frequency for the fitted values in air, in the dry pot (18:00–19:14 on 10-10), moist
 (21:14 to 01:20) and on the first reading with water. Only the dots, inside the shaded sweep,
 are frequencies the probe measures; the rest is the fitted circuit carried on. With 1 kΩ the

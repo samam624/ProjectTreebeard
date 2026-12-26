@@ -27,8 +27,8 @@ and a right answer from the first reading after a restart.
 
 ```
 python cloud/scripts/fetch_supabase_history.py --receiver MSV2088A3104A7AC --sensor 10 --raw --since-hours 116 --csv data/sensor_logs/msv4_sensor10_all_2026-10-11.csv
-python MSV4/scripts/msv4_ntc_vs_die.py data/sensor_logs/msv4_sensor10_all_2026-10-11.csv
-python MSV4/scripts/msv4_ntc_vs_die.py --self-test
+python MSV4/research/moisture/msv4_ntc_vs_die.py data/sensor_logs/msv4_sensor10_all_2026-10-11.csv
+python MSV4/research/moisture/msv4_ntc_vs_die.py --self-test
 ```
 
 Three stretches, none across the watering:

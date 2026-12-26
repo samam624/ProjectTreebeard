@@ -8,7 +8,7 @@ selective for moisture. `Rsoil` is now the headline output, temperature-correcte
 Everything here is **modelled**. No MSV4 board has measured anything; the hardware arrived
 2026-09-23. See [Before any of this means anything](#before-any-of-this-means-anything).
 
-Evidence and regression test: `MSV4/scripts/test_msv4_spectrum_fit.py`
+Evidence and regression test: `MSV4/tests/test_msv4_spectrum_fit.py`
 Field-solve output: `MSV4/generated/spectrum_fit_validation_2026-09-23.txt`
 
 ## The finding
@@ -184,9 +184,9 @@ sweep silently falls back to the 12 pF default.
 | file | role |
 |---|---|
 | `MSV4/arduino/MSV4_Probe_Bringup_BLE/MSV4_Probe_Bringup_BLE.ino` | the change; the comment block above `specNodeH` carries the proof |
-| `MSV4/scripts/test_msv4_spectrum_fit.py` | regression test. `ident` (instant) proves the degeneracy and seed-stability; `field` (~20 min, 104 field solves to 132 MHz) regenerates the table above |
+| `MSV4/tests/test_msv4_spectrum_fit.py` | regression test. `ident` (instant) proves the degeneracy and seed-stability; `field` (~20 min, 104 field solves to 132 MHz) regenerates the table above |
 | `MSV4/generated/spectrum_fit_validation_2026-09-23.txt` | saved `field` output |
 | `MSV4/docs/MSV4_ELECTRODE_FIELD_SOLVE_2026-09-19.md` | annotated: its `Rsoil`/`Cs` sensitivity figures are one arbitrary point on the degenerate family. Its `Cm` gap conclusion survives |
 
-Run `python MSV4/scripts/test_msv4_spectrum_fit.py ident` before touching the estimator. It exits
+Run `python MSV4/tests/test_msv4_spectrum_fit.py ident` before touching the estimator. It exits
 non-zero if either claim stops holding.

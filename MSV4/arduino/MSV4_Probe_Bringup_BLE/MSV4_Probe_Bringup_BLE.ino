@@ -771,7 +771,7 @@ static void runPhaseSet(uint16_t n, uint16_t m, bool withResidual)
 // that really does have a Cs). That bias is a property of the lumped model, NOT of this change:
 // the old 4-parameter fit carried the same bias, and at the wet end returned bit-identical
 // numbers. Trend steps are preserved to ~3 %, so a per-pot calibration still works.
-// Evidence and the regression test: MSV4/scripts/test_msv4_spectrum_fit.py.
+// Evidence and the regression test: MSV4/tests/test_msv4_spectrum_fit.py.
 //
 // What the lock-in actually returns is not H(w). Drive and chopper are both 50 % square waves, so
 // the chopper-phase sweep's first Fourier bin (sampled at M phases) is

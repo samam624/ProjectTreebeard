@@ -47,10 +47,10 @@ else.
 - The fault mark is `GPREGRET2`. Bootloader 1.0.3 and the Arduino core do not use it.
 - Added charge, modelled and not measured: listening 0.033 mAh/day on today's modelled 0.50 (0.060 with
   no receiver, 0.13 if answers take 0.4 s with the CPU awake), and the pattern about 0.13 more while
-  WATER NOW stands. From `MSV4/scripts/msv4_duty_cycle_power.py`. `msv4_water_blink_power.py` replays the
+  WATER NOW stands. From `MSV4/research/power/msv4_duty_cycle_power.py`. `msv4_water_blink_power.py` replays the
   first version, with blinks only on the wake itself, over the stored history.
 - The maintainer approved the 10-minute cadence with a check-in on every wake on 2026-12-12, after
-  comparing wakes every 1 to 60 minutes (`MSV4/scripts/msv4_duty_cycle_power.py`).
+  comparing wakes every 1 to 60 minutes (`MSV4/research/power/msv4_duty_cycle_power.py`).
 
 ## Checks done
 

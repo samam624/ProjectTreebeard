@@ -12,7 +12,7 @@ import sys
 import tempfile
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parents[1] / "MSV4/scripts"))
+sys.path.insert(0, str(HERE.parents[1] / "MSV4/research/common"))
 from msv4_watering_model import cloud_hour_rows
 
 # Historical windows only. End before the incomplete local hour of Dec 24.

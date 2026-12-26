@@ -6,9 +6,9 @@ has been checked on hardware beyond the board 1 comparisons quoted. This is a da
 
 - Animated walkthrough: [MSV4_LOCKIN_WALKTHROUGH_2026-10-01.html](MSV4_LOCKIN_WALKTHROUGH_2026-10-01.html)
   (self-contained; open in a browser).
-- Simulation it runs on: `MSV4/scripts/msv4_lockin_sim.js` — RK4 model of the SENSE node plus the
+- Simulation it runs on: `MSV4/research/impedance/msv4_lockin_sim.js` — RK4 model of the SENSE node plus the
   firmware's `fitPhases`, `specMeasure`, `specModel` and `specFit` ported line for line.
-  Self-test: `node MSV4/scripts/test_msv4_lockin_sim.js`.
+  Self-test: `node MSV4/tests/test_msv4_lockin_sim.js`.
 
 ## The simulation against board 1 (`iq 16`, electrode A)
 

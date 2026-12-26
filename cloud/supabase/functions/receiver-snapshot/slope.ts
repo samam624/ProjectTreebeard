@@ -1,5 +1,5 @@
 // The slope water-now rule for MSV4 probes (moisture scale 4), chosen by the maintainer for the
-// DisplayCenter on 2026-12-08. Port of MSV4/scripts/msv4_slope_rule.py (the reference); slope.test.ts
+// DisplayCenter on 2026-12-08. Port of MSV4/research/common/msv4_slope_rule.py (the reference); slope.test.ts
 // replays its exported fixtures hour by hour against this file.
 //
 // The watering model's run (water-balance.ts runBalance: air / hot / gap context, watering detection,
@@ -108,7 +108,7 @@ export function waterDaysOf(value: unknown): number | null {
 //  - the insertion into this pot (a watering in the first 24 h after it is otherwise never seen);
 //  - every rise runBalance takes as a watering, merged pours too. Unlike the slope rule, the timer does not
 //    drop those that look like the blade pushed deeper: in a very dry pot a real watering looks the same
-//    (12 of 27 rewettings of the Hoya record, MSV4/scripts/msv4_timer_rewet_test.mjs);
+//    (12 of 27 rewettings of the Hoya record, MSV4/research/watering/msv4_timer_rewet_test.mjs);
 //  - a slow rise of RISE within RISE_H with no step in it (soaking rain);
 //  - after any of these but the insertion, every hour the stored number is within HOLD of its peak since:
 //    while rain keeps the soil saturated the timer stays full. After each of the 10 recorded waterings with a

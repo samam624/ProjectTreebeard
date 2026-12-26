@@ -1,6 +1,6 @@
 # 24-hour log R/C replay (2026-12-17)
 
-Run python MSV4/scripts/msv4_log_rate_replay.py with the archived 10 and 11 histories through SOIL_END.
+Run python MSV4/research/watering/msv4_log_rate_replay.py with the archived 10 and 11 histories through SOIL_END.
 All nine detected cycles gave positive references from completed hourly buckets 6 through 23.
 Fit ln(R/C) against time and tip temperature together using depth-adjusted C. Freeze that slope at 24 h.
 Refit the current slope on up to the trailing 24, 36 or 48 h after settling.

@@ -11,7 +11,7 @@ Every move is recorded in `MSV3/fleet.json` (msv4_boards board 2 `active_test`).
 out of the water between moves (15:07:17) was deleted from the cloud at the maintainer's request:
 `MSV4_SENSOR11_HISTORY_DELETION_2026-10-14.md`.
 
-Figures and table: `MSV4/scripts/msv4_cup_test_plot.py`
+Figures and table: `MSV4/research/impedance/msv4_cup_test_plot.py`
 - [msv4_cuptest_timeline_2026-10-14.png](../../data/sensor_logs/studies/cup-test/msv4_cuptest_timeline_2026-10-14.png)
 - [msv4_cuptest_salt_ladder_2026-10-14.png](../../data/sensor_logs/studies/cup-test/msv4_cuptest_salt_ladder_2026-10-14.png)
 - [msv4_cuptest_cm_vs_cd_2026-10-14.png](../../data/sensor_logs/studies/cup-test/msv4_cuptest_cm_vs_cd_2026-10-14.png)
@@ -91,7 +91,7 @@ against 13.6 pF in air, and salt moved it further. Two causes are suspected (inf
 - **The model's shape.** A blade is not one resistor and one capacitor.
 
 The cloud keeps only the fitted values, so the models are compared on raw sweeps.
-`MSV4/scripts/msv4_raw_sweep_models.py` fits five models to each medium:
+`MSV4/research/common/msv4_raw_sweep_models.py` fits five models to each medium:
 - the firmware's lumped model, with Cd free and with Cd fixed at the air value
 - Cd fixed plus a constant-phase mask (CPE)
 - Cd fixed plus an RC line
@@ -126,7 +126,7 @@ synthetic runs):
    - **tap:** 15 x `spectrum ab` in plain tap water, same glass and depth, after Cm has settled
    - **salt1:** the same, after one pinch, stirred and settled
    - **soil (if possible):** the same, in a cup of moist soil
-4. **Analyse:** `python MSV4/scripts/msv4_raw_sweep_models.py --rs 3300 --open open.txt air=air.txt tap=tap.txt salt1=salt1.txt [soil=soil.txt]`
+4. **Analyse:** `python MSV4/research/common/msv4_raw_sweep_models.py --rs 3300 --open open.txt air=air.txt tap=tap.txt salt1=salt1.txt [soil=soil.txt]`
 5. **Restore production:** an image above 262169, built with `-SensorId 11 -RsOhms 3300 -CpCentiPf 874`.
 
 The console's own printed fit assumes R15 = 1 kohm (the bring-up sketch has no -RsOhms). The raw

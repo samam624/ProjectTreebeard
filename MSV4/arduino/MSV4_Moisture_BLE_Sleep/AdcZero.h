@@ -11,7 +11,7 @@
 //
 // Because the zero is subtracted, it does not matter which of the two levels a boot learns.
 //
-// Plain C++ with no Arduino dependency: MSV4/scripts/test_msv4_adc_zero.py compiles exactly this
+// Plain C++ with no Arduino dependency: MSV4/tests/test_msv4_adc_zero.py compiles exactly this
 // file on the host. Zeros are in LSB at gain 1/6, 12 bits: one is 0.88 mV at the pin and 1.76 mV
 // on the battery.
 #pragma once

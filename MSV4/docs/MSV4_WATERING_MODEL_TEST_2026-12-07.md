@@ -71,13 +71,13 @@ and weights are needed to assess transfer to other pots, altered watering prefer
 handling, fertilizer and rain.
 
 The current script and plots reproduce this revised replay. Run
-`python MSV4/scripts/msv4_watering_model.py --self-test` for synthetic regression checks and
-`python MSV4/scripts/msv4_watering_model.py` for the historical replay with the local raw caches,
+`python MSV4/research/common/msv4_watering_model.py --self-test` for synthetic regression checks and
+`python MSV4/research/common/msv4_watering_model.py` for the historical replay with the local raw caches,
 Node and Matplotlib. The original experiment follows for comparison.
 
 ## Original experiment
 
-- Script: [`MSV4/scripts/msv4_watering_model.py`](../scripts/msv4_watering_model.py) (`--self-test` passes)
+- Script: [`MSV4/research/common/msv4_watering_model.py`](../research/common/msv4_watering_model.py) (`--self-test` passes)
 - Plots: [`data/sensor_logs/studies/watering-model/`](../../data/sensor_logs/studies/watering-model/)
 - Inputs: the local raw caches (sensor 10 through 2026-11-20 11:43, sensor 11 through 11:43), cut at
   the end of the soil test (2026-11-20 11:14 PST); weighings and waterings from `MSV3/fleet.json`.
@@ -427,7 +427,7 @@ The knock rows are the synthetic rises with no contact-capacitance rise describe
 ### Making the window solid (night of 2026-12-07)
 
 The maintainer asked for this to be "super solid". The 33-case sweep above was too small. The
-script now carries the full test as `python MSV4/scripts/msv4_watering_model.py --sweep`. It covers
+script now carries the full test as `python MSV4/research/common/msv4_watering_model.py --sweep`. It covers
 501 records: the real and stress records, knocks of five sizes (+600 to +5000 units, +1 to +8 pF)
 every 13 h through both soil tests, and a watering-like rise (with contact capacitance) 2-16 h after
 every real watering. Each is scored against the scale. That sweep found four defects. Each is
@@ -621,7 +621,7 @@ heat-paused hour was never seen as a step.
 ## One rule for every watering (late on 2026-12-07)
 
 The maintainer's question: why should a top-up change the estimate at all? The model should treat
-every watering the same way. Script: `MSV4/scripts/msv4_watering_balance_compare.py`, which
+every watering the same way. Script: `MSV4/research/watering/msv4_watering_balance_compare.py`, which
 patches `msv4_watering_model.py` in-process and does not change it.
 
 **The probe measures how much a watering adds correctly, top-ups included (measured).** Refill =
@@ -766,7 +766,7 @@ probe keeps `region.ts`.
 
 The maintainer's proposal: the reading levels off as the soil around the blade dries (an exponential
 approach), so the slowdown itself, not the absolute level, could say "dry at blade depth", the
-same test as the guides' "dry 2-3 cm down". Tested with `MSV4/scripts/msv4_drydown_slowdown.py`
+same test as the guides' "dry 2-3 cm down". Tested with `MSV4/research/watering/msv4_drydown_slowdown.py`
 on the same records. The rate is the fall per day between two 24 h medians 48 h apart, and each
 cycle's reference is its first settled rate (12-84 h after the watering). The figures give the day
 and the interpolated pot weight when the ratio first held at or below a level for 12 h, causally.
@@ -798,7 +798,7 @@ Insertion depth was not recorded for either pot, so "dry at 3 cm" cannot be chec
 ## Slope rule replay (2026-12-08)
 
 The maintainer prefers the slope approach to absolute levels or learned habits: it repeats, and
-insertion depth (PCB markings) is the user's calibration. `MSV4/scripts/msv4_slope_rule_replay.py`
+insertion depth (PCB markings) is the user's calibration. `MSV4/research/watering/msv4_slope_rule_replay.py`
 runs it as a WATER NOW rule. It uses the model's own spliced soil capacitance, and every rise the
 model takes as a watering restarts the clock. The reference rate is taken 84 h after the watering,
 and the alert fires when rate / reference ≤ level holds for 12 h. No teaching, no level, no interval.
@@ -859,7 +859,7 @@ The maintainer chose the slope rule as the DisplayCenter's MSV4 model before run
 
 **What was built:**
 
-- **Reference:** `MSV4/scripts/msv4_slope_rule.py` (`slope_hourly`).
+- **Reference:** `MSV4/research/common/msv4_slope_rule.py` (`slope_hourly`).
 - **Cloud port:** `cloud/supabase/functions/receiver-snapshot/slope.ts`, served by `index.ts` for scale-4 sensors.
   It runs on `runBalance`'s record (context, waterings, splices, spliced soil capacitance). Every
   other probe keeps `region.ts`.
@@ -941,7 +941,7 @@ is related to the pot's water use. The scale measures that water use.
   decays exponentially toward a floor. This is why a slope ratio, and not a level, marks the end of a
   drydown.
 
-**Measured: the probe's ratio against the scale's** (`MSV4/scripts/msv4_slope_vs_scale.py`):
+**Measured: the probe's ratio against the scale's** (`MSV4/research/watering/msv4_slope_vs_scale.py`):
 
 - Method: at the hour the probe's soil-capacitance ratio first holds at or below each level for 12 h,
   compute the scale's loss rate over the same windows. The rate is (grams at t-60 h - grams at t-12 h)
@@ -980,7 +980,7 @@ is related to the pot's water use. The scale measures that water use.
 The maintainer asked why the probe's slope ratio does not match the pot's water loss (probe 0.2 at a scale
 ratio of 0.41-0.53, above), and whether capacitance can be trusted as a moisture reading. Their expectation:
 with the blade in only the top ~2 cm, the reading should STOP once that layer is dry, not slow down.
-`MSV4/scripts/msv4_probe_gain_vs_scale.py` splits the probe rate as
+`MSV4/research/watering/msv4_probe_gain_vs_scale.py` splits the probe rate as
 probe rate (pF/day) = pot loss (g/day) x gain (pF of soil capacitance per gram lost), so
 probe ratio = scale ratio x gain ratio. Same windows as `msv4_slope_vs_scale.py`; windows with no
 weighing inside them are flagged and left out of every figure below. Insertion depth was not recorded
@@ -1036,7 +1036,7 @@ reference, probe 0.53-0.60). In the large pot the blade's layer keeps drying fas
 ## Rate and level together (2026-12-14, offline test, not built)
 
 The maintainer: "the drying can stop for other reasons like environmental changes, it's going to have to be a
-combination of both the rate and the actual values." Tested with `MSV4/scripts/msv4_rate_level_stall_test.py` on the nine
+combination of both the rate and the actual values." Tested with `MSV4/research/watering/msv4_rate_level_stall_test.py` on the nine
 recorded cycles, and on the same cycles with drying slowed to 10 % or 30 % for 3 days from 60, 84 or 108 h after
 the watering. The slow spell is simulated by stretching real readings in time. No backstop.
 
@@ -1059,7 +1059,7 @@ shown so far. It is a share, so it stays free of the signal's size.
 
 The maintainer's revised design: the rate decides; the value only holds an alert while the soil is clearly too wet
 for the rate to be believed, and the alert comes once both agree. Tested with
-`MSV4/scripts/msv4_rate_level_check_test.py` (about 1 min) on the real sensor 10 and 11 records. **The records are
+`MSV4/research/watering/msv4_rate_level_check_test.py` (about 1 min) on the real sensor 10 and 11 records. **The records are
 measured. Every disturbance below is simulated.** "Check T" = 24 h median soil capacitance at or under T of the
 wettest level the pot has shown. "Blocked" = an alert the live rule gives on the same record that the check
 removes before the next watering. There is no backstop in this test. With the check, a blocked alert would wait

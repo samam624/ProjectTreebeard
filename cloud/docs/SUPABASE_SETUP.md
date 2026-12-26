@@ -169,7 +169,7 @@ https://lyemomfpzkawqecpfufm.supabase.co/functions/v1/plant-dashboard
 ### Adaptive moisture calibration
 
 On December 8, 2026 at 17:53 Pacific, Supabase activated `receiver-snapshot` version 42, which
-serves MSV4 sensors the slope rule (`slope.ts`, reference `MSV4/scripts/msv4_slope_rule.py`)
+serves MSV4 sensors the slope rule (`slope.ts`, reference `MSV4/research/common/msv4_slope_rule.py`)
 instead of the water balance: WATER NOW once the soil capacitance's drying rate has held at or
 below 0.2 of its early rate for 12 h, or 14 days after a watering; OVERDUE 48 h later. Other
 scales are unchanged (region.ts). No receiver firmware change: the verdict and the bar's percent

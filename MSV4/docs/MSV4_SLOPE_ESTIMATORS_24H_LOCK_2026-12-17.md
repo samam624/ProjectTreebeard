@@ -3,7 +3,7 @@
 The question: the shorter-window sweeps (`MSV4_REF_WINDOW_SWEEP_2026-12-17.md`) only compressed the two-median rate.
 Would a different slope estimator let the reference lock in about 24 h?
 
-Script: `MSV4/scripts/msv4_slope_estimator_test.py`.
+Script: `MSV4/research/watering/msv4_slope_estimator_test.py`.
 
 - `--day` uses whole-day weighing intervals.
 - `--channel C|lnC|lnRC|lnR` picks the signal.
@@ -151,7 +151,7 @@ Not yet replayed with the trigger, the hold or a held-out line.
 
 ## Full replay of the running-peak rule (same day)
 
-Script: `MSV4/scripts/msv4_peak_ref_replay.py`.
+Script: `MSV4/research/watering/msv4_peak_ref_replay.py`.
 
 Plots:
 

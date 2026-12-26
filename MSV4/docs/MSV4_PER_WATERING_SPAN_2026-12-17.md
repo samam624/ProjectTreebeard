@@ -4,7 +4,7 @@ The maintainer's concern: water left depends on the fixed R/C span of 4.25, whic
 tests a span learned from each pot's own waterings instead. In the Dugtrio pot, 4.25 read 12-16 points wetter
 than the scale (`MSV4_SLOPE_DEPTH_TEST_PLAN_2026-12-08.md`).
 
-Script: `MSV4/scripts/msv4_per_watering_span.py`. Plot: `data/sensor_logs/latest/per_watering_span_vs_scale.png`.
+Script: `MSV4/research/watering/msv4_per_watering_span.py`. Plot: `data/sensor_logs/latest/per_watering_span_vs_scale.png`.
 
 ## Definition (the same for probe and scale)
 

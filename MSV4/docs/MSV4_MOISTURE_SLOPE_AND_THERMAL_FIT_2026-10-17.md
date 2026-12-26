@@ -16,9 +16,9 @@ Reproduce:
 
     python cloud/scripts/fetch_supabase_history.py --receiver MSV2088A3104A7AC --sensor 10 --raw \
         --since-hours 240 --csv data/sensor_logs/msv4_sensor10_all_2026-10-17.csv
-    cd MSV4/scripts
-    python msv4_moisture_slope_diagnosis.py ../../data/sensor_logs/msv4_sensor10_all_2026-10-17.csv
-    python msv4_thermal_refit_plot.py ../../data/sensor_logs/msv4_sensor10_all_2026-10-17.csv
+    cd MSV4/research/moisture
+    python msv4_moisture_slope_diagnosis.py ../../../data/sensor_logs/msv4_sensor10_all_2026-10-17.csv
+    python msv4_thermal_refit_plot.py ../../../data/sensor_logs/msv4_sensor10_all_2026-10-17.csv
 
 The outputs as run are in [msv4_moisture_slope_diagnosis_2026-10-17.txt](../../data/sensor_logs/studies/temperature/msv4_moisture_slope_diagnosis_2026-10-17.txt) and
 [msv4_thermal_refit_2026-10-17.txt](../../data/sensor_logs/studies/temperature/msv4_thermal_refit_2026-10-17.txt). The figure is

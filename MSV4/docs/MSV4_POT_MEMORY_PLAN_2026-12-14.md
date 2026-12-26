@@ -126,7 +126,7 @@ sanity check against the moisture value."
    come from the rule's alerts, not from when Sam waters, so his habits are not learned.
 5. **At 14 days with no alert, show CHECK SOIL** instead of WATER NOW, so WATER NOW always means the soil really dried.
 
-**First offline result** (`python MSV4/scripts/msv4_rate_level_stall_test.py`; full record in
+**First offline result** (`python MSV4/research/watering/msv4_rate_level_stall_test.py`; full record in
 [the watering model doc](MSV4_WATERING_MODEL_TEST_2026-12-07.md), "Rate and level together"):
 - Three-day slow spells were simulated in the nine recorded cycles. Today's rule alerted with the soil above 40 % of
   its wettest level in 20 of 30 Alocasia cases and 2 of 24 Begonia cases.
@@ -136,7 +136,7 @@ sanity check against the moisture value."
 - It must be the wettest the **pot** has been. Measured against this cycle only, the Alocasia alert after the small
   watering never came.
 
-**Second offline result, December 14** (`python MSV4/scripts/msv4_rate_level_check_test.py`; table in
+**Second offline result, December 14** (`python MSV4/research/watering/msv4_rate_level_check_test.py`; table in
 [the watering model doc](MSV4_WATERING_MODEL_TEST_2026-12-07.md), "Rate decides, value as a sanity check"). Every
 disturbance is simulated on the real records:
 - **Knocks and reseats change nothing at 50 %.** At 40 %, a reseat that reads x1.1 or more blocks the Alocasia alert.
@@ -165,7 +165,7 @@ disturbance is simulated on the real records:
 
 ## First offline result (December 14): the memory works in the same pot and fails a move
 
-`python MSV4/scripts/msv4_pot_memory_test.py` (about 40 s). Offline only, nothing live changed. The memory is
+`python MSV4/research/watering/msv4_pot_memory_test.py` (about 40 s). Offline only, nothing live changed. The memory is
 the early drying speed only. A cycle that starts at an insertion uses the remembered speed as its reference
 instead of measuring its own 84 h later. Everything else is the live rule. The records are measured; every charge
 and move is simulated on them. The script that made the 237 of 255 figure was not saved. This one rebuilds the
@@ -286,7 +286,7 @@ conductivity, so R·C reads wetter); MSV2/MSV3 have no Rsoil, so this is MSV4 on
 
 ## Where the 20 % sits, and the knee in the probe's slowdown (December 15)
 
-Picture: `python MSV4/scripts/msv4_slope_threshold_plot.py` writes
+Picture: `python MSV4/research/watering/msv4_slope_threshold_plot.py` writes
 `data/sensor_logs/latest/slope_threshold_by_plant.png`. The 20 % was chosen by hand on 12-08 and never fitted.
 
 Measured: probe ratio when the maintainer watered:
@@ -331,7 +331,7 @@ second line removes compared with one straight line.
 
 ## Finding the knee without the scale (December 15, offline test, not built)
 
-Script: `python MSV4/scripts/msv4_knee_detect_test.py`.
+Script: `python MSV4/research/watering/msv4_knee_detect_test.py`.
 
 The detectors see only the slope rule's hourly ratio, and only the hours up to now (causal). The truth is the
 scale gain's settle day: the first weighed window after which every gain stays within ±20 % of the median gain
@@ -463,7 +463,7 @@ Build order:
 
 ### Proposed history-tab curve: water left from R·C (December 15; picture only, nothing built)
 
-`python MSV4/scripts/msv4_new_history_curve_plot.py` writes `data/sensor_logs/latest/new_history_curve.png`.
+`python MSV4/research/watering/msv4_new_history_curve_plot.py` writes `data/sensor_logs/latest/new_history_curve.png`.
 
 - **The curve:** water left = 100 × (1 - ln(R·C / wet floor) / ln 1.6).
   - R·C is a 6 h median.
@@ -553,7 +553,7 @@ Picture: `msv4_new_history_curve_plot.py`, now this method. The R·C version is 
 
 ### The rate on R/C (December 15; offline, nothing built)
 
-`python MSV4/scripts/msv4_rate_signal_vs_scale_plot.py` writes `data/sensor_logs/latest/rate_signal_vs_scale.png`.
+`python MSV4/research/watering/msv4_rate_signal_vs_scale_plot.py` writes `data/sensor_logs/latest/rate_signal_vs_scale.png`.
 
 The method is the slope rule's own arithmetic (48 h change of the 24 h median, over the speed at 84 h). It is
 applied to the history curve's temperature-corrected, spliced ln(R/C) instead of soil C. Maintainer, 12-15: he
@@ -648,7 +648,7 @@ from R/C now?" Yes. He chose the card to show **water left** at all times, and t
   - Sensor 12 is learning.
 
 **Where it lives (all three paths match hour by hour):**
-- **Reference:** `MSV4/scripts/msv4_slope_rule.py` (`water_left_hourly`, `level_of`, `slope_hourly(level=,
+- **Reference:** `MSV4/research/common/msv4_slope_rule.py` (`water_left_hourly`, `level_of`, `slope_hourly(level=,
   use_left=)`). `--export-parity` now writes water left, the step events and a 35 % line into every
   `slope-*.json` fixture.
 - **Cloud:**
@@ -678,7 +678,7 @@ from R/C now?" Yes. He chose the card to show **water left** at all times, and t
 - **Dugtrio test:** no starting watering (decided December 14). Cycle 1 is the drydown from the setup, read from
   telemetry while Sam is away (about December 15-25). Final weight and skewer check on his return.
 - **Live drying-rate chart on the web dashboard:** offered, not decided. For now it is a picture made on the PC:
-  `python MSV4/scripts/msv4_drying_rate_plot.py --sensor 14` (fetch the sensor's history first).
+  `python MSV4/research/watering/msv4_drying_rate_plot.py --sensor 14` (fetch the sensor's history first).
 - **Board 5 (sensor 14):** its rule line starts December 15 at 6 AM, and WATER NOW is expected around December 18.
   Do not push the blade deeper mid-cycle: a rise reads as a watering and restarts it.
 - Nothing from December 13-14 is committed.
@@ -746,7 +746,7 @@ label. It then divides the later soil C by the step's gain, anchored at the last
   supports the CHECK SOIL wording for the backstop.
 
 **Built December 15 (maintainer: "lets test on the real data and then build this fix into both parts"):**
-- **Real records first** (`python MSV4/scripts/msv4_depth_clock_real_test.py`):
+- **Real records first** (`python MSV4/research/watering/msv4_depth_clock_real_test.py`):
   - Sensors 10, 11, 12 and 14, full histories to 12-15, both the raw caches and the cloud-style rows.
   - Result: 0 waterings dropped and 0 card hours changed.
   - The only real wetward depth step on record is the Begonia probe's insertion settling (10-14 14:00). The model
@@ -785,7 +785,7 @@ and the 25 % hold went live as built: his go-ahead settled the open span questio
 ## Step-scaled water left (December 15, offline, not built)
 
 Maintainer: "Can we just take the reference at the watering step? I feel like that makes way more sense for R/C".
-Test: `python MSV4/scripts/msv4_step_span_test.py`.
+Test: `python MSV4/research/watering/msv4_step_span_test.py`.
 
 - **Span per watering:** y just before the step (median of 6 in-soil hours) minus the new wet floor. 0 % means back
   where the soil was when it was watered.
@@ -809,7 +809,7 @@ the hold only looks at 25 % and below, so no decision was affected.
 
 The maintainer chose "24 h floor + follows curve": the floor is also lowered to the shown 6 h median whenever the
 curve is wetter than it, so the curve reads 100 % right after such a watering. Offline comparison
-(`MSV4/scripts/msv4_floor_window_test.py`, plot `data/sensor_logs/latest/water_left_floor_6h_vs_24h.png`):
+(`MSV4/research/watering/msv4_floor_window_test.py`, plot `data/sensor_logs/latest/water_left_floor_6h_vs_24h.png`):
 
 | Record | Floor | Hours over 100 % | Peak | Reads lower than before, once settled | WATER NOW starts |
 |---|---|---|---|---|---|
@@ -843,7 +843,7 @@ can look like the probe is fully in water rather than in soil and water at that 
 **One scale per pot (History drawing only, `plant-dashboard` `waterLeftHistory`).** Every hour of a segment is drawn
 against that segment's latest floor: `left - 100 * (floor_then - floor_latest) / SPAN`. The last point is the card's
 number; rule decisions stay causal. On every record the floor dropped once, at the first watering after insertion
-(`MSV4/scripts/msv4_rebased_history_test.py`, `data/sensor_logs/latest/water_left_rebased.png`). Before that watering,
+(`MSV4/research/watering/msv4_rebased_history_test.py`, `data/sensor_logs/latest/water_left_rebased.png`). Before that watering,
 as drawn before vs one scale: Begonia 95 % vs 4 %, Alocasia 96 % vs 42 %, sensor 14 69 % vs 5 %. On one scale the
 Begonia was watered at -5 to +4 % every time.
 

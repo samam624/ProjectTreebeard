@@ -3,7 +3,7 @@
 // the probe's reader; when it is sent is in the .ino, at serviceWaterBeacon().
 //
 // THE PACKET IS AN ABI with MSV4/arduino/MSV4_Moisture_BLE_Sleep/WaterStatus.h, whose header comment
-// has the layout. Change one side, change the other; MSV4/scripts/test_msv4_water_blink.py checks it.
+// has the layout. Change one side, change the other; MSV4/tests/test_msv4_water_blink.py checks it.
 #pragma once
 
 #include <stddef.h>

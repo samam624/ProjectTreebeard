@@ -100,7 +100,7 @@ and DigiKey leftovers are in `MSV4/procurement/MSV4_pull_from_MSV3_stock_5boards
   `R24` pulldown was added on the Q1 gate. Open label items: the DNP cap is designated `DNP`, and
   the BQ25504 is designated `U`.
 - **Electrode physics** (`MSV4/docs/MSV4_ELECTRODE_FIELD_SOLVE_2026-09-19.md`, solver
-  `MSV4/scripts/msv4_electrode_fieldsolve.py`):
+  `MSV4/research/impedance/msv4_electrode_fieldsolve.py`):
   - The geometry is correct; no respin.
   - At 1-4 MHz in moist soil the reading is conductance- and interface-dominated (Maxwell-Wagner
     through the mask).

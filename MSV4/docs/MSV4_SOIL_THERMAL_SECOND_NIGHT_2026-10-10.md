@@ -18,7 +18,7 @@ closes the test left open in `MSV4_SOIL_THERMAL_FIRST_DAY_2026-10-09.md`.
 
 ```
 python cloud/scripts/fetch_supabase_history.py --receiver MSV2088A3104A7AC --sensor 10 --raw --since-hours 64 --csv data/sensor_logs/msv4_sensor10_soil_2026-10-10.csv
-python MSV4/scripts/msv4_soil_thermal_check.py data/sensor_logs/msv4_sensor10_soil_2026-10-10.csv --since "2026-10-08 22:08" --edges "2026-10-09 09:00" "2026-10-09 16:00" "2026-10-09 21:00" "2026-10-10 01:00" "2026-10-10 08:00" "2026-10-10 11:00" --window "2026-10-09 09:00" "2026-10-10 11:30" --apply "2026-10-09 01:30" "2026-10-09 09:00" --match "2026-10-09 09:00" "2026-10-09 15:20"
+python MSV4/research/moisture/msv4_soil_thermal_check.py data/sensor_logs/msv4_sensor10_soil_2026-10-10.csv --since "2026-10-08 22:08" --edges "2026-10-09 09:00" "2026-10-09 16:00" "2026-10-09 21:00" "2026-10-10 01:00" "2026-10-10 08:00" "2026-10-10 11:00" --window "2026-10-09 09:00" "2026-10-10 11:30" --apply "2026-10-09 01:30" "2026-10-09 09:00" --match "2026-10-09 09:00" "2026-10-09 15:20"
 ```
 
 The instrument, checked first (measured):

@@ -7,7 +7,7 @@ sensor 10's. Is that board 2's 3.3 kohm R15 doing its job?
 Begonia pot is small, so each gram of water moves its reading about twice as far as it moves the
 Alocasia's. The same sensor noise therefore shows up as about half as many grams.
 
-Script: `MSV4/scripts/msv4_r15_noise_compare.py` (reads the two caches). Window: 10-28 00:00 PDT to
+Script: `MSV4/research/impedance/msv4_r15_noise_compare.py` (reads the two caches). Window: 10-28 00:00 PDT to
 11-04 12:00 PST, with the 24 h after each watering left out (Alocasia watered 10-30 15:37). Both
 pots were on the same shelf over this window (maintainer, 11-01).
 
@@ -81,7 +81,7 @@ the two. The firmware does differ: board 1 runs 262166 (1-minute test cadence), 
 (10-minute cadence, raw sweeps, R15 3.3k). Neither changes how the number is calculated.
 
 Figure: `data/sensor_logs/latest/stored_vs_mass_s10_s11.png` from
-`MSV4/scripts/msv4_stored_vs_mass_both.py`. Both panels use the same processing and the same gram
+`MSV4/research/moisture/msv4_stored_vs_mass_both.py`. Both panels use the same processing and the same gram
 span. Each pot is fitted on its own weighings, and weighings within 24 h after a watering are left
 out.
 
@@ -279,7 +279,7 @@ weighing-to-readings `pair()`, and the median non-open stored number at each wei
 against 0.4 g Begonia in `stored_vs_mass_s10_s11.png`) is the number that makes the Begonia look
 so much better. What is it?
 
-Script: `MSV4/scripts/msv4_within_day_wobble.py`, figure
+Script: `MSV4/research/moisture/msv4_within_day_wobble.py`, figure
 `data/sensor_logs/latest/within_day_wobble_s10_s11.png`. Data to 11-15, the caches above, each pot
 through its own 12.0 / 31.2 units/g line.
 

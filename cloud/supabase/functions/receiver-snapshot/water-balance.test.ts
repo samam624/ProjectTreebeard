@@ -1,5 +1,5 @@
 // Parity: water-balance.ts must give the reference replay's state and balance in every hour of
-// every exported record (MSV4/scripts/msv4_watering_model.py --export-parity <this fixtures dir>).
+// every exported record (MSV4/research/common/msv4_watering_model.py --export-parity <this fixtures dir>).
 // Run: node --test supabase/functions/receiver-snapshot/water-balance.test.ts  (from cloud/)
 import { test } from "node:test";
 import assert from "node:assert/strict";

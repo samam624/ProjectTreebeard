@@ -163,7 +163,7 @@ const uint8_t BLE_MAGIC[4] = {'M', 'S', 'V', '2'};
 // A -FreshOnly build sleeps across the intermediate minutes and reports once per sweep.
 // Ten unless the build says otherwise (-MoistureEveryNWakes on arduino_msv4_probe.ps1). At 1
 // every wake measures and every wake opens the connectable window: modelled 2.2-2.4 mAh/day
-// against 0.57-0.69 at ten (MSV4/scripts/msv4_power_budget.py), nothing measured.
+// against 0.57-0.69 at ten (MSV4/research/power/msv4_power_budget.py), nothing measured.
 const uint32_t WAKE_PERIOD_MS = 60000;
 #ifdef MSV4_FRESH_ONLY
 constexpr bool FRESH_ONLY = true;
@@ -1111,7 +1111,7 @@ constexpr double SPEC_RS = MSV4_RS_OHMS;
 // 8.66-8.83 pF in air). ZERO, so that Cd until then is the whole node capacitance, Cp included.
 // Zero and not a typical value (it was 12 pF up to 262159) because the fit keeps Cd positive: a
 // Cp larger than the capacitance the fit finds pins Cd at nothing and Rsoil takes the error. On
-// synthetic moist soil at 355 ohm, MSV4/scripts/test_msv4_cp_calibration.py reads 0.9 % high
+// synthetic moist soil at 355 ohm, MSV4/tests/test_msv4_cp_calibration.py reads 0.9 % high
 // with Cp 0 and 3.8 % high with a Cp taken with a hand on the blade. A Cp that is too low costs
 // only the offset in Cd.
 // A build for a probe that is ALREADY IN SOIL may carry the Cp that probe last calibrated, read
@@ -1547,7 +1547,7 @@ static void publishCp()
 //   (seen in the synthetic test: 357 ohm where every cold start gave 364). A fit that had to
 //   travel means the medium changed, which is when a full fit is wanted anyway.
 // - Every FIT_FULL_EVERY_N-th measurement is a full fit regardless, which re-anchors.
-// MSV4/scripts/test_msv4_warm_fit.py runs this logic against four cold starts on synthetic
+// MSV4/tests/test_msv4_warm_fit.py runs this logic against four cold starts on synthetic
 // sweeps. Change one, change the other.
 constexpr double FIT_WARM_ACCEPT = 1.10;
 // One count of the packet's residual field, so a near-perfect anchor cannot reject everything.
@@ -1933,7 +1933,7 @@ const uint32_t DFU_RESPONSE_SETTLE_MS = 150;
 // a boot sets the level at once, and a reading that cannot be used changes nothing.
 // Board 1's hourly battery readings have only run from 3.71 V (the discharge burn) to 3.84 V, so
 // it has never been near this level. On the receiver's battery scale 3500 mV is 3 %.
-// flags2 bit7 says the saver is saving. MSV4/scripts/test_msv4_battery_saver.py runs this rule
+// flags2 bit7 says the saver is saving. MSV4/tests/test_msv4_battery_saver.py runs this rule
 // on made-up battery records and reads the constants below from this file.
 constexpr float SAVER_SAVING_BELOW_MV = 3500.0f;
 constexpr float SAVER_RETURN_MV = 50.0f;   // this far above the threshold before Saving is left

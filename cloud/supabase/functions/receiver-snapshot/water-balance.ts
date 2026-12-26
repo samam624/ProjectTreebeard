@@ -1,5 +1,5 @@
 // The water-balance watering model for MSV4 probes (moisture scale 4), ported from
-// MSV4/scripts/msv4_watering_model.py with its 2026-12-07 defaults: WINDOW "balance",
+// MSV4/research/common/msv4_watering_model.py with its 2026-12-07 defaults: WINDOW "balance",
 // REFILL_COMBINE "teach-weighted", LINE_ABOVE_DRY 1. That script is the reference; the
 // water-balance.test.ts parity test replays its exported records hour by hour against this file
 // (fixtures/water-balance-*.json, written by `msv4_watering_model.py --export-parity`).

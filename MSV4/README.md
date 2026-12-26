@@ -8,7 +8,8 @@ frequencies, carries a soil-temperature sensor at the tip, and charges from a 2 
 | --- | --- |
 | **Hardware** | [Probe PCB](hardware/MSV4_Probe_PCB/) · [Enclosures](hardware/MSV4_Probe_Enclosures/) · [Pin, net and part reference](hardware/reference/) |
 | **Firmware** | [`arduino/MSV4_Moisture_BLE_Sleep`](arduino/MSV4_Moisture_BLE_Sleep/) (production) · [`arduino/MSV4_Probe_Bringup_BLE`](arduino/MSV4_Probe_Bringup_BLE/) (bring-up console) |
-| **Tools** | [`scripts/`](scripts/): build, Bluetooth update, advertisement scanner, bench lab, analysis · [`ui/`](ui/): the bench lab page |
+| **Tools** | [`scripts/`](scripts/): build, Bluetooth update, advertisement scanner, bench lab · [`ui/`](ui/): the bench lab page · [`tests/`](tests/) |
+| **Analysis** | [`research/`](research/): moisture, watering, impedance, power and figure scripts |
 | **Parts** | [`procurement/`](procurement/): BOM and the LCSC order for five boards |
 | **Measurements** | [Sensor plots and data](../data/sensor_logs/) · [Write-ups](docs/) · [Figures for write-ups and slides](docs/figures/) |
 

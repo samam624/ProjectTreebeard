@@ -1,6 +1,6 @@
 # Sensor 11 (Begonia): which fitting method tracks the scale, and does it survive a watering? (2026-11-06)
 
-Script: `MSV4/scripts/msv4_begonia_model_competition.py` (run after refreshing
+Script: `MSV4/research/moisture/msv4_begonia_model_competition.py` (run after refreshing
 `data/sensor_logs/cache/sensor11_raw.csv` and `sensor11_sweep_fits.csv`, commands in its docstring).
 Data: 13 weighings from `msv4_boards` board 2 `physical_state.mass` in `MSV3/fleet.json`. Ten are in
 drying cycle 1 (10-28 15:48 to 11-05 14:50). Three are in cycle 2, after the 11-05 ~14:50 watering:

@@ -197,7 +197,7 @@ distinguishes the two.
 
 ## Switched R18 load test (November 20)
 
-Script: [msv4_chopper_load_fit.py](../scripts/msv4_chopper_load_fit.py). It solves the circuit
+Script: [msv4_chopper_load_fit.py](../research/impedance/msv4_chopper_load_fit.py). It solves the circuit
 exactly in periodic steady state, with one matrix exponential per switching segment. The model
 has DRV through R15 into SENSE, the node capacitance and the Cm/Gs branch, and U4 connecting R18
 (100 kΩ into C18, 1 nF) to SENSE during the chopper-low half and to ground otherwise. The output

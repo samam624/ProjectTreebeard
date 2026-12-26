@@ -58,8 +58,8 @@ Notes on the captures:
 
 Reproduce:
 
-    python MSV4/scripts/msv4_raw_sweep_models.py --rs 3300 --open open.txt air=air.txt tap=tap_presalt_monitor.txt salt1=salt1.txt soil=soil.txt
-    python MSV4/scripts/msv4_rawsweep_swing.py monitor.txt --rs 3300 --cp 8.75 --cd0 13.71 --cache swing_fits.csv
+    python MSV4/research/common/msv4_raw_sweep_models.py --rs 3300 --open open.txt air=air.txt tap=tap_presalt_monitor.txt salt1=salt1.txt soil=soil.txt
+    python MSV4/research/impedance/msv4_rawsweep_swing.py monitor.txt --rs 3300 --cp 8.75 --cd0 13.71 --cache swing_fits.csv
 
 ## Noise and the floor (measured)
 
@@ -161,7 +161,7 @@ separately measured.
 
 ## Figures
 
-From `MSV4/scripts/msv4_rawsweep_plot.py data/sensor_logs/msv4_rawsweep_2026-10-15`:
+From `MSV4/research/impedance/msv4_rawsweep_plot.py data/sensor_logs/msv4_rawsweep_2026-10-15`:
 - [msv4_rawsweep_models_2026-10-15.png](../../data/sensor_logs/msv4_rawsweep_2026-10-15/msv4_rawsweep_models_2026-10-15.png): each model's residual by medium, and its mask C change
   with one pinch.
 - [msv4_rawsweep_timeline_2026-10-15.png](../../data/sensor_logs/msv4_rawsweep_2026-10-15/msv4_rawsweep_timeline_2026-10-15.png): tip, water R, mask C and Cd for every logged sweep,

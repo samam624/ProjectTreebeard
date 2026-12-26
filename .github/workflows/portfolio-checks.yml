@@ -39,7 +39,7 @@ jobs:
       - name: Check the SWD flasher's contact gate and HEX parser
         run: python scripts/test_swd_flash_hex.py
       - name: Check the MSV4 post-OTA identity read
-        run: python MSV4/scripts/test_msv4_read_build.py
+        run: python MSV4/tests/test_msv4_read_build.py
       - name: Check that probe, receiver, page and cloud read packets the same way
         run: |
           node DisplayCenter/scripts/verify_msv4_packet_abi.mjs
@@ -61,7 +61,7 @@ jobs:
           node cloud/scripts/verify_history_downsampling.mjs
       - name: Check MSV4 battery saver, water LED, ADC and update tool
         run: |
-          python MSV4/scripts/test_msv4_battery_saver.py
-          python MSV4/scripts/test_msv4_water_blink.py
-          python MSV4/scripts/test_msv4_adc_zero.py
-          python MSV4/scripts/test_msv4_ble_ota.py
+          python MSV4/tests/test_msv4_battery_saver.py
+          python MSV4/tests/test_msv4_water_blink.py
+          python MSV4/tests/test_msv4_adc_zero.py
+          python MSV4/tests/test_msv4_ble_ota.py

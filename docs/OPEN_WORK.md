@@ -8,9 +8,11 @@ runs, read [fleet.json](../MSV3/fleet.json), not this file.
 
 ## Order
 
-1. Hand off the parents' unit (H).
-2. Move files into the target layout, one folder per commit (M). Not before the handoff, so no tool changes place on that day.
+1. Move files into the target layout, one folder per commit (M).
+2. Small fixes (F).
 3. Larger changes, after the parents' unit has run for a while (R).
+
+The parents have had their receiver since 2026-12-25. It is not set up yet and is treated as working until then (H).
 
 Several sessions share this checkout. Before moving a file, check that nobody has uncommitted edits in it: that is how work gets lost.
 
@@ -33,7 +35,6 @@ Several sessions share this checkout. Before moving a file, check that nobody ha
 
 | ID | Move | Watch for |
 | --- | --- | --- |
-| M1 | `MSV4/scripts/` into `scripts/`, `tests/` and `research/` ([full mapping](#where-each-msv4-script-goes)) | 25 scripts find the repo root by counting parent folders, and most import from their own folder |
 | M2 | Tests in `DisplayCenter/scripts/` and `cloud/scripts/` into a `tests/` folder beside each | Paths in the GitHub workflow and in host tests that include the firmware headers |
 | M3 | Retired cloud code: `autocal.ts`, and replay scripts in `cloud/scripts/`, into `cloud/research/` | `autocal.ts` is still imported by tests |
 | M4 + | `generated/MSV4.csv` into `MSV4/generated/`; `dumps/` into `MSV3/archive/dumps/` | `fleet.json` and `swd_dump.py` name `dumps/` |
@@ -75,9 +76,9 @@ ProjectTreebeard/
 │
 ├── MSV4/                      the current probe
 │   ├── arduino/               production and bring-up firmware
-│   ├── scripts/               build, update, scan, lab: 8 files
-│   ├── tests/                 NEW, 12 files
-│   ├── research/              NEW, 95 files, nothing a device or a release needs
+│   ├── scripts/               build, update, scan, lab
+│   ├── tests/
+│   ├── research/              nothing a device or a release needs
 │   │   ├── common/            modules that several research folders import
 │   │   ├── moisture/          readings against the scale and temperature
 │   │   ├── watering/          past watering rules and their replays
@@ -150,26 +151,10 @@ The Arduino build only compiles subfolders that sit under `src/`, so modules go 
 16 test files are not in [the workflow](../.github/workflows/portfolio-checks.yml) and were not run in the 2026-12-25 check. Some need
 hardware, a signing key or a live cloud account and should stay manual.
 
-## Where each MSV4 script goes
-
-All 115 files, each in one place. Names are shortened: `msv4_` and the file ending are left out unless needed.
-
-| Folder in `MSV4/` | Files |
-| --- | --- |
-| `scripts/` (8) | `Start-MSV4-Lab.ps1`, `arduino_msv4_probe.ps1`, `adv_scan`, `battery_trend`, `ble_console`, `ble_ota`, `lab`, `water_beacon` |
-| `tests/` (12) | `msv4_adc_zero_host_test.cpp`, `msv4_water_blink_host_test.cpp`, `test_msv4_adc_zero.py`, `test_msv4_battery_saver.py`, `test_msv4_ble_ota.py`, `test_msv4_cp_calibration.py`, `test_msv4_lab.py`, `test_msv4_lockin_sim.js`, `test_msv4_read_build.py`, `test_msv4_spectrum_fit.py`, `test_msv4_warm_fit.py`, `test_msv4_water_blink.py` |
-| `research/common/` (11) | `depth_reset_replay`, `experimental_moisture`, `moisture_competition`, `moisture_tempcorr`, `plot_paths`, `raw_sweep_models`, `slope_rule`, `slope_rule_84h`, `sweep_cycle`, `sweep_record`, `watering_model` |
-| `research/moisture/` (25) | `begonia_competition`, `begonia_mass_plot`, `begonia_model_competition`, `daily_staircase`, `dugtrio_channels_vs_scale`, `dugtrio_moisture_compare`, `dugtrio_plot`, `dugtrio_rate_vs_scale`, `fit_snr_figure`, `mass_vs_value_plot`, `moisture_clean_plot`, `moisture_crosscycle`, `moisture_cycles`, `moisture_plot`, `moisture_slope_diagnosis`, `ntc_vs_die`, `rc_tempco_scale`, `soil_thermal_check`, `stored_vs_mass_both`, `tempco_check`, `thermal_refit_plot`, `validation_figure`, `vs_msv3_daily_swing`, `water_left_thermal_replay`, `within_day_wobble` |
-| `research/watering/` (32) | `depth_clock_real_test`, `depth_test`, `dry_line_repeat_test`, `drydown_slowdown`, `drying_rate_plot`, `floor_window_test`, `knee_detect_test`, `log_rate_replay`, `new_history_curve_plot`, `peak_ref_replay`, `per_watering_span`, `pot_memory_test`, `probe_gain_vs_scale`, `probe_vs_scale_rate_plot`, `provisional_rate_plot`, `rate_level_check_test`, `rate_level_stall_test`, `rate_signal_vs_scale_plot`, `rebased_history_test`, `ref_window_sweep`, `refill_replay`, `resistance_veto_replay`, `rule_old_vs_new_plot`, `slope_estimator_test`, `slope_rule_replay`, `slope_threshold_plot`, `slope_vs_scale`, `slow_phase_test`, `step_span_test`, `msv4_timer_rewet_test.mjs`, `watering_balance_compare`, `window_sweep` |
-| `research/impedance/` (14) | `chopper_load_fit`, `cloud_sweeps`, `cup_test_plot`, `electrode_compare`, `electrode_cross_sections`, `electrode_fieldsolve`, `ion_index`, `msv4_lockin_sim.js`, `phase_jump_check`, `r15_noise_compare`, `raw_signal_independence`, `rawsweep_plot`, `rawsweep_swing`, `single_rc_fit` |
-| `research/power/` (3) | `duty_cycle_power`, `power_budget`, `water_blink_power` |
-| `research/figures/` (10) | `bode_figure`, `bode_points_figure`, `chopper_figure`, `circuit_fit_figure`, `lockin_fit_figure`, `phase_sum_figure`, `sensing_depth_figure`, `sensor_schematic`, `slide_animations`, `small_signal_iq_figure` |
-
-Two imports to fix during M1: `test_msv4_spectrum_fit.py` is a test that four research scripts import, so move the shared part to `common/`; and
-`water_blink_power` imports `battery_trend` from `scripts/`.
-
 ## Done
 
+- 2026-12-25: `MSV4/scripts/` split into `scripts/` (8 files), `tests/` (12) and `research/` (95, plus the shared spectrum fit).
+  What is where: [MSV4/research/README.md](../MSV4/research/README.md). Every script ran before and after the move with the same result.
 - 2026-12-25: the hosted app has the receiver's new cards and History, both built from the receiver page (906b510, Netlify deploy `6b2e2e25`).
   Opened on a linked browser. Linking a new phone by QR code was tested only against a stand-in for the cloud.
 - 2026-12-25: `receiver-snapshot` and `plant-dashboard` run the code in this repo, and an upload from a receiver was stored afterwards.

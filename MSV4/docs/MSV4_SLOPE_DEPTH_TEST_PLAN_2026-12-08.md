@@ -11,11 +11,11 @@ has measured that yet.
 - Three identical pots and one batch of soil are available. There are no matching plants, so the
   depth pot is **bare soil**. The pothos is the planted check.
 
-**Rule under test** (`MSV4/scripts/msv4_slope_rule_replay.py`): soil capacitance drying rate relative
+**Rule under test** (`MSV4/research/watering/msv4_slope_rule_replay.py`): soil capacitance drying rate relative
 to its rate 84 h after the watering; fires at ≤ 0.3 (also scored at 0.5 and 0.2) held 12 h; every rise
 restarts it. It runs offline only; the receivers do not show it.
 
-**Analysis** (`MSV4/scripts/msv4_depth_test.py`; `--self-test` reproduces the Begonia record's
+**Analysis** (`MSV4/research/watering/msv4_depth_test.py`; `--self-test` reproduces the Begonia record's
 d6.0 / 1131 g and d5.3 / 1127 g). For every probe and cycle it gives the fire day, the pot weight then,
 and the skewer dry depth next to that probe then.
 
@@ -221,7 +221,7 @@ resistors.
 
 ## Dugtrio pot at 1.7 days (2026-12-15 11:00 PST)
 
-**Measured**, receiver history through 12-15 11:34 PST. No watering since setup. Plot: `MSV4/scripts/msv4_dugtrio_plot.py`
+**Measured**, receiver history through 12-15 11:34 PST. No watering since setup. Plot: `MSV4/research/moisture/msv4_dugtrio_plot.py`
 writes `data/sensor_logs/latest/dugtrio_progress.png`.
 
 | Probe (tip) | R 12-13 21:00 → 12-15 11:00 | Soil C | R·C | Rise of temp-corrected ln(R/C) |
@@ -257,7 +257,7 @@ already in the "dry" soil was never measured.
 
 ### Temperature-corrected resistance against the scale (same weighings)
 
-**Measured.** The script is `MSV4/scripts/msv4_dugtrio_rate_vs_scale.py`, and it reads the weighings from fleet.json. The
+**Measured.** The script is `MSV4/research/moisture/msv4_dugtrio_rate_vs_scale.py`, and it reads the weighings from fleet.json. The
 start is 12-13 21:00, once all three probes had settled. The scale at that time is interpolated: 391 g of water.
 The scale lost 30.5 g/day, then 26.9 g/day, and 25 % of the water is gone. The signal is ln Rsoil + 0.02 (tip − 20),
 the correction used by the moisture number in use.
@@ -279,7 +279,7 @@ the correction used by the moisture number in use.
 
 ### Which channel tracks the scale (2026-12-17)
 
-**Measured.** Plot: `MSV4/scripts/msv4_dugtrio_channels_vs_scale.py` writes `data/sensor_logs/latest/dugtrio_channels_vs_scale.png`.
+**Measured.** Plot: `MSV4/research/moisture/msv4_dugtrio_channels_vs_scale.py` writes `data/sensor_logs/latest/dugtrio_channels_vs_scale.png`.
 The temperature corrections are R 2 %/C, R/C 3.3 %/C, soil C −1.3 %/C and R·C +0.7 %/C. Sensitivity is the change in ln
 per 100 g lost: interval 1 is 21:00 12-13 to 16:39 12-14 (25 g), interval 2 runs to 09:53 12-17 (73 g). Noise is the SD
 of hourly values about a centred 7 h median. S/N is the total change divided by that noise.

@@ -109,7 +109,7 @@ assert.equal(lineFor([{ sensor: 11, moisture: { waterLine: 22 } }, { sensor: 12,
 assert.equal(lineFor([{ sensor: 12, moisture: { waterLine: 22, waterDays: 10 } }]), null, "A timer card has no water-left line.");
 
 const script = await readFile(join(
-  displayCenterRoot, "..", "MSV4", "scripts", "msv4_experimental_moisture.py",
+  displayCenterRoot, "..", "MSV4", "research", "common", "msv4_experimental_moisture.py",
 ), "utf8");
 const scriptNumber = (name) => Number(script.match(new RegExp(`^${name} = ([\\d.]+)$`, "m"))?.[1]);
 

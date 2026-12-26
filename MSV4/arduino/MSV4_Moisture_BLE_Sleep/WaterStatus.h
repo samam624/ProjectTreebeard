@@ -6,7 +6,7 @@
 // there is no cloud), broadcasts it for a few seconds after it hears an MSV4 probe, and the probe
 // listens for a moment once its own advertising window has closed.
 //
-// Plain C++ with no Arduino dependency: MSV4/scripts/test_msv4_water_blink.py compiles exactly this
+// Plain C++ with no Arduino dependency: MSV4/tests/test_msv4_water_blink.py compiles exactly this
 // file on the host, together with the receiver's writer.
 //
 // THE PACKET IS AN ABI with DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/WaterBeacon.h.

@@ -5,7 +5,7 @@ designed to do (about 5x deeper than MSV3, half the interface-gap sensitivity in
 limits the measurement is the 1 MHz operating frequency against soil conductivity, which is a firmware
 and calibration question, not a layout one.
 
-Solver: `MSV4/scripts/msv4_electrode_fieldsolve.py` — finite-volume solve of div(eps* grad V) = 0 on the
+Solver: `MSV4/research/impedance/msv4_electrode_fieldsolve.py` — finite-volume solve of div(eps* grad V) = 0 on the
 blade cross-section with complex permittivity (eps0*er - j*sigma/w), so conductivity and the solder
 mask's series capacitance (Maxwell-Wagner) are included. Admittance per length via Green's identity,
 times the 81.1 mm plate length.
@@ -97,7 +97,7 @@ scales with electrode spacing, independent of frequency (Mamishev et al., Proc. 
 > with the LM starting seed alone. **The `Rsoil` and `Cs` sensitivity figures in the table below
 > are therefore one arbitrary point on that family, not the fit's answer.** `Cs` was removed from
 > the firmware and `Rsoil` is now uniquely determined; the `Cm` gap-sensitivity conclusion
-> survives unchanged. Proof and regression test: `MSV4/scripts/test_msv4_spectrum_fit.py`.
+> survives unchanged. Proof and regression test: `MSV4/tests/test_msv4_spectrum_fit.py`.
 
 Firmware command `spectrum [a|b|ab]` (after `spectrum open` measures the SENSE-node parasitic Cp):
 nine frequencies 250 kHz–4 MHz, both electrode orientations averaged, chopper-phase bin-1 of SENSE

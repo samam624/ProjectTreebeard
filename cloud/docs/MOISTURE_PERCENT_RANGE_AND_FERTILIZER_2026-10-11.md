@@ -280,7 +280,7 @@ a pot.
 
 ## MSV4: conductance and capacitance separately
 
-`MSV4/scripts/msv4_ion_index.py`, sensor 10, three-hour medians through the 10-10 watering
+`MSV4/research/impedance/msv4_ion_index.py`, sensor 10, three-hour medians through the 10-10 watering
 (tap water, 461 g), temperature-corrected:
 
 - **Dry and watered lie on one line:** G = 25.2 µS/pF × (Cs − 5.87 pF), rms 8.8 µS on 104–494 µS
@@ -566,7 +566,7 @@ python cloud/scripts/moisture_percent_closedloop.py --worlds 40
 python cloud/scripts/moisture_percent_closedloop.py --worlds 40 --sensitivity
 python cloud/scripts/moisture_percent_closedloop.py --worlds 40 --base-error
 python cloud/scripts/fetch_supabase_history.py --receiver MSV2088A3104A7AC --sensor 10 --raw --since-hours 120 --csv data/sensor_logs/msv4_sensor10.csv
-python MSV4/scripts/msv4_ion_index.py data/sensor_logs/msv4_sensor10.csv --from "2026-10-09 19:00" --watered "2026-10-10 19:14"
+python MSV4/research/impedance/msv4_ion_index.py data/sensor_logs/msv4_sensor10.csv --from "2026-10-09 19:00" --watered "2026-10-10 19:14"
 ```
 
 The fetches need the linked Supabase CLI; the rest need numpy, pandas and matplotlib (the system

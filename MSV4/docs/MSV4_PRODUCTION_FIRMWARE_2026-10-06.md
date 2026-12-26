@@ -264,7 +264,7 @@ Three details, each there for a reason found in testing:
   restarting it from its own answer finished the job. A fit that had to travel means the medium
   changed, which is when a full fit is wanted anyway.
 
-**Synthetic test** (`MSV4/scripts/test_msv4_warm_fit.py`: the sketch's solver and this logic
+**Synthetic test** (`MSV4/tests/test_msv4_warm_fit.py`: the sketch's solver and this logic
 replicated statement for statement, constants read from the sketch, each scenario run through
 the warm logic and through four cold starts on identical sweeps). The sweeps are the model plus
 a fixed distortion sized to board 1's 2.3 % residual in air; none is a board reading, and no
@@ -329,7 +329,7 @@ each figure is good to about 0.2 s.
   taken another way; the budget model now uses 3.0.
 - Modelled, at the specification's 3.3 mA of CPU current with the converter on: the fit slice
   falls from 7.8 to 1.7 mC per 10 minutes, about 0.24 mAh/day, and the whole budget from
-  0.81–0.93 to 0.57–0.69 mAh/day (`MSV4/scripts/msv4_power_budget.py`). No current has been
+  0.81–0.93 to 0.57–0.69 mAh/day (`MSV4/research/power/msv4_power_budget.py`). No current has been
   measured.
 
 Two things this boot showed that are not about the fit:
@@ -483,7 +483,7 @@ limit taken from board 1's calibrated readings applies to its uncalibrated ones.
 **Not covered:** a medium too dry to conduct also reads open, and a calibration taken there
 would be accepted. How far such a medium moves the floating sweep has not been measured.
 
-**Synthetic test** (`MSV4/scripts/test_msv4_cp_calibration.py`: the fit replica from the
+**Synthetic test** (`MSV4/tests/test_msv4_cp_calibration.py`: the fit replica from the
 warm-start test with this rule around it, the rule's lines checked as source text; every row
 against a probe booted in air and left alone, on identical sweeps):
 
