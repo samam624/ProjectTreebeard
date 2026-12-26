@@ -18,6 +18,9 @@ is datasheet-verified and cross-checked against the actual netlist connections, 
 | D1 | Schottky (SOT-23) | Power-path diode | SOT-23 | not fetched |
 | USB | TYPE-C-31-M-12 | USB-C receptacle | SMD | n/a (connector) |
 
+Not on the board: `TMUX1574` (`TMUX1574.pdf`), considered for the electrode swap and ruled out on 2026-08-10 for its switch
+topology. See `MSV3/docs/MOISTURE_SENSOR_FDC2212_FRONTEND.md`.
+
 Full BOM with real LCSC/Mouser pricing: `docs/MSV3_PROBE_BOM.md`. This index is about **pinout
 and function**, not cost.
 

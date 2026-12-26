@@ -48,11 +48,8 @@ cloud/supabase/.env
 # are tracked.
 docs/paper/build/
 
-# Local one-off research/export artifacts; canonical source/output files are tracked separately.
-/tmux1574.pdf
-/tmux1574_full.txt
-/generated/MSV_Evolution_Slides.pptx.bak
-/generated/MSV_Evolution_Slides.zip
+# Old local copies of a slide deck; the current one is in Google Slides.
+/docs/archive/MSV_Evolution_Slides.*
 # Bambu/Orca slicer CLI status file, written to the working directory on every slice.
 /result.json
 
