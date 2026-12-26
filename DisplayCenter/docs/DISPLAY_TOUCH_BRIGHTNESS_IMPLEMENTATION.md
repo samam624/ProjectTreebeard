@@ -204,7 +204,22 @@ Inferred, not measured:
 The other receiver's clean result at 10 % was on its WiFi setup page, not on the plant cards, so the two were never compared on the same
 picture.
 
-What separates them: the module plugs into J1. If the stripes follow the module to another board, it is the module. If another module
+**The speed changes with brightness.** The maintainer also saw the lines, which move left to right, change speed as the screen is dimmed.
+Inferred from that:
+
+- The firmware keeps the backlight at 1000 pulses a second at every level (1000.0 us period measured on 2026-12-11), so the backlight's
+  clock is not what changes.
+- If the lines are the beat between those pulses and the panel's refresh, the panel's own clock must be shifting. A shift of 0.1 % is
+  enough to change the speed by one line spacing per second, so a healthy unit might show it too.
+- The clock can shift because the module's supply moves with the backlight load (J1 pin 14, C3, or the module's own regulator), or
+  because the backlight warms the panel. A supply change acts at once; warming takes a minute or more.
+- A drifted picture voltage alone does not explain it. This makes the 5 V feed a stronger suspect than it was above, on the board or on
+  the module.
+
+Not recorded on 2026-12-11: whether the number of lines changes with the backlight frequency. `/backlight-test?cycle=1` shows it. Few wide
+lines at 300 Hz and many fine ones at 3000 Hz mean the beat is real. The same lines at every frequency mean they come from something else.
+
+What separates the board from the module: the module plugs into J1. If the stripes follow the module to another board, it is the module. If another module
 shows them on this board, it is the board.
 
 ### Touch timing and bus guard, 2026-12-12 (`touch-press-v2`, main receiver)
