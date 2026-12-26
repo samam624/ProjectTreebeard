@@ -28,8 +28,8 @@ risk with a documented incident**. See `DisplayCenter/docs/DISPLAY_ANIMATION_ART
 
 ## The established patterns
 
-**Plant cards and the title bar: one painter, compared by fingerprint.** This is `CardUi.h`, in the
-sketch folder. Use it for anything on a card.
+**Plant cards and the title bar: one painter, compared by fingerprint.** This is
+`src/display/CardUi.h`. Use it for anything on a card.
 
 1. `buildCard()` works out everything a card shows and where it goes, as a list of fields. Each
    field has a rectangle and a fingerprint of its content (`CardView::fields`, `CardView::prints`).

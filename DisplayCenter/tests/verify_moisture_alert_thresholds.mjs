@@ -11,7 +11,7 @@ const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const cloudRoot = resolve(repoRoot, "..", "cloud");
 
 const firmware = readSketch();
-const cardUi = (await readFile(join(repoRoot, "arduino", "Treebeard_ESP32_Display_Runtime", "CardUi.h"), "utf8")).replace(/\r\n/g, "\n");
+const cardUi = (await readFile(join(repoRoot, "arduino", "Treebeard_ESP32_Display_Runtime", "src", "display", "CardUi.h"), "utf8")).replace(/\r\n/g, "\n");
 const localApp = await readFile(join(repoRoot, "arduino", "Treebeard_ESP32_Display_Runtime", "MobileAppPage.h"), "utf8");
 const dashboardHtml = await readFile(join(cloudRoot, "web", "plant-dashboard", "index.html"), "utf8");
 const serviceWorker = await readFile(join(cloudRoot, "web", "plant-dashboard", "sw.js"), "utf8");

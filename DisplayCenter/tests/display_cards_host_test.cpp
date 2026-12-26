@@ -66,7 +66,7 @@ bool copySensorReading(uint8_t id, SensorReading& out) { if (id == 0 || id > 16)
 bool copyAutoCalState(uint8_t id, AutoCalState& out) { if (id == 0 || id > 16) return false; out = autoCal[id]; return true; }
 PlantArtSlot artSlots[MAX_ART_SLOTS];
 uint8_t artSlotCount = 0;
-#include "CardUi.h"
+#include "src/display/CardUi.h"
 
 uint16_t rgb(uint32_t hex) { return (uint16_t)(((hex >> 19) & 31) << 11 | ((hex >> 10) & 63) << 5 | ((hex >> 3) & 31)); }
 

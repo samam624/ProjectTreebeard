@@ -7,7 +7,7 @@ a phone-facing setup and status web app, and uploads history to the [cloud backe
 | | |
 | --- | --- |
 | **Hardware** | [Controller PCB](hardware/Treebeard_ESP32_DisplayCenter/pcb/) · [Tabletop enclosure](hardware/Treebeard_ESP32_DisplayCenter/V2/) |
-| **Firmware** | [`arduino/Treebeard_ESP32_Display_Runtime`](arduino/Treebeard_ESP32_Display_Runtime/) (production) and the hardware test sketches beside it |
+| **Firmware** | [`arduino/Treebeard_ESP32_Display_Runtime`](arduino/Treebeard_ESP32_Display_Runtime/) (production, [what each module does](docs/RECEIVER_MODULES.md)) and the hardware test sketches beside it |
 | **Tools** | [`scripts/`](scripts/): build, flash and generate · [`tests/`](tests/): includes the `verify_*.mjs` checks that hold the probe, receiver and cloud formats equal |
 | **Write-ups** | [`docs/`](docs/) |
 

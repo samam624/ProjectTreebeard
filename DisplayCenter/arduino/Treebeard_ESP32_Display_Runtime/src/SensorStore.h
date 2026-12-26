@@ -154,7 +154,16 @@ bool copySensorReading(uint8_t sensorId, SensorReading& destination)
   return true;
 }
 
-extern volatile uint32_t staleSeconds;  // from /ui.json
+// 2026-08-13: back down from 3900s (65 min). That value was sized for a 30-minute
+// probe wake/advertise cadence that's since been superseded (see 2026-08-09 in
+// docs/STATUS_HANDOFF.md) - probes are back on the same ~10s-measure/60s-advertise
+// bench cadence 90s was originally tuned for, with immediate advertises on a big
+// moisture swing making steady-state gaps typically shorter than 60s, not longer.
+// 180s tolerates two fully missed 60s advertises (packet loss or a bad scan window)
+// plus margin before a card actually goes stale, while still flagging a truly
+// dead/dead-battery probe within a few minutes instead of over an hour.
+const uint32_t DEFAULT_STALE_SECONDS = 180;
+volatile uint32_t staleSeconds = DEFAULT_STALE_SECONDS;  // from /ui.json
 
 // Whether a card's moisture (its number, its colour and its blink) is too old to show. A probe that
 // keeps advertising only FAILED measurements is reachable, but its last moisture ages out exactly

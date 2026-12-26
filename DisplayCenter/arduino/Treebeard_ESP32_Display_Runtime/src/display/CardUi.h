@@ -8,9 +8,9 @@
 //
 // Everything runs on loopTask, the only task that draws.
 #pragma once
-#include "UiFont.h"
-#include "UiFontData.h"
-#include "PlantSpriteCatalog.h"
+#include "../../UiFont.h"
+#include "../../UiFontData.h"
+#include "../../PlantSpriteCatalog.h"
 
 const char UI_DASH[] = "\xE2\x80\x93";
 const char UI_DEGREE_C[] = "\xC2\xB0""C";

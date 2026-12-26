@@ -34,7 +34,6 @@ Several sessions share this checkout. Before moving a file, check that nobody ha
 
 | ID | What | Why |
 | --- | --- | --- |
-| R4 | Split the 12,600-line receiver sketch into [the modules below](#receiver-modules-r4). The ones with a link there are out | One file held everything, so a change to one part meant reading all of it |
 | R5 | Make `DisplayCenter/ui/` the source of the phone page | The page is 3,000 lines inside a C++ header, and the hosted copy is cut out of it by text markers |
 
 ## Target layout
@@ -104,41 +103,6 @@ ProjectTreebeard/
 | An experiment, replay or one-off plot | `research/`. Production code never imports from it |
 | A generated file | The owning folder's `generated/`, if it is small and something reads it. Otherwise keep it out of Git |
 
-### Receiver modules (R4)
-
-The Arduino build only compiles subfolders that sit under `src/`, so modules go there. Each is a header the `.ino` includes at the
-place its code came from, so the build is still one program. Code moves unchanged, and the compiled result is compared function by
-function with the build before it. A module that is out has a link:
-
-| Module | Owns |
-| --- | --- |
-| [`watering/`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/watering) | Hourly record, soil or air, watering detection, water left, days timer, the final verdict |
-| [`SensorStore`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/SensorStore.h) | Latest readings and how fresh they are |
-| [`ble/BleReceiver`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/ble/BleReceiver.h) | Scanning, dropping duplicates, storing what was heard |
-| [`ble/PacketDecoder`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/ble/PacketDecoder.h) | Bytes in, reading out. Runs on the PC in [its test](../DisplayCenter/tests/verify_packet_decoder.mjs) |
-| [`ble/ProbePacket`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/ble/ProbePacket.h), [`ReadingCalibration`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/ble/ReadingCalibration.h) | What each probe sends, and turning it into moisture and battery percent |
-| [`ble/Beacons`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/ble/Beacons.h) | Sending the watering state back to the probes, bench commands, the signal-strength beacon |
-| [`ble/BenchProbes`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/ble/BenchProbes.h) | Boards on a bench: shown on the Bench page, never a plant's record |
-| [`HistoryStore`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/HistoryStore.h) | Upload queue and saving to flash |
-| [`cloud/CloudClient`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/cloud/CloudClient.h) | Sign-up, settings from the cloud, uploads, recovery |
-| [`cloud/SnapshotJson`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/cloud/SnapshotJson.h) | What an upload says |
-| [`cloud/CloudSettings`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/cloud/CloudSettings.h), [`CloudState`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/cloud/CloudState.h) | The saved address and key, the timing, and what the last attempts did |
-| [`Storage`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/Storage.h) | The settings files, mounting without erasing, writing safely through a power cut |
-| [`UiConfig`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/UiConfig.h), [`DeviceIdentity`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/DeviceIdentity.h) | The title, layout and cards (`/ui.json`); this receiver's id and claim code |
-| [`BootDiagnostics`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/BootDiagnostics.h) | Why it last restarted, the start-up watchdog, lowest memory seen |
-| [`display/Panel`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/display/Panel.h) | The panel's pins, colors, rotation and text |
-| [`display/DisplaySettings`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/display/DisplaySettings.h), [`BacklightTest`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/display/BacklightTest.h) | Brightness and screen on/off; the bench tool for the stripes |
-| `CardRenderer` | Screen layout and painting (`CardUi.h` is the start of this) |
-| [`web/LocalWebServer`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/web/LocalWebServer.h) | Phone page, setup, and every address the receiver answers |
-| [`web/StatusJson`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/web/StatusJson.h) | What the page and the tools read: `/data`, `/device`, `/claim` |
-| [`SoundController`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/SoundController.h) | The buzzer, its settings and the hourly reminder |
-| [`LiveClock`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/LiveClock.h) | The time across restarts, and the quiet hours |
-| [`TemperatureCompensation`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/TemperatureCompensation.h) | The MSV3 probes' learned temperature correction |
-| [`touch/TouchInput`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/touch/TouchInput.h), [`TouchState`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/touch/TouchState.h) | Taps and holds; the timing rules and what the current touch is doing |
-| [`touch/BrightnessWindow`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/touch/BrightnessWindow.h), [`TouchCalibration`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/touch/TouchCalibration.h) | The window a hold opens; turning a raw touch into a place on the screen |
-| [`wifi/WifiConnection`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/wifi/WifiConnection.h) | Joining at start-up, the setup hotspot, reconnecting |
-| [`wifi/WifiSettings`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/wifi/WifiSettings.h), [`WifiScreens`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/wifi/WifiScreens.h) | The saved network; the setup screens on the panel |
-
 ### Rules for a move
 
 1. One folder per commit, with `git mv`, and no behavior change in that commit.
@@ -157,6 +121,9 @@ hardware, a signing key or a live cloud account and should stay manual.
 
 ## Done
 
+- 2026-12-25: the receiver's 12,600-line sketch is 710 lines. The rest is in
+  [modules by subject](../DisplayCenter/docs/RECEIVER_MODULES.md). The compiled functions are the same as before the split, except the
+  packet reader below. Not on a receiver yet.
 - 2026-12-25: the receiver reads probe packets in one place, `ble/PacketDecoder.h`, which a test runs on the PC with packets from every
   probe generation. Old and new gave the same reading on 3 million random packets. Not on a receiver yet.
 - 2026-12-25: the receiver sends an MSV4 plant's `verdict` and `waterLeft` as their own fields. The card, the blink, the buzzer, the
