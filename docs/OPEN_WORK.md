@@ -123,6 +123,8 @@ function with the build before it. A module that is out has a link:
 | [`cloud/CloudClient`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/cloud/CloudClient.h) | Sign-up, settings from the cloud, uploads, recovery |
 | [`cloud/SnapshotJson`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/cloud/SnapshotJson.h) | What an upload says |
 | [`cloud/CloudSettings`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/cloud/CloudSettings.h), [`CloudState`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/cloud/CloudState.h) | The saved address and key, the timing, and what the last attempts did |
+| [`Storage`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/Storage.h) | The settings files, mounting without erasing, writing safely through a power cut |
+| [`UiConfig`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/UiConfig.h), [`DeviceIdentity`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/DeviceIdentity.h) | The title, layout and cards (`/ui.json`); this receiver's id and claim code |
 | `CardRenderer` | Screen layout and painting (`CardUi.h` is the start of this) |
 | `LocalWebServer` | Phone page, setup and diagnostics |
 | [`SoundController`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/SoundController.h) | The buzzer, its settings and the hourly reminder |
