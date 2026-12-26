@@ -125,6 +125,9 @@ function with the build before it. A module that is out has a link:
 | [`cloud/CloudSettings`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/cloud/CloudSettings.h), [`CloudState`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/cloud/CloudState.h) | The saved address and key, the timing, and what the last attempts did |
 | [`Storage`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/Storage.h) | The settings files, mounting without erasing, writing safely through a power cut |
 | [`UiConfig`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/UiConfig.h), [`DeviceIdentity`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/DeviceIdentity.h) | The title, layout and cards (`/ui.json`); this receiver's id and claim code |
+| [`BootDiagnostics`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/BootDiagnostics.h) | Why it last restarted, the start-up watchdog, lowest memory seen |
+| [`display/Panel`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/display/Panel.h) | The panel's pins, colors, rotation and text |
+| [`display/DisplaySettings`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/display/DisplaySettings.h), [`BacklightTest`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/display/BacklightTest.h) | Brightness and screen on/off; the bench tool for the stripes |
 | `CardRenderer` | Screen layout and painting (`CardUi.h` is the start of this) |
 | [`web/LocalWebServer`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/web/LocalWebServer.h) | Phone page, setup, and every address the receiver answers |
 | [`web/StatusJson`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/web/StatusJson.h) | What the page and the tools read: `/data`, `/device`, `/claim` |
