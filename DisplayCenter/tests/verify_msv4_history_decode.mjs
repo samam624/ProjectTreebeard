@@ -128,11 +128,11 @@ assert.deepEqual(script.match(/^SWEEP_DIVISORS = \(([^)]+)\)$/m)?.[1].split(",")
 assert.doesNotMatch(page, /EXPERIMENTAL|\(experimental|msv4SoilCoupledPf|RelativeResidual|TemperatureCompensatedSection|ReferenceExcess/);
 
 // The help under the resistance chart quotes both corrections.
-const slopeRule = await readFile(join(
-  displayCenterRoot, "arduino", "Treebeard_ESP32_Display_Runtime", "SlopeRule.h",
+const waterLeft = await readFile(join(
+  displayCenterRoot, "arduino", "Treebeard_ESP32_Display_Runtime", "WaterLeft.h",
 ), "utf8");
 const percentPerC = (value) => Number((100 * Number(value)).toFixed(2));
 assert.ok(page.includes(`takes that out at ${percentPerC(page.match(/const MSV4_EC_TEMPCO_PER_C = ([\d.]+);/)?.[1])}% per °C`));
-assert.ok(page.includes(`its own correction: ${percentPerC(slopeRule.match(/double tempK = ([\d.]+);/)?.[1])}% per °C`));
+assert.ok(page.includes(`its own correction: ${percentPerC(waterLeft.match(/double TEMP_K = ([\d.]+);/)?.[1])}% per °C`));
 
 console.log("PASS MSV4 History decoding: battery window, packed diagnostics, both resistances, open state, die temperature and the reminder line");

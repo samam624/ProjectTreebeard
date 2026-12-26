@@ -11,10 +11,10 @@
 // took them out by R x C, and took real rain out with them. plant-dashboard/water-left-history.ts draws the same
 // rule; verify_water_left.mjs compares the two. Record: cloud/docs/HISTORY_WATERING_LINES_2026-12-24.md
 #pragma once
-#include "SlopeRule.h"
+#include "Msv4Soil.h"
 
 namespace water_left {
-using namespace slope_rule;
+using namespace msv4_soil;
 
 constexpr int DEFAULT_LINE = 10;
 constexpr int DAY = 24;
@@ -56,12 +56,11 @@ inline void decide(Memory& m, int line) {
   if (m.alert < 0 && m.left <= line) m.alert = m.hour;
 }
 
-// The caller supplies the preceding six hours for the dry-soil vs air
-// check used by the legacy model. No scan back to the last watering.
+// The caller has checked the hour for air against the six before it (Msv4Soil.h isAir).
 inline void advance(Memory& m, const Row& r, bool outside, int line) {
   const int t = r.hour;
   if (t <= m.hour || !r.n) return;
-  if (outside || (m.lastGood >= 0 && t - m.lastGood > B::SPLICE_MAX_GAP_H + 1)) {
+  if (outside || (m.lastGood >= 0 && t - m.lastGood > B::MAX_GAP_H + 1)) {
     const double air = m.air;
     m = Memory{};
     m.air = air;
@@ -168,15 +167,14 @@ inline Status status(Memory& m, int now, int line) {
     s.hoursSinceWatering = now - m.wet;
   }
   if (m.outside) { s.reason = REASON_OUT_OF_SOIL; s.uncertain = true; return s; }
-  if (!has(s.waterLeft) || now - m.lastGood > B::SPLICE_MAX_GAP_H) {
-    s.learning = true;
-    s.reason = REASON_WAITING;
+  if (!has(s.waterLeft) || now - m.lastGood > B::MAX_GAP_H) {
+    s.reason = REASON_LEARNING;
     return s;
   }
   s.reason = REASON_OK;
   s.ready = true;
-  s.verdict = m.alert < 0 ? slope_rule::OK : now - m.alert >= 48 ? OVERDUE : WATER_NOW;
-  s.percent = s.verdict == slope_rule::OK ? std::max(1.0, std::min(100.0, m.left)) :
+  s.verdict = m.alert < 0 ? msv4_soil::OK : now - m.alert >= 48 ? OVERDUE : WATER_NOW;
+  s.percent = s.verdict == msv4_soil::OK ? std::max(1.0, std::min(100.0, m.left)) :
               s.verdict == WATER_NOW ? WATER_NOW_PERCENT : OVERDUE_PERCENT;
   return s;
 }

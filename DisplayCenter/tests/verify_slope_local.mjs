@@ -1,6 +1,6 @@
 // Runs slope_local_host_test.cpp: SlopeLocal.h (the receiver's hourly store, clock and persistence
-// around the slope rule) against a simulated probe over 50 days, an in-memory LittleFS and restarts.
-// verify_slope_rule_cpp.mjs checks the rule itself against slope.ts; this checks what the receiver
+// around the soil rule and the days timer) against a simulated probe over 50 days, an in-memory LittleFS and restarts.
+// verify_water_left.mjs compares the soil rule with the cloud's; this checks what the receiver
 // keeps over time. Compiles with g++ (C:/msys64/ucrt64/bin/g++.exe, or $CXX / PATH).
 // Every scenario starts from an empty receiver, so each runs in its own process, a few at a time.
 //   node DisplayCenter/tests/verify_slope_local.mjs [-v]

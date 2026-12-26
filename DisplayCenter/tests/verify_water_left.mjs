@@ -12,6 +12,7 @@ import { cxx, env } from "./slope_host_tools.mjs";
 const here = dirname(fileURLToPath(import.meta.url));
 const functions = new URL("../../cloud/supabase/functions/", import.meta.url);
 const { autoAirCd, runBalance } = await import(new URL("receiver-snapshot/water-balance.ts", functions));
+const { DEFAULT_AIR_CD_PF } = await import(new URL("receiver-snapshot/slope.ts", functions));
 const { waterLeftOfRun } = await import(new URL("plant-dashboard/water-left-history.ts", functions));
 
 const pots = ["late-watering-s14", "rewet-dry-s13", "rewet-lost-hours-s13", "sensor10", "sensor11"].map(name => {
@@ -78,6 +79,9 @@ const received = execFileSync(exe, ["--hours"], { input, env, maxBuffer: 1 << 28
   .map(t => t.trim().split(/\r?\n/).map(l => l.split(" ").map(Number)));
 
 let failed = 0, hours = 0, waterings = 0;
+// The air Cd of a probe without one of its own must be the same number on both sides.
+const header = readFileSync(join(here, "../arduino/Treebeard_ESP32_Display_Runtime/Msv4Soil.h"), "utf8");
+if (Number(header.match(/DEFAULT_AIR_CD_PF = ([\d.]+);/)?.[1]) !== DEFAULT_AIR_CD_PF) { failed++; console.log("FAIL: DEFAULT_AIR_CD_PF differs"); }
 cases.forEach((c, k) => {
   const run = runBalance(c.rows, c.air), cloud = waterLeftOfRun(run);
   const watered = cloud.marks.filter(m => m.kind === "watering").map(m => m.t / 3600000);

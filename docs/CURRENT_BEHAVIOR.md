@@ -19,12 +19,14 @@ under Setup, plant, Watering reminders:
   and none in a probe's first day in soil.
 - **WATER NOW ends** at a watering, or when water left climbs 10 points above the line.
 - **OVERDUE** starts 48 hours after WATER NOW, for both reminders.
-- The days reminder still spots waterings with the older drying-speed rule, so the two can disagree about a small watering (R1 in
-  [open work](OPEN_WORK.md)).
+- **The days reminder** counts from the same waterings, and also from smaller ones the soil reminder ignores: a drop of about 17 % within
+  a day. Rain that keeps the soil soaked keeps the count at full. It counts for every plant, so switching a plant to days shows the real
+  number at once.
 - **After moving a probe to another pot**, tap **Learn this pot again**. The receiver cannot tell a new pot from a watering by itself.
 
 Details, limits and test results: [MSV4 soil reminders](../DisplayCenter/docs/MSV4_LOCAL_WATER_LEFT.md). Code:
-[WaterLeft.h](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/WaterLeft.h).
+[WaterLeft.h](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/WaterLeft.h) and
+[WaterTimer.h](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/WaterTimer.h).
 
 **MSV2 and MSV3 probes: the cloud decides.** It learns the watering line from the pot's first waterings and then keeps it fixed until a
 calibration reset. The receiver shows the last answer it got. Code: [region.ts](../cloud/supabase/functions/receiver-snapshot/region.ts).

@@ -1,3 +1,6 @@
+// NOT what the displays run now: since 2026-12-24 a receiver decides its own MSV4 cards (WaterLeft.h, WaterTimer.h).
+// This serves receivers from before that, and the History page's drying-speed chart.
+//
 // The slope water-now rule for MSV4 probes (moisture scale 4), chosen by the maintainer for the
 // DisplayCenter on 2026-12-08. Port of MSV4/research/common/msv4_slope_rule.py (the reference); slope.test.ts
 // replays its exported fixtures hour by hour against this file.
@@ -118,7 +121,7 @@ export function waterDaysOf(value: unknown): number | null {
 export const WATER_TIMER = { HOLD: 430, RISE: 800, RISE_H: 24 };
 
 // The timer's clock as an index into the run (null: never in soil), and whether any wetting set it (false:
-// it still runs from the insertion). SlopeRule.h timerClock() is the receiver's copy.
+// it still runs from the insertion). For receivers from before 2026-12-24; later ones time their own cards (WaterTimer.h).
 export function timerClock(run: BalanceRun, W = WATER_TIMER): { at: number | null; wetted: boolean } {
   if (!run.segments.length) return { at: null, wetted: false };
   const seg = run.segments[run.segments.length - 1];
@@ -286,7 +289,7 @@ export function waterLeftHourly(run: BalanceRun, W = WATER_LEFT): WaterLeftHourl
     if (yi !== null && !skip) {
       const z = yi - shift;
       zs[i] = z;
-      // Match WetReference in SlopeRule.h. Insertion only supplies a provisional scale.
+      // Insertion only supplies a provisional scale.
       const needed = wet < 0 ? W.FLOOR_MIN : W.SHOW_H;
       const eligible = wet < 0 || (i - wet >= W.SETTLE_H && i - wet < W.FLOOR_N);
       if (ctx[i] === "soil" && eligible && vals.length < needed) {
@@ -486,7 +489,7 @@ export type SlopeStatus = {
 
 // 2026-12-09 (maintainer): the air Cd every MSV4 probe falls back to when it has none of its own (no
 // stored value, no air hours in its record or before a reset). Sensor 14's (pothos), taken as global
-// for now, to be refined. The receiver's copy is SlopeRule.h DEFAULT_AIR_CD_PF; keep them equal.
+// for now, to be refined. The receiver's copy is Msv4Soil.h DEFAULT_AIR_CD_PF; keep them equal.
 export const DEFAULT_AIR_CD_PF = 23.7825;
 
 // earlierAirCd: the probe's air Cd from air hours older than the served record (a calibration reset

@@ -9,7 +9,7 @@ int main(int argc, char** argv)
 {
   const bool each = argc > 1 && std::string(argv[1]) == "--hours";
   std::cout.precision(10);
-  using namespace slope_rule;
+  using namespace msv4_soil;
   std::string name;
   int count, line;
   double air;

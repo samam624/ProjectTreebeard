@@ -18,7 +18,7 @@
 // translation unit.
 #pragma once
 
-#include "WaterLeft.h"
+#include "WaterTimer.h"
 
 const uint8_t SLOPE_LOCAL_SLOTS = 8;
 const uint16_t SLOPE_LOCAL_WINDOW_H = 720;                       // 30 days
@@ -74,10 +74,10 @@ struct SlopeFileHeader
   uint16_t count;
   uint16_t flags;             // SLOPE_FILE_* (was reserved, written 0, before 2026-12-08)
   uint32_t lastWake;
-  int32_t alertHourPlus1;     // hour the standing WATER NOW started, +1; 0 none. Was padding, written 0, before 2026-12-23
+  int32_t reserved;           // written 0. 2026-12-23 to 2026-12-25: a copy of the soil rule's alert hour, +1
   int64_t lastWakeLocalMs;    // local clock when lastWake arrived
   float msPerWake;            // learned cadence, 0 unknown
-  int32_t lastWateringHour;   // timer origin (insertion or last wetting), -1 none
+  int32_t timerHour;          // the hour the days timer counts from (WaterTimer.h), -1 none
   float storedCdAir;          // pF: from the cloud, or learned here from the probe's first air hours; NaN none
   uint32_t checksum;
 };
@@ -111,8 +111,7 @@ struct SlopeSlot
   uint32_t lastWake;
   int64_t lastWakeLocalMs;
   float msPerWake;
-  int32_t lastWateringHour;
-  int32_t alertHour;          // 2026-12-23: the hour the standing WATER NOW started, -1 none
+  int32_t timerHour;
   float storedCdAir;
   bool cdAirLearned;          // storedCdAir came from this receiver's own air hours
   SlopeHourRec* rows;         // SLOPE_LOCAL_WINDOW_H, PSRAM
@@ -134,12 +133,10 @@ struct SlopeSlot
   uint8_t reason;
   uint8_t verdict;
   float percent;
-  float ratio;
-  float waterLeft;            // 2026-12-15: water left from R/C at the latest hour, NaN none
-  float level;                // the LEVEL the rule ran with (the card's water-now line)
+  float waterLeft;            // the soil rule's water left at the latest hour, NaN none
+  float level;                // the reminder line it ran with
   float cdAirUsed;
-  bool cdAirAuto;
-  bool cdAirDefault;          // the global default (SlopeRule.h DEFAULT_AIR_CD_PF), not this probe's
+  bool cdAirDefault;          // the global default (Msv4Soil.h DEFAULT_AIR_CD_PF), not this probe's
   uint16_t hoursInRecord;
 };
 
@@ -187,12 +184,10 @@ static void slopeResetSlot(SlopeSlot& slot, uint8_t sensorId)
   slot.rows = rows;
   slot.used = true;
   slot.sensorId = sensorId;
-  slot.lastWateringHour = -1;
-  slot.alertHour = -1;
+  slot.timerHour = -1;
   slot.storedCdAir = NAN;
   slot.cdAirUsed = NAN;
   slot.percent = NAN;
-  slot.ratio = NAN;
   slot.waterLeft = NAN;
   slot.level = NAN;
 }
@@ -236,7 +231,7 @@ static bool slopeLoadSlotFrom(const char* path, uint8_t sensorId, SlopeSlot& slo
     ok = file.size() > used && file.size() - used <= 1024;
     if (ok)
     {
-      slope_rule::Vec<uint8_t> old(file.size() - used);
+      msv4_soil::Vec<uint8_t> old(file.size() - used);
       uint32_t sum;
       ok = file.read(old.data(), old.size()) == old.size() &&
             file.read((uint8_t*)&resetAt, sizeof(resetAt)) == sizeof(resetAt) &&
@@ -256,8 +251,7 @@ static bool slopeLoadSlotFrom(const char* path, uint8_t sensorId, SlopeSlot& slo
   slot.lastWake = header.lastWake;
   slot.lastWakeLocalMs = header.lastWakeLocalMs;
   slot.msPerWake = header.msPerWake;
-  slot.lastWateringHour = header.lastWateringHour;
-  slot.alertHour = header.alertHourPlus1 - 1;
+  slot.timerHour = header.timerHour;
   slot.storedCdAir = header.storedCdAir;
   slot.cdAirLearned = (header.flags & SLOPE_FILE_CDAIR_LEARNED) != 0;
   return true;
@@ -289,8 +283,7 @@ static bool slopeSaveSlot(const SlopeSlot& slot)
   header.lastWake = slot.lastWake;
   header.lastWakeLocalMs = slot.lastWakeLocalMs;
   header.msPerWake = slot.msPerWake;
-  header.lastWateringHour = slot.lastWateringHour;
-  header.alertHourPlus1 = slot.alertHour + 1;
+  header.timerHour = slot.timerHour;
   header.storedCdAir = slot.storedCdAir;
   header.flags = slot.cdAirLearned ? SLOPE_FILE_CDAIR_LEARNED : 0;
   header.flags |= SLOPE_FILE_WATER_V3;
@@ -568,13 +561,13 @@ static SlopeHourRec slopeAggregate(const SlopeSample* samples, int count)
   return rec;
 }
 
-static slope_rule::Row slopeRowOf(int32_t hour, const SlopeHourRec& rec)
+static msv4_soil::Row slopeRowOf(int32_t hour, const SlopeHourRec& rec)
 {
-  slope_rule::Row row;
+  msv4_soil::Row row;
   row.hour = hour;
   row.n = rec.n;
   // The cloud rounds the share to 4 places; the rule only compares it with 0.5, where both agree.
-  row.open = rec.n ? (double)rec.nOpen / (double)rec.n : slope_rule::NA;
+  row.open = rec.n ? (double)rec.nOpen / (double)rec.n : msv4_soil::NA;
   if (rec.flags & SLOPE_HAS_Y) row.y = (double)((uint32_t)rec.y2lo | ((uint32_t)(rec.hi & 1) << 16)) / 2.0;
   if (rec.flags & SLOPE_HAS_CD) row.cd = (double)((uint32_t)rec.cd2lo | ((uint32_t)((rec.hi >> 1) & 1) << 16)) / 200.0;
   if (rec.flags & SLOPE_HAS_CM) row.cm = (double)((uint32_t)rec.cm2lo | ((uint32_t)((rec.hi >> 2) & 1) << 16)) / 20.0;
@@ -618,11 +611,10 @@ static void slopeAppendHour(SlopeSlot& slot, int32_t hour, const SlopeHourRec& r
   slot.dirty = true;
 }
 
-// Step through only the hours newer than the checkpoint. Retain the old
-// file's hourly rows for air calibration, timer mode and recovery.
-static void waterAdvance(water_left::Memory& m, const SlopeSlot& slot, const slope_rule::Row& r, int line)
+// Takes one hour into the soil rule. True when the probe was out of the soil in that hour.
+static bool waterAdvance(water_left::Memory& m, const SlopeSlot& slot, const msv4_soil::Row& r, int line)
 {
-  using namespace slope_rule;
+  using namespace msv4_soil;
   Vec<Hour> hours;
   Vec<Ctx> ctx;
   for (int t = r.hour - B::AIR_JUMP_HOURS; t <= r.hour; ++t)
@@ -639,28 +631,31 @@ static void waterAdvance(water_left::Memory& m, const SlopeSlot& slot, const slo
     const bool knownSoil = t < r.hour && m.start >= 0 && t >= m.start;
     ctx.push_back(!q.n ? GAP : knownSoil ? SOIL : isAir(hours, ctx, (int)hours.size()-1) ? AIR : SOIL);
   }
-  water_left::advance(m, r, ctx.back() == AIR, line);
+  const bool outside = ctx.back() == AIR;
+  water_left::advance(m, r, outside, line);
+  return outside;
 }
 
-static slope_rule::Status localWaterStatus(SlopeSlot& slot, int32_t nowHour,
-    const SlopeSample* current, int currentCount, int line, double stored)
+// The probe's air reference: the cloud's or an earlier one of its own, else the median of its first hours in air,
+// else the default.
+static double slopeAirCd(SlopeSlot& slot, const msv4_soil::Row* preview)
 {
-  using namespace slope_rule;
-  auto& m = slot.water;
-  Row preview;
-  if (currentCount) preview = slopeRowOf(nowHour, slopeAggregate(current, currentCount));
-  double air = stored;
-  if (!has(air) && (!has(m.air) || m.start < 0))
+  using namespace msv4_soil;
+  portENTER_CRITICAL(&slopeLocalMux);
+  double air = slot.storedCdAir > 0 ? (double)slot.storedCdAir : NA;
+  portEXIT_CRITICAL(&slopeLocalMux);
+  if (!has(air) && (!has(slot.water.air) || slot.water.start < 0))
   {
     Vec<Row> rows;
     for (int k = 0; k < slot.count; ++k)
-      if (slot.rows[k].n) rows.push_back(slopeRowOf(slot.firstHour+k, slot.rows[k]));
-    if (currentCount) rows.push_back(preview);
+      if (slot.rows[k].n) rows.push_back(slopeRowOf(slot.firstHour + k, slot.rows[k]));
+    if (preview) rows.push_back(*preview);
     const double learned = autoAirCd(rows);
     if (has(learned) && autoAirCdFinal(rows))
     {
       portENTER_CRITICAL(&slopeLocalMux);
-      if (!(slot.storedCdAir > 0)) {
+      if (!(slot.storedCdAir > 0))
+      {
         slot.storedCdAir = (float)learned;
         slot.cdAirLearned = true;
         slot.dirty = true;
@@ -669,90 +664,61 @@ static slope_rule::Status localWaterStatus(SlopeSlot& slot, int32_t nowHour,
       portEXIT_CRITICAL(&slopeLocalMux);
     }
   }
-  if (!has(air)) air = DEFAULT_AIR_CD_PF;
-  if (m.air != air)
-  {
-    m = water_left::Memory{};
-    m.air = air;
-    slot.dirty = true;
-  }
-  const int oldLine = m.line;
-  for (int k = std::max<int32_t>(0, m.hour + 1 - slot.firstHour); k < slot.count; ++k)
-    if (slot.rows[k].n) waterAdvance(m, slot, slopeRowOf(slot.firstHour+k, slot.rows[k]), line);
-  water_left::decide(m, line);
-  if (oldLine != line) slot.dirty = true;
-  auto view = m;
-  if (currentCount) waterAdvance(view, slot, preview, line);  // a watering shows at once, on the copy
-  auto st = water_left::status(view, nowHour, line);
-  st.cdAirDefault = !has(stored) && air == DEFAULT_AIR_CD_PF;
-  return st;
+  return has(air) ? air : DEFAULT_AIR_CD_PF;
 }
 
-// Runs the rule for one slot: the stored hours plus the hour in progress, as the cloud's read does.
+// Runs the soil rule and the timer for one slot: the finished hours are kept, the hour in progress only shows, on a
+// copy, so one packet cannot move either for good. Both always run, so a card can switch between them.
 static void slopeRunSlot(int s, int32_t nowHour, const SlopeSample* current, int currentCount)
 {
+  using namespace msv4_soil;
   SlopeSlot& slot = slopeSlots[s];
-  portENTER_CRITICAL(&slopeLocalMux);
-  const double stored = slot.storedCdAir > 0 ? (double)slot.storedCdAir : slope_rule::NA;
-  portEXIT_CRITICAL(&slopeLocalMux);
-  // 2026-12-15: the plant's water-now line, from its card (moisture.waterLine percent; 0 = the default).
   portENTER_CRITICAL(&temperatureCompensationMux);
-  const uint8_t waterLine = cardWaterLinePercent[slot.sensorId];
-  const uint8_t waterDays = cardWaterDays[slot.sensorId];   // 2026-12-17: the watering timer, 0 = off
+  const int line = water_left::threshold(cardWaterLinePercent[slot.sensorId]);  // the card's reminder line
+  const uint8_t waterDays = cardWaterDays[slot.sensorId];                       // the days timer, 0 = the soil rule
   portEXIT_CRITICAL(&temperatureCompensationMux);
-  // Keep learning in timer mode too, so switching back retains the wet reference.
-  const int32_t previousWet = slot.water.wet;
-  auto st = localWaterStatus(slot, nowHour, current, currentCount, water_left::threshold(waterLine), stored);
-  if (!waterDays)
+  Row preview;
+  if (currentCount) preview = slopeRowOf(nowHour, slopeAggregate(current, currentCount));
+  auto& soil = slot.water;
+  // A card saved before the timer ran in soil mode: start from what the soil rule knows.
+  int32_t origin = slot.timerHour >= 0 ? slot.timerHour : std::max(soil.start, soil.wet);
+  const double air = slopeAirCd(slot, currentCount ? &preview : nullptr);
+  if (soil.air != air)
   {
-    // The timer can predate every retained row. Keep its origin on a mode
-    // switch, even when the soil rule has never seen a watering. Only a
-    // committed wetting, removal or long silence changes it in soil mode.
-    if (slot.water.outside || (slot.water.needsWatering && slot.lastWateringHour < slot.water.start))
-      slot.lastWateringHour = -1;
-    else if (slot.water.wet > previousWet) slot.lastWateringHour = slot.water.wet;
-    slot.alertHour = slot.water.alert;
+    soil = water_left::Memory{};
+    soil.air = air;
+    slot.dirty = true;
   }
-  else
+  const int oldLine = soil.line;
+  for (int k = std::max<int32_t>(0, soil.hour + 1 - slot.firstHour); k < slot.count; ++k)
   {
-    slope_rule::Vec<slope_rule::Row> rows;
-    rows.reserve(slot.count + 1);
-    for (uint16_t k = 0; k < slot.count; k++)
-      if (slot.rows[k].n) rows.push_back(slopeRowOf(slot.firstHour + k, slot.rows[k]));
-    if (currentCount > 0) rows.push_back(slopeRowOf(nowHour, slopeAggregate(current, currentCount)));
-    slope_rule::SlopeParams P;
-    st = slope_rule::slopeStatus(rows, stored, (double)nowHour, P);
-    // Only the timer clock is needed here. The checkpoint keeps the
-    // independent soil alert while the timer is active.
-    if (!rows.empty() && slope_rule::has(st.segmentStartHour) &&
-        st.segmentStartHour > rows.front().hour && slot.lastWateringHour >= 0 &&
-        slot.lastWateringHour < st.segmentStartHour)
-    {
-      slot.lastWateringHour = -1;
-      slot.dirty = true;
-    }
-    if (!st.fresh && slope_rule::has(st.timerHour) && !st.outOfSoil)
-    {
-      const bool edgeOnly = slot.truncated && !st.timerWetted && !rows.empty() &&
-                            st.segmentStartHour <= rows.front().hour;
-      // A timer first enabled after 30 days can still use the soil checkpoint.
-      if (edgeOnly && slot.lastWateringHour < 0 && slot.water.start >= 0 && slot.water.start < rows.front().hour)
-      {
-        slot.lastWateringHour = slot.water.wet >= 0 ? slot.water.wet : slot.water.start;
-        slot.dirty = true;
-      }
-      if (edgeOnly && slot.lastWateringHour >= 0) st.timerHour = slot.lastWateringHour;
-      else if ((int32_t)st.timerHour > slot.lastWateringHour)
-      {
-        slot.lastWateringHour = (int32_t)st.timerHour;
-        slot.dirty = true;
-      }
-    }
-    st = slope_rule::applyWaterDays(st, waterDays, (double)nowHour, P);
+    if (!slot.rows[k].n) continue;
+    const int32_t before = soil.hour;
+    const bool outside = waterAdvance(soil, slot, slopeRowOf(slot.firstHour + k, slot.rows[k]), line);
+    origin = water_timer::follow(origin, before, slot.firstHour + k, outside);
   }
+  water_left::decide(soil, line);
+  auto moistureAt = [&](int32_t hour) {
+    if (currentCount && hour == nowHour) return preview.y;
+    const int k = hour - slot.firstHour;
+    return k >= 0 && k < slot.count ? slopeRowOf(hour, slot.rows[k]).y : NA;
+  };
+  origin = water_timer::latest(origin, soil, slot.firstHour, slot.firstHour + slot.count - 1, moistureAt);
+  if (oldLine != line || origin != slot.timerHour) slot.dirty = true;
+  slot.timerHour = origin;
+
+  auto view = soil;
+  if (currentCount)
+  {
+    const bool outside = waterAdvance(view, slot, preview, line);
+    origin = water_timer::latest(water_timer::follow(origin, soil.hour, nowHour, outside), view, slot.firstHour, nowHour, moistureAt);
+  }
+  Status st = water_left::status(view, nowHour, line);
+  st.cdAirDefault = !(slot.storedCdAir > 0);
+  if (waterDays) st = water_timer::status(st, origin, waterDays, nowHour);
   int32_t dry = 0, wet = 0;
   const bool bounds = slot.latestDisplayValid &&
-      slope_rule::slopeBounds(st, (double)slot.latestDisplayMoisture, dry, wet);
+      msv4_soil::slopeBounds(st, (double)slot.latestDisplayMoisture, dry, wet);
   AutoCalState answer;
   answer.ready = st.ready && bounds;
   answer.dryBound = answer.ready ? dry : 0;
@@ -761,13 +727,13 @@ static void slopeRunSlot(int s, int32_t nowHour, const SlopeSample* current, int
   answer.uncertain = st.uncertain || (st.ready && !bounds);
   answer.outOfSoil = !st.ready && st.outOfSoil;
   answer.soonerThanUsual = false;
-  answer.daysSinceLastWatering = slope_rule::has(st.hoursSinceWatering) ? (float)(st.hoursSinceWatering / 24.0) : -1.0f;
+  answer.daysSinceLastWatering = msv4_soil::has(st.hoursSinceWatering) ? (float)(st.hoursSinceWatering / 24.0) : -1.0f;
   answer.lastWateredAtMs = -1.0;
   portENTER_CRITICAL(&historyQueueMux);
   const uint64_t anchorEpochMs = cloudTimeAnchorEpochMs;
   const uint32_t anchorMillis = cloudTimeAnchorMillis;
   portEXIT_CRITICAL(&historyQueueMux);
-  if (slope_rule::has(st.lastWateredHour) && anchorEpochMs != 0)
+  if (msv4_soil::has(st.lastWateredHour) && anchorEpochMs != 0)
   {
     // The local clock and the cloud's both run at the receiver's rate: line them up at this moment.
     const int64_t uptime = slopeUptimeMs();
@@ -779,13 +745,11 @@ static void slopeRunSlot(int s, int32_t nowHour, const SlopeSample* current, int
   slot.answer = answer;
   slot.hasAnswer = true;
   slot.reason = st.reason;
-  slot.verdict = st.ready ? st.verdict : slope_rule::LEARNING;
+  slot.verdict = st.ready ? st.verdict : msv4_soil::LEARNING;
   slot.percent = (float)st.percent;
-  slot.ratio = (float)st.ratio;
   slot.waterLeft = (float)st.waterLeft;
   slot.level = (float)st.level;
   slot.cdAirUsed = (float)st.cdAir;
-  slot.cdAirAuto = st.cdAirAuto;
   slot.cdAirDefault = st.cdAirDefault;
   slot.hoursInRecord = slot.count;
   portEXIT_CRITICAL(&slopeLocalMux);
@@ -862,17 +826,16 @@ void slopeLocalTick()
         if (nothingOlder && slot.truncated)
         {
           slot.water = water_left::Memory{};
-          if (slot.lastWateringHour >= 0 &&
-              (int64_t)slot.lastWateringHour * 3600000LL + slopeUtcOffsetMs < (int64_t)slot.resetAt * 1000LL)
-            slot.lastWateringHour = -1;
+          if (slot.timerHour >= 0 &&
+              (int64_t)slot.timerHour * 3600000LL + slopeUtcOffsetMs < (int64_t)slot.resetAt * 1000LL)
+            slot.timerHour = -1;
         }
         if (!nothingOlder)
         {
           slot.count = 0;
           slot.sampleCount = 0;
           slot.truncated = false;
-          slot.lastWateringHour = -1;
-          slot.alertHour = -1;
+          slot.timerHour = -1;
           slot.water = water_left::Memory{};
           slot.hasAnswer = true;
           slot.answer = AutoCalState{};
@@ -940,7 +903,7 @@ bool slopeLocalAnswer(uint8_t sensorId, AutoCalState& out)
   if (!slopeLocalReady || slopeSlots == nullptr) return false;
   bool found = false;
   uint16_t reading = 0;
-  slope_rule::Status st;
+  msv4_soil::Status st;
   portENTER_CRITICAL(&slopeLocalMux);
   const int s = slopeFindSlot(sensorId);
   if (s >= 0 && slopeSlots[s].hasAnswer)
@@ -949,7 +912,7 @@ bool slopeLocalAnswer(uint8_t sensorId, AutoCalState& out)
     out = slot.answer;
     st.ready = out.ready;
     st.percent = slot.percent;
-    st.verdict = (slope_rule::State)slot.verdict;
+    st.verdict = (msv4_soil::State)slot.verdict;
     reading = slot.latestDisplayMoisture;
     found = true;
   }
@@ -960,7 +923,7 @@ bool slopeLocalAnswer(uint8_t sensorId, AutoCalState& out)
   if (found && st.ready)
   {
     int32_t dry, wet;
-    if (slope_rule::slopeBounds(st, reading, dry, wet))
+    if (msv4_soil::slopeBounds(st, reading, dry, wet))
     {
       out.dryBound = dry;
       out.wetBound = wet;
@@ -987,11 +950,9 @@ void slopeLocalDescribe(uint8_t sensorId, bool shown, JsonObject out)
     uint8_t reason;
     uint8_t verdict;
     float percent;
-    float ratio;
     float waterLeft;
     float level;
     float cdAirUsed;
-    bool cdAirAuto;
     bool cdAirDefault;
     bool cdAirLearned;
   } copy;
@@ -1011,11 +972,9 @@ void slopeLocalDescribe(uint8_t sensorId, bool shown, JsonObject out)
     copy.reason = slot.reason;
     copy.verdict = slot.verdict;
     copy.percent = slot.percent;
-    copy.ratio = slot.ratio;
     copy.waterLeft = slot.waterLeft;
     copy.level = slot.level;
     copy.cdAirUsed = slot.cdAirUsed;
-    copy.cdAirAuto = slot.cdAirAuto;
     copy.cdAirDefault = slot.cdAirDefault;
     copy.cdAirLearned = slot.cdAirLearned;
     found = true;
@@ -1033,17 +992,14 @@ void slopeLocalDescribe(uint8_t sensorId, bool shown, JsonObject out)
   local["timeOffMin"] = (long)(slopeClockOutageMs / 60000LL);
   if (copy.msPerWake > 0) local["msPerWake"] = copy.msPerWake;
   if (!copy.hasAnswer) return;
-  local["reason"] = copy.reason == slope_rule::REASON_WAITING && !cardWaterDays[sensorId]
-      ? "learning wet reference" : slope_rule::reasonText((slope_rule::Reason)copy.reason);
-  local["verdict"] = copy.answer.ready ? slope_rule::stateText((slope_rule::State)copy.verdict) : nullptr;
+  local["reason"] = msv4_soil::reasonText((msv4_soil::Reason)copy.reason);
+  local["verdict"] = copy.answer.ready ? msv4_soil::stateText((msv4_soil::State)copy.verdict) : nullptr;
   if (!isnan(copy.percent)) local["percent"] = copy.percent;
-  if (!isnan(copy.ratio)) local["ratio"] = copy.ratio;
   if (!isnan(copy.waterLeft)) local["waterLeft"] = copy.waterLeft;
   if (!isnan(copy.level)) local["level"] = copy.level;
   if (!isnan(copy.cdAirUsed)) local["cdAir"] = copy.cdAirUsed;
-  // auto: from air hours still in the record; learned: kept from them after they left it; cloud: sent by
-  // the cloud; default: no value of its own yet, the global DEFAULT_AIR_CD_PF
-  local["cdAirSource"] = isnan(copy.cdAirUsed) ? "none" : copy.cdAirAuto ? "auto" : copy.cdAirDefault ? "default" :
+  // learned: from this probe's own first hours in air; cloud: sent by the cloud; default: DEFAULT_AIR_CD_PF
+  local["cdAirSource"] = isnan(copy.cdAirUsed) ? "none" : copy.cdAirDefault ? "default" :
                         copy.cdAirLearned ? "learned" : "cloud";
   local["ready"] = copy.answer.ready;
   local["uncertain"] = copy.answer.uncertain;

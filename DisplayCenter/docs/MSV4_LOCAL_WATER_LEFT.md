@@ -27,7 +27,18 @@ Changed 2026-12-24 (evening): the simpler rule, with its rain tests, is in
 
 If heat or missing readings prevent normal learning in hours 11–23, the receiver can recover an initial reference or the first qualifying watering from at least three cool hours still in its 24-hour buffer. It uses only hours 6–23 after insertion or watering. Later dry readings cannot set that reference. Without a reference the immediate 100% indication after a watering expires at 24 hours, and the card returns to learning. A confirmed removal still clears the pot. Gradual drying keeps the earlier soil classification when the six-hour comparison window advances.
 
-There is no drying-speed test or 14-day reminder in soil mode. The timer still uses its own existing local detection path. The receiver retains its 30-day hourly file for recovery and timers. A checksummed checkpoint of at most 1 KiB per probe holds the running soil estimate. Files from an older rule keep their hours and rebuild the estimate from them once. A changed air calibration also rebuilds it. A receiver starting without local records has to learn from new observations.
+There is no drying-speed test and no 14-day reminder. The receiver retains its 30-day hourly file for recovery and timers. A checksummed checkpoint of at most 1 KiB per probe holds the running soil estimate. Files from an older rule keep their hours and rebuild the estimate from them once. A changed air calibration also rebuilds it. A receiver starting without local records has to learn from new observations.
+
+## How the days timer counts
+
+Its own file since 2026-12-25, `WaterTimer.h`. Before that it ran the retired drying-speed rule to get one number.
+
+1. The count starts when the probe goes into the soil, and again after more than two days of silence, which may mean another pot.
+2. It restarts at each watering the soil rule finds, and when the moisture number climbs 800 within 24 hours. That is about 17% less resistance, so it also catches a small watering or a slow drizzle that the soil rule ignores.
+3. After either, it stays at full while the number is within 430 (about 10%) of its highest since, so rain that keeps the soil soaked does not use up days.
+4. WATER NOW after the set days, OVERDUE 48 hours later. Air ends the count.
+
+It runs for every MSV4 probe, also in soil mode, and one number per probe is kept on flash: the hour the count starts from. Replayed on every recorded pot, it counts from the same hour as the old code, and notices a new watering or pot one to three hours sooner because it does not wait for three confirming hours.
 
 ## Cloud compatibility and rollout order
 
@@ -41,7 +52,7 @@ The firmware and cloud changes are separable for rollout. Install the new cloud 
 
 ## Offline checks
 
-- `node DisplayCenter/tests/verify_slope_local.mjs` exercises the receiver, including the threshold, timeouts, watering, timer selection, resets and persistence.
+- `node DisplayCenter/tests/verify_slope_local.mjs` exercises the receiver, including the threshold, timeouts, watering, the days timer in rain, soaks and pot changes, resets and persistence.
 - `node DisplayCenter/tests/verify_water_left.mjs` holds the receiver's rule and the History page's copy equal, hour by hour.
 - `node cloud/research/rain_replay_test.mjs` puts real and simulated rain on the recorded pots (needs the raw caches).
 - `node cloud/tests/test_receiver_water_left.mjs` checks both authenticated routes with a stubbed backend using Node 24.

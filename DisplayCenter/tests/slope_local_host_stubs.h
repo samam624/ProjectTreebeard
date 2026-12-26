@@ -17,6 +17,9 @@
 
 using std::isnan;
 
+// The ESP32 headers put these names in the global scope (rom/ets_sys.h), so "OK" alone does not compile there.
+typedef enum { OK = 0, FAIL, PENDING, BUSY, CANCEL } STATUS;
+
 // ---- clock
 inline int64_t fakeUptimeUs = 0;
 inline int64_t esp_timer_get_time() { return fakeUptimeUs; }

@@ -1,8 +1,8 @@
 """The previous WATER NOW rule (drying speed, 2026-12-08 to 2026-12-24): builds test data and runs replays.
 
 NOT what the displays run now. MSV4 cards use water left (DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/
-WaterLeft.h, DisplayCenter/docs/MSV4_LOCAL_WATER_LEFT.md). This stays the reference for receiver-snapshot slope.ts
-and the receiver's SlopeRule.h, which the days reminder still uses to spot waterings.
+WaterLeft.h, DisplayCenter/docs/MSV4_LOCAL_WATER_LEFT.md). This stays the reference for receiver-snapshot slope.ts,
+which draws the drying-speed chart and serves receivers from before 2026-12-24.
 
     python MSV4/research/common/msv4_slope_rule.py --export-parity cloud/supabase/functions/receiver-snapshot/fixtures
     python MSV4/research/common/msv4_slope_rule.py --show 10      # hour-by-hour verdicts on a sensor's raw cache
@@ -208,7 +208,7 @@ def water_left_hourly(m: dict, W: dict = WATER_LEFT) -> dict:
         if y[i] is not None and not skip:
             z = y[i] - shift
             zs[i] = z
-            # Same one-vote-per-watering rule as WetReference in SlopeRule.h.
+            # One vote per watering.
             needed = W["FLOOR_MIN"] if wet < 0 else W["SHOW_H"]
             eligible = wet < 0 or W["SETTLE_H"] <= i - wet < W["FLOOR_N"]
             if ctx[i] == "soil" and eligible and len(vals) < needed:

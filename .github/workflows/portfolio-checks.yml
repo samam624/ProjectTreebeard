@@ -33,7 +33,6 @@ jobs:
         run: |
           node DisplayCenter/tests/verify_water_left.mjs
           node DisplayCenter/tests/verify_slope_local.mjs
-          node DisplayCenter/tests/verify_slope_rule_cpp.mjs
       - name: Check export and progress regressions
         run: python scripts/test_review_regressions.py
       - name: Check the SWD flasher's contact gate and HEX parser

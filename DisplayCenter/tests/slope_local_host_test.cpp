@@ -1,15 +1,15 @@
-// SlopeLocal.h (the receiver's own MSV4 slope rule: hourly store, clock, persistence) run on the host
-// against a simulated probe, with an in-memory LittleFS (slope_local_host_stubs.h). It checks what the
-// parity test (verify_slope_rule_cpp.mjs) cannot: the receiver's own record over time.
+// SlopeLocal.h (the receiver's own MSV4 answers: hourly store, clock, persistence, the soil rule of WaterLeft.h and
+// the days timer of WaterTimer.h) run on the host against a simulated probe, with an in-memory LittleFS
+// (slope_local_host_stubs.h). It checks what the comparison with the cloud (verify_water_left.mjs) cannot: the
+// receiver's own record over time.
 //   - 6 h powered in air, then into soil; three weekly waterings, then none.
-//   - The answer is never "no air reference", including after day 30, when the air hours the air
-//     reference was learned from have rolled out of the 30-day window (found 2026-12-08).
+//   - The probe's air reference outlives the air hours it was learned from, which leave the 30-day record (2026-12-08).
 //   - The pot goes WATER NOW then OVERDUE after the waterings stop, and stays OVERDUE past day 30.
 //   - A restart (receiver off 2 h) keeps the record and the air reference, and the clock measures the
 //     time off from the probe's wake counter.
-// And three cases from a review the same day:
-//   - the probe silent 100 h with the receiver on: the receiver says what the rule says (a long
-//     absence starts a new period), not OVERDUE from a watering before the silence;
+//   - The days timer: waterings, rain, slow soaks, a new pot, a switch from the soil rule and back.
+// And from reviews:
+//   - the probe silent 100 h with the receiver on: it may be another pot, so no OVERDUE from before the silence;
 //   - the air reference is the median of ALL the air hours before insertion, not the first three;
 //   - the real time, once told, comes back after a restart with no cloud and no phone (2026-12-13);
 //   - a save cut short (power cut before the rename, or a failed rename) does not lose the record.
@@ -89,8 +89,8 @@ static const char* verdictName()
 {
   const SlopeSlot* sl = slot();
   if (!sl || !sl->hasAnswer) return "none";
-  if (sl->answer.ready) return slope_rule::stateText((slope_rule::State)sl->verdict);
-  return slope_rule::reasonText((slope_rule::Reason)sl->reason);
+  if (sl->answer.ready) return msv4_soil::stateText((msv4_soil::State)sl->verdict);
+  return msv4_soil::reasonText((msv4_soil::Reason)sl->reason);
 }
 
 static void restart(double offHours)
@@ -135,7 +135,7 @@ static void tellTime(int64_t errorMs);
 // No speed history, wall clock or cloud needed for the soil threshold.
 static void scenarioWaterLeft()
 {
-  using namespace slope_rule;
+  using namespace msv4_soil;
   const int defaultLine = water_left::threshold(0);
   CHECK(defaultLine == 10 && water_left::threshold(20) == 20 && water_left::threshold(2) == 5 &&
         water_left::threshold(70) == 60, "default and limits");
@@ -144,7 +144,7 @@ static void scenarioWaterLeft()
   m.hour = 12;
   m.floor = 1;
   m.left = 10.1;
-  CHECK(water_left::status(m, 12, defaultLine).verdict == OK, "above the default threshold");
+  CHECK(water_left::status(m, 12, defaultLine).verdict == msv4_soil::OK, "above the default threshold");
   m.left = 10;
   CHECK(water_left::status(m, 12, defaultLine).verdict == WATER_NOW, "default includes exactly 10 percent");
   Row r;
@@ -170,7 +170,7 @@ static void scenarioWaterLeft()
     if (t == 75) CHECK(m.alert == 75, "first hour at or below 20 percent");
   }
   CHECK(m.wet < 0, "drying is not a watering");
-  CHECK(water_left::status(m, 79, 5).verdict == OK, "lowering the line clears a premature alert");
+  CHECK(water_left::status(m, 79, 5).verdict == msv4_soil::OK, "lowering the line clears a premature alert");
   CHECK(water_left::status(m, 79, 20).verdict == WATER_NOW, "raising the line rechecks the current level");
   r.rsoil = 1000;
   hour(79);
@@ -339,7 +339,7 @@ static void scenarioWaterLeft()
 
 static void scenarioFirstDay()
 {
-  using namespace slope_rule;
+  using namespace msv4_soil;
   for (bool heat : {false, true}) {
     water_left::Memory m;
     Row r;
@@ -400,13 +400,13 @@ static void scenarioDrySoil()
     slopeAppendHour(s, t, slopeAggregate(&p, 1));
     slopeRunSlot(0, t+1, nullptr, 0);
     if (t >= 119 && t <= 240)
-      CHECK(!s.water.outside && s.answer.ready && s.verdict == slope_rule::OVERDUE, "dry soil at %d keeps its alert", t);
+      CHECK(!s.water.outside && s.answer.ready && s.verdict == msv4_soil::OVERDUE, "dry soil at %d keeps its alert", t);
     if (t == 125) {
       CHECK(slopeSaveSlot(s) && slopeLoadSlot(SENSOR, s), "restart just before the six-hour boundary");
       s.latestDisplayValid = true;
     }
   }
-  CHECK(s.answer.outOfSoil && !s.answer.ready && !slope_rule::has(s.water.floor), "real removal still clears the pot");
+  CHECK(s.answer.outOfSoil && !s.answer.ready && !msv4_soil::has(s.water.floor), "real removal still clears the pot");
 }
 
 static void scenarioLongTimer()
@@ -430,7 +430,7 @@ static void scenarioLongTimer()
     slopeAppendHour(s, t, slopeAggregate(&p, 1));
     if (t % 24 == 23) slopeRunSlot(0, t+1, nullptr, 0);
   }
-  CHECK(s.truncated && s.verdict == slope_rule::OVERDUE && s.answer.daysSinceLastWatering == 48,
+  CHECK(s.truncated && s.verdict == msv4_soil::OVERDUE && s.answer.daysSinceLastWatering == 48,
         "timer starts at insertion and outlives the hourly record");
   cardWaterDays[SENSOR] = 0;
   slopeRunSlot(0, end, nullptr, 0);
@@ -439,11 +439,11 @@ static void scenarioLongTimer()
   s.latestDisplayMoisture = 20000;
   cardWaterDays[SENSOR] = 40;
   slopeRunSlot(0, end, nullptr, 0);
-  CHECK(s.verdict == slope_rule::OVERDUE && s.answer.daysSinceLastWatering == 48,
+  CHECK(s.verdict == msv4_soil::OVERDUE && s.answer.daysSinceLastWatering == 48,
         "switching back must keep 48 elapsed days, got %.2f", s.answer.daysSinceLastWatering);
-  s.lastWateringHour = -1; // old file saved in soil mode without a timer origin
+  s.timerHour = -1; // a file from before 2026-12-25, saved in soil mode without a timer origin
   slopeRunSlot(0, end, nullptr, 0);
-  CHECK(s.verdict == slope_rule::OVERDUE && s.answer.daysSinceLastWatering == 48,
+  CHECK(s.verdict == msv4_soil::OVERDUE && s.answer.daysSinceLastWatering == 48,
         "recover insertion from a soil checkpoint older than the record");
   cardWaterDays[SENSOR] = 0;
   p.rsoilDeci = SLOPE_LOCAL_RSOIL_OPEN_DECIOHM;
@@ -452,7 +452,117 @@ static void scenarioLongTimer()
   p.moisture = 0;
   slopeAppendHour(s, end, slopeAggregate(&p, 1));
   slopeRunSlot(0, end+1, nullptr, 0);
-  CHECK(s.answer.outOfSoil && s.lastWateringHour < 0, "removal in soil mode clears the old timer");
+  CHECK(s.answer.outOfSoil && s.timerHour < 0, "removal in soil mode clears the old timer");
+}
+
+// Any watering restarts the days, and rain that keeps the soil soaked holds them full (maintainer, 2026-12-23).
+// Resistance dries 12 % a day here; the moisture number follows it.
+static void scenarioTimerWeather()
+{
+  fresh();
+  auto& s = slopeSlots[0];
+  slopeResetSlot(s, SENSOR);
+  s.storedCdAir = 15;
+  s.latestDisplayValid = true;
+  s.latestDisplayMoisture = 20000;
+  cardWaterDays[SENSOR] = 5;
+  int t = 0;
+  double r = 3000;
+  auto sampleOf = [](double ohm) {
+    SlopeSample p{};
+    p.parsed = p.tipValid = 1;
+    p.tipQuarterC = 80;
+    p.cdCenti = ohm > 0 ? 2500 : 1500;
+    p.cmDeci = ohm > 0 ? 300 : 0;
+    p.rsoilDeci = ohm > 0 ? (uint32_t)std::lround(ohm * 10) : SLOPE_LOCAL_RSOIL_OPEN_DECIOHM;
+    p.moisture = ohm > 0 ? (uint16_t)std::lround(10000 * std::log10(400000 / ohm)) : 0;
+    return p;
+  };
+  auto hour = [&](double ohm) {
+    const SlopeSample p = sampleOf(ohm);
+    slopeAppendHour(s, t++, slopeAggregate(&p, 1));
+    slopeRunSlot(0, t, nullptr, 0);
+  };
+  auto dry = [&](int hours) { for (int k = 0; k < hours; k++) hour(r *= std::exp(0.12 / 24)); };
+
+  dry(96);
+  CHECK(s.timerHour == 0 && std::fabs(s.answer.daysSinceLastWatering - 4) < 0.01, "timer: from the insertion, not hour %d", (int)s.timerHour);
+
+  r = 1500;
+  for (int k = 0; k < 72; k++) hour(r * (1 + 0.02 * std::sin(k)));  // rain for three days
+  CHECK(s.timerHour >= t - 3 && s.percent > 95, "timer: stays full through three days of rain (hour %d of %d)", (int)s.timerHour, t);
+  const int rained = t;
+  dry(72);
+  CHECK(s.timerHour >= rained - 1 && s.timerHour <= rained + 24, "timer: counts from the end of the rain, hour %d, not %d", rained, (int)s.timerHour);
+
+  const int held = s.timerHour;
+  for (int k = 0; k < 24; k++) hour(r * (1 - 0.06 * std::sin(k * 0.26)));  // a day of small ups and downs
+  CHECK(s.timerHour == held, "timer: a 6 %% wobble is no watering (hour %d)", (int)s.timerHour);
+
+  for (int k = 0; k < 12; k++) hour(r *= 0.98);                    // a drizzle: 21 % over 12 h
+  CHECK(s.timerHour >= t - 4 && s.water.wet < t - 100, "timer: a slow soak too light for the soil rule restarts it (hour %d of %d)", (int)s.timerHour, t);
+  dry(72);
+  hour(r *= 0.75);                                                  // a small watering in one hour
+  hour(r);
+  CHECK(s.timerHour >= t - 2, "timer: so does a small watering (hour %d of %d)", (int)s.timerHour, t);
+
+  dry(48);
+  const int before = s.timerHour;
+  for (int k = 0; k < 6; k++) hour(r * 1.6);                        // pushed or pulled: drier, not wetter
+  CHECK(s.timerHour == before, "timer: a drier step is no watering (hour %d)", (int)s.timerHour);
+  r *= 1.6;
+
+  // The hour in progress shows a watering at once and keeps nothing until it ends. Drier than after the last one, so only
+  // the soil rule can tell it from the three readings it takes to see a climb.
+  dry(120);
+  const int kept = s.timerHour;
+  const SlopeSample wet = sampleOf(r * 0.5);
+  slopeRunSlot(0, t, &wet, 1);
+  CHECK(s.answer.daysSinceLastWatering == 0 && s.percent == 100 && s.timerHour == kept, "timer: a watering shows at once, on a copy");
+  slopeRunSlot(0, t, nullptr, 0);
+  CHECK(s.answer.daysSinceLastWatering * 24 == t - kept, "timer: and is gone again if the hour was dry");
+
+  // A card switched to the soil rule and back keeps counting, with a watering in between.
+  cardWaterDays[SENSOR] = 0;
+  r = 1500;
+  hour(r);
+  const int poured = t - 1;
+  dry(96);
+  CHECK(slopeSaveSlot(s) && slopeLoadSlot(SENSOR, s), "timer: saved in soil mode");
+  s.latestDisplayValid = true;
+  s.latestDisplayMoisture = 20000;
+  cardWaterDays[SENSOR] = 5;
+  slopeRunSlot(0, t, nullptr, 0);
+  CHECK(s.timerHour >= poured && s.timerHour <= poured + 24, "timer: counted the watering while the soil rule was on (hour %d, not %d)", (int)s.timerHour, poured);
+
+  // Out of the soil, then into another pot.
+  hour(0);
+  CHECK(s.answer.outOfSoil && s.timerHour < 0, "timer: NOT IN SOIL ends the count");
+  for (int k = 0; k < 5; k++) hour(0);
+  r = 6000;
+  dry(30);
+  CHECK(s.timerHour == t - 30 && !s.answer.outOfSoil, "timer: a new pot starts at zero, hour %d, not %d", t - 30, (int)s.timerHour);
+}
+
+// The dry/wet pair a hosted page or an older reader turns back into a percent must land on the same verdict.
+static void scenarioBounds()
+{
+  using namespace msv4_soil;
+  int wrong = 0, none = 0;
+  for (double percent : {OVERDUE_PERCENT, WATER_NOW_PERCENT, 1.0, 9.6, 10.0, 47.3, 99.5, 100.0})
+    for (int reading = 100; reading <= 65400; reading += 100)
+    {
+      Status st;
+      st.ready = true;
+      st.percent = percent;
+      st.verdict = percent == OVERDUE_PERCENT ? OVERDUE : percent == WATER_NOW_PERCENT ? WATER_NOW : msv4_soil::OK;
+      int32_t dry = 0, wet = 0;
+      if (!slopeBounds(st, reading, dry, wet)) { none++; continue; }
+      const double shown = (double)(reading - dry) * 100 / (wet - dry);
+      if (std::fabs(shown - percent) > 1.1 || dry < 0 || wet > 65535 ||
+          (shown <= -21 ? OVERDUE : shown < 0 ? WATER_NOW : msv4_soil::OK) != st.verdict) wrong++;
+    }
+  CHECK(wrong == 0 && none == 0, "bounds: %d wrong, %d without", wrong, none);
 }
 
 static void scenarioPotSwap()
@@ -464,7 +574,7 @@ static void scenarioPotSwap()
   slopeLocalTick();
   const auto before = slot()->water.floor;
   const auto air = slot()->storedCdAir;
-  CHECK(slope_rule::has(before) && air > 0, "old pot learned");
+  CHECK(msv4_soil::has(before) && air > 0, "old pot learned");
   w = 1.0;
   step(false);  // moved with no reading in air
   CHECK(slot()->water.floor == before, "a move alone has no reliable signal");
@@ -474,10 +584,10 @@ static void scenarioPotSwap()
   sensorDataDirty = false;
   slopeLocalTick(); // same instant, deliberately before the next 10-minute evaluation
   CHECK(sensorDataDirty && slot()->savedResetAt == at && slot()->count == 0 && slot()->sampleCount == 0 &&
-        !slot()->answer.ready && !slope_rule::has(slot()->water.floor), "save the latest reset immediately");
+        !slot()->answer.ready && !msv4_soil::has(slot()->water.floor), "save the latest reset immediately");
   restart(0);
   CHECK(slot()->savedResetAt == at && slot()->storedCdAir == air && slot()->count == 0 &&
-        !slope_rule::has(slot()->water.floor), "reset survives reboot, preserving the air reference");
+        !msv4_soil::has(slot()->water.floor), "reset survives reboot, preserving the air reference");
   for (int k = 0; k < 24 * 6; ++k) step(false);
   CHECK(slot()->answer.ready && slot()->water.floor != before, "new pot learns independently");
 }
@@ -502,7 +612,7 @@ static void scenarioFiftyDays()
   // 6 h powered in air, then into the soil just watered.
   for (int k = 0; k < 36; k++) step(true);
   w = 0.95;
-  bool sawWaterNow = false, sawOverdue = false, sawNoAir = false;
+  bool sawWaterNow = false, sawOverdue = false;
   int notOverdueAfter = 0; // answers that left OVERDUE with no watering since
   const int waterDays[] = {3, 10, 17};
   int nextWater = 0;
@@ -518,9 +628,8 @@ static void scenarioFiftyDays()
     const SlopeSlot* sl = slot();
     if (sl && sl->hasAnswer)
     {
-      if (sl->reason == slope_rule::REASON_NO_AIR) sawNoAir = true;
-      if (sl->answer.ready && sl->verdict == slope_rule::WATER_NOW) sawWaterNow = true;
-      const bool overdue = sl->answer.ready && sl->verdict == slope_rule::OVERDUE;
+      if (sl->answer.ready && sl->verdict == msv4_soil::WATER_NOW) sawWaterNow = true;
+      const bool overdue = sl->answer.ready && sl->verdict == msv4_soil::OVERDUE;
       if (sawOverdue && !overdue) notOverdueAfter++;
       if (overdue) sawOverdue = true;
     }
@@ -535,12 +644,11 @@ static void scenarioFiftyDays()
   const SlopeSlot* sl = slot();
   CHECK(sl != nullptr, "the probe has a slot");
   CHECK(sl->truncated, "50 days rolled the record past its 30-day window");
-  CHECK(!sawNoAir, "never 'no air reference' (the air hours rolled out of the window on day ~30)");
   CHECK(sawWaterNow, "WATER NOW after the waterings stopped");
   CHECK(sawOverdue, "OVERDUE 48 h later");
   CHECK(notOverdueAfter == 0, "OVERDUE throughout once reached (%d ten-minute answers were not; the last "
         "watering's lead-in hours leave the record on day 47)", notOverdueAfter);
-  CHECK(sl->answer.ready && sl->verdict == slope_rule::OVERDUE, "still OVERDUE on day 50 (last watering day 17 left the record on day 47), not %s", verdictName());
+  CHECK(sl->answer.ready && sl->verdict == msv4_soil::OVERDUE, "still OVERDUE on day 50 (last watering day 17 left the record on day 47), not %s", verdictName());
   CHECK(std::fabs(sl->cdAirUsed - 13.50) < 0.01, "air Cd is the probe's 13.50 pF, not %.3f", sl->cdAirUsed);
   CHECK(std::fabs(sl->storedCdAir - 13.50) < 0.01 && sl->cdAirLearned, "the learned air Cd is kept (%.3f)", sl->storedCdAir);
 
@@ -559,13 +667,13 @@ static void scenarioFiftyDays()
   CHECK(std::llabs(slopeClockOutageMs - 2LL * 3600000LL) < 15LL * 60000LL,
         "time off measured as %lld min, not ~120", (long long)(slopeClockOutageMs / 60000));
   CHECK(sl->firstHour + sl->count - 1 >= lastHourBefore + 3, "hours continue after the time off");
-  CHECK(sl->answer.ready && sl->verdict == slope_rule::OVERDUE, "OVERDUE again after the restart, not %s", verdictName());
+  CHECK(sl->answer.ready && sl->verdict == msv4_soil::OVERDUE, "OVERDUE again after the restart, not %s", verdictName());
 
   // Watering after the restart starts a new cycle (100 %, not an alert).
   w = 1.0;
   for (int k = 0; k < 6 * 30; k++) step(false);
   sl = slot();
-  CHECK(sl->answer.ready && sl->verdict == slope_rule::OK, "a watering after the restart reads OK, not %s", verdictName());
+  CHECK(sl->answer.ready && sl->verdict == msv4_soil::OK, "a watering after the restart reads OK, not %s", verdictName());
 
   // A value from the cloud replaces the learned one, and is kept as the cloud's: first the same number
   // (the cloud's auto value usually is), then a different one.
@@ -600,6 +708,8 @@ static const Scenario SCENARIOS[] = {
   {"kept-time", scenarioKeptTime},
   {"water-timer", scenarioWaterTimer},
   {"long-timer", scenarioLongTimer},
+  {"timer-weather", scenarioTimerWeather},
+  {"bounds", scenarioBounds},
   {"wet-pot", scenarioWetPot},
   {"alert-outlives-record", scenarioAlertOutlivesRecord},
   {"restart-after-watering", scenarioRestartAfterWatering},
@@ -628,26 +738,6 @@ int main(int argc, char** argv)
   return failures ? 1 : 0;
 }
 
-// The rule's own answer on the receiver's record right now (what slopeRunSlot() feeds it), with none
-// of the receiver's overrides.
-static slope_rule::Status ruleOwn()
-{
-  const SlopeSlot& sl = *slot();
-  slope_rule::Vec<slope_rule::Row> rows;
-  for (uint16_t k = 0; k < sl.count; k++)
-    if (sl.rows[k].n) rows.push_back(slopeRowOf(sl.firstHour + k, sl.rows[k]));
-  const int32_t nowHour = slopeHourOf(slopeLocalMsAt(slopeUptimeMs()));
-  if (sl.sampleCount) rows.push_back(slopeRowOf(nowHour, slopeAggregate(sl.samples, sl.sampleCount)));
-  return slope_rule::slopeStatus(rows, sl.storedCdAir > 0 ? (double)sl.storedCdAir : slope_rule::NA, (double)nowHour);
-}
-
-static bool sameAsRule()
-{
-  const slope_rule::Status st = ruleOwn();
-  const SlopeSlot& sl = *slot();
-  return sl.reason == st.reason && (!st.ready || sl.verdict == st.verdict);
-}
-
 // 6 h in air, then soil watered on days 3, 10 and 17, until `days`. Called again with a later `days`,
 // it carries on from where it stopped (insertion only the first time).
 static int plantNextWater = -1;
@@ -668,30 +758,32 @@ static void plantAndRun(double days)
   }
 }
 
-// Review 2026-12-08: 35 days, the probe silent 100 h (receiver on), then 12 h back. The rule starts a
-// new period after a long absence and says "waiting for a watering" (the cloud says the same); the
-// receiver's OVERDUE override used to reach back to the watering before the silence.
+// Review 2026-12-08: 35 days, the probe silent 100 h (receiver on), then 12 h back. It may be another pot: the receiver
+// says nothing until the next watering, and used to say OVERDUE from the watering before the silence.
 static void scenarioSilence()
 {
   fresh();
   plantAndRun(35);
-  CHECK(slot()->answer.ready && slot()->verdict == slope_rule::OVERDUE, "silence: OVERDUE on day 35 before it, not %s", verdictName());
+  CHECK(slot()->answer.ready && slot()->verdict == msv4_soil::OVERDUE, "silence: OVERDUE on day 35 before it, not %s", verdictName());
   for (int k = 0; k < 600; k++) step(false, true, false); // 100 h unheard
   for (int k = 0; k < 72; k++) step(false);               // 12 h heard again
   const SlopeSlot* sl = slot();
-  CHECK(!(sl->answer.ready && sl->verdict == slope_rule::OVERDUE),
+  CHECK(!(sl->answer.ready && sl->verdict == msv4_soil::OVERDUE),
         "silence: no OVERDUE from a watering before a 100 h silence (got %s)", verdictName());
-  CHECK(sl->reason == slope_rule::REASON_WAITING, "silence: the rule's own 'waiting for a watering', not %s", verdictName());
-  // From here to two weeks on, with waterings, the receiver says exactly what the rule says.
-  int differ = 0;
+  CHECK(!sl->answer.ready && sl->reason == msv4_soil::REASON_LEARNING, "silence: waits for a watering, not %s", verdictName());
+  const int32_t back = slot()->timerHour;
+  CHECK(back >= (35 * 24 + 99) && back <= (35 * 24 + 101), "silence: the timer counts from the return, not hour %d", (int)back);
+  // From here to two weeks on, watered every 4 days: silent until the first, then never an alert.
+  int early = 0, late = 0;
   for (int k = 0; k < 6 * 24 * 14; k++)
   {
-    if (k % (6 * 24 * 4) == 6 * 24) w = 1.0; // a watering every 4 days
+    if (k % (6 * 24 * 4) == 6 * 24) w = 1.0;
     step(false);
-    if (k % 6 == 5 && !sameAsRule()) differ++;
+    if (k < 6 * 24) early += slot()->answer.ready;
+    else if (k >= 6 * 24 + 12) late += !(slot()->answer.ready && slot()->verdict == msv4_soil::OK);
   }
-  CHECK(differ == 0, "silence: the receiver's answer is the rule's own for 2 weeks after (%d hours differ)", differ);
-  CHECK(slot()->answer.ready, "silence: and the rule is answering again by then (%s)", verdictName());
+  CHECK(early == 0, "silence: no advice before the next watering (%d answers)", early);
+  CHECK(late == 0, "silence: OK from that watering on (%d answers were not)", late);
 }
 
 // 2026-12-23 (maintainer): a slow pot that still holds water is never told to water, not at 14 days and not once
@@ -707,7 +799,7 @@ static void scenarioWetPot()
   {
     if (std::fabs(realHours - 3 * 24.0) < 0.05) w = 1.0;
     step(false);
-    if (slot()->answer.ready && slot()->verdict != slope_rule::OK) alerts++;
+    if (slot()->answer.ready && slot()->verdict != msv4_soil::OK) alerts++;
   }
   CHECK(slot()->truncated, "wet pot: the watering has left the record");
   CHECK(alerts == 0, "wet pot: never WATER NOW or OVERDUE in 48 days (%d answers were)", alerts);
@@ -721,25 +813,21 @@ static void scenarioAlertOutlivesRecord()
   for (int k = 0; k < 36; k++) step(true);
   w = 1.0;
   while (realHours < 25 * 24) step(false);
-  CHECK(slot()->verdict == slope_rule::OVERDUE && slot()->lastWateringHour < 0, "alert kept: OVERDUE on day 25 with no watering seen, not %s", verdictName());
-  const int32_t started = slot()->alertHour;
+  CHECK(slot()->verdict == msv4_soil::OVERDUE && slot()->water.wet < 0, "alert kept: OVERDUE on day 25 with no watering seen, not %s", verdictName());
+  const int32_t started = slot()->water.alert;
   CHECK(started > 0, "alert kept: its first hour is known");
-  int lost = 0, paused = 0;
+  int lost = 0;
   for (int k = 0; k < 6 * 24 * 20; k++)
   {
     step(false);
-    // The rule itself pauses for a few readings after the restart's hour away; the alert must come back unchanged.
-    const bool pausedAfterRestart = ruleOwn().reason == slope_rule::REASON_PAUSED_RETURN && k - 6 * 24 * 14 <= 12;
-    if (pausedAfterRestart) paused++;
-    else if (!(slot()->answer.ready && slot()->verdict == slope_rule::OVERDUE)) lost++;
+    if (!(slot()->answer.ready && slot()->verdict == msv4_soil::OVERDUE)) lost++;
     if (k == 6 * 24 * 14) { restart(1.0); for (int j = 0; j < 12; j++) step(false); }
   }
   CHECK(slot()->truncated && lost == 0, "alert kept: OVERDUE to day 45 (%d answers were not)", lost);
-  CHECK(paused <= 6, "alert kept: the pause after the restart is under an hour more (%d answers)", paused);
-  CHECK(slot()->alertHour == started, "alert kept: from hour %d, now %d", (int)started, (int)slot()->alertHour);
+  CHECK(slot()->water.alert == started, "alert kept: from hour %d, now %d", (int)started, (int)slot()->water.alert);
   w = 1.0;
   for (int k = 0; k < 6 * 30; k++) step(false);
-  CHECK(slot()->answer.ready && slot()->verdict == slope_rule::OK && slot()->alertHour < 0, "alert kept: a watering ends it (%s)", verdictName());
+  CHECK(slot()->answer.ready && slot()->verdict == msv4_soil::OK && slot()->water.alert < 0, "alert kept: a watering ends it (%s)", verdictName());
 }
 
 // 2026-12-23: the main receiver was flashed 2 h after the Hoya was watered, which lost the hour after the watering
@@ -753,12 +841,12 @@ static void scenarioRestartAfterWatering()
     w = 1.0;
     // At the 10% default the simulated pot still reads OK on day 12.
     while (realHours < 14 * 24) step(false);
-    CHECK(slot()->answer.ready && slot()->verdict != slope_rule::OK, "restart after watering: dry on day 14, not %s", verdictName());
+    CHECK(slot()->answer.ready && slot()->verdict != msv4_soil::OK, "restart after watering: dry on day 14, not %s", verdictName());
     w = 1.0;
     for (int k = 0; k < minutes / 10; k++) step(false);
     restart(0.05);
     for (int k = 0; k < 6 * 12; k++) step(false);
-    CHECK(slot()->answer.ready && slot()->verdict == slope_rule::OK, "restart %d min after the watering: OK 12 h later, not %s",
+    CHECK(slot()->answer.ready && slot()->verdict == msv4_soil::OK, "restart %d min after the watering: OK 12 h later, not %s",
           minutes, verdictName());
   }
 }
@@ -772,32 +860,32 @@ static void scenarioWateringShowsAtOnce()
   for (int k = 0; k < 36; k++) step(true);
   w = 1.0;
   while (realHours < 25 * 24) step(false);
-  const int32_t started = slot()->alertHour;
-  const int32_t watered = slot()->lastWateringHour;
-  CHECK(slot()->verdict == slope_rule::OVERDUE && started > 0, "shows at once: OVERDUE first, not %s", verdictName());
+  const int32_t started = slot()->water.alert;
+  const int32_t watered = slot()->timerHour;
+  CHECK(slot()->verdict == msv4_soil::OVERDUE && started > 0, "shows at once: OVERDUE first, not %s", verdictName());
   auto toHourStart = [] { do step(false); while (slot()->sampleCount != 1); };
 
   toHourStart();
   const double dry = w;
   w = 1.0;
   bool shown = false;
-  for (int k = 0; k < 2; k++) { step(false); if (slot()->answer.ready && slot()->verdict == slope_rule::OK) shown = true; }
+  for (int k = 0; k < 2; k++) { step(false); if (slot()->answer.ready && slot()->verdict == msv4_soil::OK) shown = true; }
   CHECK(shown, "shows at once: wet readings read OK within 20 min, not %s", verdictName());
-  CHECK(slot()->alertHour == started && slot()->lastWateringHour == watered, "shows at once: nothing stored before the hour ends");
+  CHECK(slot()->water.alert == started && slot()->timerHour == watered, "shows at once: nothing stored before the hour ends");
   w = dry;
   for (int k = 0; k < 18; k++) step(false);
-  CHECK(slot()->verdict == slope_rule::OVERDUE && slot()->alertHour == started && slot()->lastWateringHour == watered,
-        "shows at once: a glitch leaves the alert as it was (%s, from hour %d not %d)", verdictName(), (int)slot()->alertHour, (int)started);
+  CHECK(slot()->verdict == msv4_soil::OVERDUE && slot()->water.alert == started && slot()->timerHour == watered,
+        "shows at once: a glitch leaves the alert as it was (%s, from hour %d not %d)", verdictName(), (int)slot()->water.alert, (int)started);
 
   for (int k = 0; k < 6 * 12; k++) step(false);
   toHourStart();
   w = 1.0;
   int until = 0;
-  while (until < 12 && !(slot()->answer.ready && slot()->verdict == slope_rule::OK)) { step(false); until++; }
+  while (until < 12 && !(slot()->answer.ready && slot()->verdict == msv4_soil::OK)) { step(false); until++; }
   CHECK(until <= 4, "shows at once: OK %d min after the watering", until * 10);
   int lost = 0;
-  for (int k = 0; k < 6 * 30; k++) { step(false); if (!(slot()->answer.ready && slot()->verdict == slope_rule::OK)) lost++; }
-  CHECK(lost == 0 && slot()->alertHour < 0 && slot()->lastWateringHour > watered, "shows at once: and it stays (%d answers were not OK)", lost);
+  for (int k = 0; k < 6 * 30; k++) { step(false); if (!(slot()->answer.ready && slot()->verdict == msv4_soil::OK)) lost++; }
+  CHECK(lost == 0 && slot()->water.alert < 0 && slot()->timerHour > watered, "shows at once: and it stays (%d answers were not OK)", lost);
 }
 
 // Review 2026-12-08: 3 air hours at 13 pF then 7 at 15 pF. The rule's air reference is the median of
@@ -864,9 +952,9 @@ static void scenarioDefaultAir()
   w = 0.95;
   for (int k = 0; k < 6 * 6; k++) step(false); // 6 h, in soil from the first reading
   const SlopeSlot* sl = slot();
-  CHECK(sl != nullptr && sl->hasAnswer && sl->reason != slope_rule::REASON_NO_AIR, "default air: not 'no air reference' (%s)", verdictName());
-  CHECK(sl != nullptr && sl->cdAirDefault && std::fabs(sl->cdAirUsed - slope_rule::DEFAULT_AIR_CD_PF) < 1e-4,
-        "default air: uses the global %.4f pF (used %.4f)", slope_rule::DEFAULT_AIR_CD_PF, sl ? sl->cdAirUsed : NAN);
+  CHECK(sl != nullptr && sl->hasAnswer, "default air: an answer without one of its own (%s)", verdictName());
+  CHECK(sl != nullptr && sl->cdAirDefault && std::fabs(sl->cdAirUsed - msv4_soil::DEFAULT_AIR_CD_PF) < 1e-4,
+        "default air: uses the global %.4f pF (used %.4f)", msv4_soil::DEFAULT_AIR_CD_PF, sl ? sl->cdAirUsed : NAN);
   CHECK(sl != nullptr && !(sl->storedCdAir > 0) && !sl->cdAirLearned, "default air: never kept as the probe's own");
   restart(0.2);
   for (int k = 0; k < 6; k++) step(false);
@@ -979,49 +1067,49 @@ static void scenarioWaterTimer()
   fresh();
   cardWaterDays[SENSOR] = 5;
   plantAndRun(2.5);
-  CHECK(slot()->answer.ready && slot()->verdict == slope_rule::OK && slot()->answer.daysSinceLastWatering > 2.0f,
+  CHECK(slot()->answer.ready && slot()->verdict == msv4_soil::OK && slot()->answer.daysSinceLastWatering > 2.0f,
         "timer: counts from the insertion before the first watering, not %s (%.2f d)", verdictName(),
         slot()->answer.daysSinceLastWatering);
   plantAndRun(4);
   const SlopeSlot* sl = slot();
-  CHECK(sl->answer.ready && sl->verdict == slope_rule::OK, "timer: OK the day after the watering, not %s", verdictName());
+  CHECK(sl->answer.ready && sl->verdict == msv4_soil::OK, "timer: OK the day after the watering, not %s", verdictName());
   CHECK(std::fabs(sl->answer.daysSinceLastWatering - 1.0f) < 0.1f, "timer: watered %.2f days ago, not ~1", sl->answer.daysSinceLastWatering);
   CHECK(std::fabs(sl->percent - 80.0f) < 2.5f, "timer: 4 of 5 days left reads ~80 %%, not %.1f", sl->percent);
   plantAndRun(7.9);
-  CHECK(slot()->answer.ready && slot()->verdict == slope_rule::OK, "timer: still OK at 4.9 days, not %s", verdictName());
+  CHECK(slot()->answer.ready && slot()->verdict == msv4_soil::OK, "timer: still OK at 4.9 days, not %s", verdictName());
   plantAndRun(8.1);
-  CHECK(slot()->answer.ready && slot()->verdict == slope_rule::WATER_NOW, "timer: WATER NOW at 5.1 days, not %s", verdictName());
+  CHECK(slot()->answer.ready && slot()->verdict == msv4_soil::WATER_NOW, "timer: WATER NOW at 5.1 days, not %s", verdictName());
   plantAndRun(11);
-  CHECK(slot()->answer.ready && slot()->verdict == slope_rule::OK, "timer: the day-10 watering restarts it, not %s", verdictName());
+  CHECK(slot()->answer.ready && slot()->verdict == msv4_soil::OK, "timer: the day-10 watering restarts it, not %s", verdictName());
   plantAndRun(23.9);
-  CHECK(slot()->answer.ready && slot()->verdict == slope_rule::WATER_NOW, "timer: WATER NOW 6.9 days after day 17, not %s", verdictName());
+  CHECK(slot()->answer.ready && slot()->verdict == msv4_soil::WATER_NOW, "timer: WATER NOW 6.9 days after day 17, not %s", verdictName());
   plantAndRun(24.1);
-  CHECK(slot()->answer.ready && slot()->verdict == slope_rule::OVERDUE, "timer: OVERDUE 7.1 days after day 17, not %s", verdictName());
+  CHECK(slot()->answer.ready && slot()->verdict == msv4_soil::OVERDUE, "timer: OVERDUE 7.1 days after day 17, not %s", verdictName());
   int notOverdue = 0;
   int soilAlert = -1;
   while (realHours < 50 * 24)
   {
     step(false);
     if (soilAlert < 0) soilAlert = slot()->water.alert;
-    if (!(slot()->answer.ready && slot()->verdict == slope_rule::OVERDUE)) notOverdue++;
+    if (!(slot()->answer.ready && slot()->verdict == msv4_soil::OVERDUE)) notOverdue++;
   }
   CHECK(slot()->truncated, "timer: the record rolled past 30 days");
   CHECK(notOverdue == 0, "timer: OVERDUE through day 50 (%d ten-minute answers were not)", notOverdue);
   CHECK(std::fabs(slot()->answer.daysSinceLastWatering - 33.0f) < 0.2f, "timer: watered %.2f days ago on day 50, not ~33",
         slot()->answer.daysSinceLastWatering);
-  // Off again: the slope rule's own alert for the day-17 watering, which has left the record, is still standing.
+  // Off again: the soil rule's own alert for the day-17 watering, which has left the record, is still standing.
   cardWaterDays[SENSOR] = 0;
   for (int k = 0; k < 12; k++) step(false);
-  CHECK(slot()->answer.ready && slot()->verdict == slope_rule::OVERDUE, "timer off: the rule's standing alert, not %s", verdictName());
+  CHECK(slot()->answer.ready && slot()->verdict == msv4_soil::OVERDUE, "timer off: the rule's standing alert, not %s", verdictName());
   CHECK(soilAlert > 17 * 24 && slot()->water.alert == soilAlert, "timer off: original soil alert hour was preserved");
   // Two delayed resets both predate the first retained row. Only the
   // second postdates the watering on day 17.
   tellTime(0);
-  const int32_t origin = slot()->lastWateringHour;
+  const int32_t origin = slot()->timerHour;
   slopeRequestReset(SENSOR, (uint32_t)(EPOCH_MS / 1000 + 16 * 86400));
   slopeLocalTick();
-  CHECK(origin >= 17 * 24 && slot()->lastWateringHour == origin, "older reset keeps the day-17 timer");
+  CHECK(origin >= 17 * 24 && slot()->timerHour == origin, "older reset keeps the day-17 timer");
   slopeRequestReset(SENSOR, (uint32_t)(EPOCH_MS / 1000 + 19 * 86400));
   slopeLocalTick();
-  CHECK(slot()->lastWateringHour < 0, "newer reset clears the timer even after the watering left the record");
+  CHECK(slot()->timerHour == slot()->firstHour, "newer reset drops the day-17 watering, which left the record: hour %d", (int)slot()->timerHour);
 }
