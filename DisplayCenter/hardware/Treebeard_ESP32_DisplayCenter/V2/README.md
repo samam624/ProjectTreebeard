@@ -140,6 +140,10 @@ board edge in the USB photo is about 1.6 mm. Against that reference:
 - `MSV3_display_pcb_alignment_check.step`: front cover + as-built PCB stack
 - `MSV3_display_asbuilt_pcb_reference.step`
 - `MSV3_display_front_bezel_reference.step`: untouched legacy bezel
+
+The fit-check assembly, the alignment check and the as-built PCB reference (about 25 MiB each) are not in Git.
+The [generator](#regeneration) writes them, and the validator needs them.
+
 - `design_report.json` (includes the per-hole screw plan) and
   `validation_report.json`
 

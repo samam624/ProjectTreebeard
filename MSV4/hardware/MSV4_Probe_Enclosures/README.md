@@ -83,7 +83,8 @@ objects. See `PRINTING.md` before printing.
 
 `output/reference/` holds everything else: the STEP bodies and assemblies, the
 fit-check assemblies, the design and validation reports, and the optional TPU
-gasket.
+gasket. The five fit-check assemblies (13 to 14 MiB each) are not in Git: the
+[generator](#regeneration-and-verification) writes them.
 
 ## Recommended development workflow
 
@@ -228,9 +229,10 @@ inserts listed above for the articulated mount.
 
 ## Regeneration and verification
 
-From this directory:
+From this directory (the first line is needed once):
 
 ```powershell
+npm.cmd install --prefix ..\..\..\MSV3\hardware\MSV3_Probe_PCB_Enclosure\tools\node
 node design/generate_enclosures.mjs
 node tools/validate_enclosures.mjs
 ```
@@ -240,7 +242,7 @@ fastener openings, arm sweep, assembly overlap, and that every object in each
 print file is a watertight mesh sitting on the bed. The current report is
 `output/reference/MSV4_enclosure_validation_report.json`.
 
-If native Fusion archives are desired later, run
+If native Fusion archives are desired later, run the generator first, then
 `fusion/MSV4_Enclosure_Assemblies/MSV4_Enclosure_Assemblies.py` from Fusion's
 Utilities > Scripts and Add-Ins dialog. It imports the checked STEP assemblies
 and writes F3D plus Fusion-translated STEP files to

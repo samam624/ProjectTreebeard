@@ -56,3 +56,11 @@ docs/paper/build/
 # Bambu/Orca slicer CLI status file, written to the working directory on every slice.
 /result.json
 
+# Fit-check and reference CAD assemblies, 13 to 37 MiB each. The enclosure generators write them; each enclosure
+# README says how.
+/MSV3/hardware/MSV3_Probe_PCB_Enclosure/output/m2_blended_side_closure/MSV3_brain_enclosure_fit_check_M2_blended_side.step
+/MSV4/hardware/MSV4_Probe_Enclosures/output/reference/*_fit_check.step
+/MSV4/hardware/MSV4_Probe_Enclosures/output/reference/*_fit_check_open.step
+/DisplayCenter/hardware/Treebeard_ESP32_DisplayCenter/V2/output/MSV3_display_fit_check_assembly.step
+/DisplayCenter/hardware/Treebeard_ESP32_DisplayCenter/V2/output/MSV3_display_asbuilt_pcb_reference.step
+/DisplayCenter/hardware/Treebeard_ESP32_DisplayCenter/V2/output/MSV3_display_pcb_alignment_check.step

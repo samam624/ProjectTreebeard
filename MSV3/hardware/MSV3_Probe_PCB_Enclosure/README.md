@@ -100,7 +100,7 @@ The files are under `output/m2_blended_side_closure`:
 - `MSV3_brain_enclosure_assembly_M2_blended_side.step` - all five mechanical
   bodies, without the PCB
 - `MSV3_brain_enclosure_fit_check_M2_blended_side.step` - all five mechanical
-  bodies plus the complete PCB reference
+  bodies plus the complete PCB reference (37 MiB, not in Git: rebuild it with the commands below)
 - `MSV3_brain_enclosure_base_M2_blended_side_inserts.step` and
   `MSV3_brain_enclosure_lid_M2_blended_side_countersunk.step` - individual
   editable bodies
@@ -140,11 +140,12 @@ are expected. Enable elephant-foot compensation or lightly deburr the four
 bed-facing countersinks after printing. Use four perimeters around the blended
 bosses and do not overtighten the M2 screws.
 
-Regenerate and validate this variant from the repository root:
+Regenerate and validate this variant from the repository root. The generators need the packages from
+[Regenerating and validating](#regenerating-and-validating) once:
 
 ```powershell
-node hardware\MSV3_Probe_PCB_Enclosure\design\add_m2_case_screws.mjs
-node hardware\MSV3_Probe_PCB_Enclosure\tools\validate_m2_screw_closure.mjs
+node MSV3\hardware\MSV3_Probe_PCB_Enclosure\design\add_m2_case_screws.mjs
+node MSV3\hardware\MSV3_Probe_PCB_Enclosure\tools\validate_m2_screw_closure.mjs
 ```
 
 ## Native Fusion 360 generator
@@ -186,14 +187,14 @@ printed assembly before outdoor deployment.
 Install the local geometry dependencies if needed:
 
 ```powershell
-npm.cmd install --prefix hardware\MSV3_Probe_PCB_Enclosure\tools\node
+npm.cmd install --prefix MSV3\hardware\MSV3_Probe_PCB_Enclosure\tools\node
 ```
 
 Generate and validate from the repository root:
 
 ```powershell
-node hardware\MSV3_Probe_PCB_Enclosure\design\generate_enclosure.mjs
-node hardware\MSV3_Probe_PCB_Enclosure\tools\validate_enclosure.js
+node MSV3\hardware\MSV3_Probe_PCB_Enclosure\design\generate_enclosure.mjs
+node MSV3\hardware\MSV3_Probe_PCB_Enclosure\tools\validate_enclosure.js
 ```
 
 The current validation passes all STEP/STL import, print-bed, PCB clearance,

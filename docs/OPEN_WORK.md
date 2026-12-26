@@ -8,9 +8,8 @@ runs, read [fleet.json](../MSV3/fleet.json), not this file.
 
 ## Order
 
-1. Finish the file moves: two deletions wait for an OK (M).
-2. Small fixes (F).
-3. Larger changes, after the parents' unit has run for a while (R).
+1. Small fixes (F).
+2. Larger changes, after the parents' unit has run for a while (R).
 
 The parents have had their receiver since 2026-12-25. It is not set up yet and is treated as working until then (H).
 
@@ -29,13 +28,6 @@ Several sessions share this checkout. Before moving a file, check that nobody ha
 | ID | What | Where | Done when |
 | --- | --- | --- | --- |
 | F5 | Stripes roll across the older receiver's dimmed screen, still there on 2026-12-25. The parents' unit has the same R8 value on paper and was clean at 10 %, so suspect this unit's power supply or its own parts first | [Earlier tests](../DisplayCenter/docs/DISPLAY_TOUCH_BRIGHTNESS_IMPLEMENTATION.md). Next: run it from the other receiver's supply and cable | No stripes at 10 %. Then remove the temporary `/backlight-probe` and `/backlight-test` pages |
-
-### M. File moves
-
-| ID | Move | Watch for |
-| --- | --- | --- |
-| M5 | The nine largest CAD exports out of Git: fit-check and reference assemblies of 13 to 37 MiB each, 179 of the repo's 440 MiB. All nine are under `output/` folders | Tested 2026-12-25: the three generators rebuild all nine with the same geometry in under half a minute; only the order of the colour records changes. They need `npm install` in `MSV3/hardware/MSV3_Probe_PCB_Enclosure/tools/node`. Waiting for the maintainer's OK to delete. In the same commit: ignore the nine files, and say how to rebuild them in the three READMEs, because the validators and the MSV4 Fusion script read them. This shrinks the checkout, not the Git history |
-| M6 + | Delete `DisplayCenter/esp32_plant_sprite_pack/` (44 files), which no other file mentions | Compared 2026-12-25: its four GIFs are the ones in `assets/plant_gifs/`, and its full-size PNG frames match those GIFs pixel for pixel. The rest is the old half-size sprite header, its previews and an example sketch, replaced by `generate_plant_sprites.py`. Waiting for the maintainer's OK to delete |
 
 ### R. Larger changes
 
@@ -149,6 +141,8 @@ hardware, a signing key or a live cloud account and should stay manual.
 
 ## Done
 
+- 2026-12-25: nine rebuildable fit-check STEP files (179 MiB) and the unused `DisplayCenter/esp32_plant_sprite_pack/` are out of Git. The
+  enclosure READMEs say how to rebuild the STEP files; both are still in the Git history.
 - 2026-12-25: `MSV4/scripts/` split into `scripts/` (8 files), `tests/` (12) and `research/` (95, plus the shared spectrum fit).
   What is where: [MSV4/research/README.md](../MSV4/research/README.md). Every script ran before and after the move with the same result.
 - 2026-12-25: the Dugtrio and signal-to-noise scripts run on current data. The Dugtrio ones stop at the last weighing with all three
