@@ -11,6 +11,9 @@
 *.yml text eol=lf
 *.yaml text eol=lf
 
+# Text taken from datasheet PDFs: kept byte for byte, stray spaces and Windows line endings included.
+*_extracted.txt -text -whitespace
+
 # Fabrication, firmware and captured-data artifacts are binary.
 *.3mf binary
 *.bin binary
