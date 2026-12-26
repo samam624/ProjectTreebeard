@@ -3,7 +3,9 @@
     python MSV4/research/moisture/msv4_dugtrio_channels_vs_scale.py
 
 Writes data/sensor_logs/latest/dugtrio_channels_vs_scale.png. Refresh the caches for sensors 10, 11, 12 first.
-Weighings come from MSV3/fleet.json (msv4_boards.slope_depth_test.pot_weights.weighings).
+Weighings come from MSV3/fleet.json (msv4_boards.slope_depth_test.pot_weights.weighings). Only those with all three
+probes in are used, and the plot ends at the last one: board 2 came out on 12-25, and a weighing without it
+("boards_in") is lighter by the probe and the soil on it, not by water.
 
 Each channel is a natural log, temperature-corrected to 20 C and plotted as the change since 12-13 21:00 (all three
 probes settled), as a centred 6 h median of hourly medians:
@@ -11,7 +13,7 @@ probes settled), as a centred 6 h median of hourly medians:
   C     ln soil C - 0.013 (tip - 20)        implied by the two below (0.020 - 0.033)
   R/C   ln(Rsoil / C) + 0.033 (tip - 20)    the live water-left input (msv4_slope_rule TEMP_K)
   R*C   ln(Rsoil * C) + 0.007 (tip - 20)    the sum, so all four share one temperature model
-Left column: against time, with the three weighings as vertical guides. Right column: against water lost on the
+Left column: against time, with the weighings as vertical guides. Right column: against water lost on the
 scale. Between weighings that water is INTERPOLATED (constant rate); only the dots are weighed.
 """
 import json
@@ -47,7 +49,8 @@ OUT = wm.ROOT / "data" / "sensor_logs" / "latest" / "dugtrio_channels_vs_scale.p
 def weighings():
     fleet = json.loads((wm.ROOT / "MSV3" / "fleet.json").read_text(encoding="utf-8"))
     pw = fleet["msv4_boards"]["slope_depth_test"]["pot_weights"]
-    ws = [(datetime.fromisoformat(w["at"]), float(w["grams"])) for w in pw["weighings"]]
+    ws = [(datetime.fromisoformat(w["at"]), float(w["grams"])) for w in pw["weighings"]
+          if "boards_in" not in w]
     (t0, g0), (t1, g1) = ws[0], ws[1]
     rate = (g0 - g1) / (t1 - t0).total_seconds()
     ws[0] = (SETTLED, g0 - rate * (SETTLED - t0).total_seconds())    # interpolated to the settled start
@@ -84,7 +87,7 @@ def main():
     added = ws[0][1] - 1982       # dry-soil pot 1925 g + 57 g probes; see fleet.json pot_weights
     data = {}
     for s, _, _ in PROBES:
-        hours = [h for h in wm.load_hours(s) if h["t"] >= SETTLED and h["rsoil"] and h["cs"] and h["tip"]]
+        hours = [h for h in wm.load_hours(s) if SETTLED <= h["t"] <= ws[-1][0] and h["rsoil"] and h["cs"] and h["tip"]]
         data[s] = (hours, {name: smooth([fn(h["rsoil"], h["cs"], h["tip"]) for h in hours]) for name, _, fn in CHANNELS})
 
     fig = plt.figure(figsize=(12, 15))
@@ -96,10 +99,10 @@ def main():
              color=INK2, lw=1.5, ls="--", label="interpolated, constant rate between weighings")
     ax0.plot([t.astimezone(PST) for t, _ in ws], [g for _, g in ws], "o", color=INK, ms=8, label="weighed")
     for k, (t, g) in enumerate(ws):
-        note = " (start, interpolated)" if k == 0 else ""
-        ax0.annotate(f"{g:.0f} g{note}\n{100 * (g - 1982) / added:.0f} % of the water left", (t.astimezone(PST), g),
+        note = " (start)" if k == 0 else ""
+        ax0.annotate(f"{g:.0f} g{note}\n{100 * (g - 1982) / added:.0f} % left", (t.astimezone(PST), g),
                      xytext=(8, -26), textcoords="offset points", fontsize=8, color=INK)
-    ax0.set_ylim(ws[-1][1] - 40, ws[0][1] + 15)
+    ax0.set_ylim(ws[-1][1] - 75, ws[0][1] + 15)
     ax0.set_ylabel("pot weight (g)", fontsize=9, color=INK)
     ax0.set_title("Dugtrio pot: scale, and each channel's change since 12-13 21:00 (higher = drier for R, R/C, R·C)",
                   loc="left", fontsize=11, color=INK)
@@ -123,7 +126,7 @@ def main():
             axs.plot(x, y, color=color, lw=2)
             for (tw, _), lw in zip(ws, lost_at_w):
                 i = min(range(len(hours)), key=lambda k: abs(hours[k]["t"] - tw))
-                if y[i] is not None:
+                if y[i] is not None and abs(hours[i]["t"] - tw) <= timedelta(hours=3):
                     axs.plot(lw, y[i], "o", color=color, ms=8, mec="white", mew=2)
         for tw, _ in ws:
             axt.axvline(tw.astimezone(PST), color=INK2, lw=0.8, ls=":")

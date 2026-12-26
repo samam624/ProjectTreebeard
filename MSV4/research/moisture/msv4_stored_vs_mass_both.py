@@ -39,6 +39,8 @@ ROOT = Path(__file__).resolve().parents[3]
 FLEET = ROOT / "MSV3" / "fleet.json"
 FIT_SKIP_HOURS = 24
 PAIR_MINUTES = 30
+# Both probes came out of these pots that morning; later readings are not from this soil (fleet.json, sensors 10 and 11).
+PULLED = datetime.fromisoformat("2026-11-20T11:14:00-08:00")
 
 
 def sensor11_pot() -> tuple[list[dict], list[datetime]]:
@@ -142,7 +144,7 @@ def main() -> None:
             (10, sensor10_pot(), "Alocasia (sensor 10, board 1, R15 1k)"),
             (11, sensor11_pot(), "Begonia (sensor 11, board 2, R15 3.3k)")):
         rows = [r for r in reading.load(reading.history_csv(sensor), None)
-                if r["stored"] is not None and r["time"] >= waterings[0] - timedelta(hours=48)]
+                if r["stored"] is not None and waterings[0] - timedelta(hours=48) <= r["time"] < PULLED]
         res = analyse(sensor, rows, weighings, waterings)
         res["name"] = name
         results.append(res)

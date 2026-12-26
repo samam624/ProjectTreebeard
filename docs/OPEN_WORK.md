@@ -8,7 +8,7 @@ runs, read [fleet.json](../MSV3/fleet.json), not this file.
 
 ## Order
 
-1. Move files into the target layout, one folder per commit (M).
+1. Finish the file moves: two deletions wait for an OK (M).
 2. Small fixes (F).
 3. Larger changes, after the parents' unit has run for a while (R).
 
@@ -29,14 +29,13 @@ Several sessions share this checkout. Before moving a file, check that nobody ha
 | ID | What | Where | Done when |
 | --- | --- | --- | --- |
 | F5 | Stripes roll across the older receiver's dimmed screen, still there on 2026-12-25. The parents' unit has the same R8 value on paper and was clean at 10 %, so suspect this unit's power supply or its own parts first | [Earlier tests](../DisplayCenter/docs/DISPLAY_TOUCH_BRIGHTNESS_IMPLEMENTATION.md). Next: run it from the other receiver's supply and cable | No stripes at 10 %. Then remove the temporary `/backlight-probe` and `/backlight-test` pages |
-| F7 + | Two research scripts stop on today's data: `msv4_dugtrio_rate_vs_scale.py` divides by zero on the two 12-25 weighings, which share one time (board 2 in, then out), and `msv4_fit_snr_figure.py` has fewer colours than there are watering cycles now | `MSV4/research/moisture/` | Both run on the current cache and `fleet.json` |
 
 ### M. File moves
 
 | ID | Move | Watch for |
 | --- | --- | --- |
-| M5 | Large rebuildable CAD exports out of Git: 46 STEP files under `output/` folders, 192 of the repo's 440 MiB | Confirm each can be rebuilt first. Attach release bundles to GitHub releases. This shrinks the checkout, not the Git history |
-| M6 + | `DisplayCenter/esp32_plant_sprite_pack/` (44 files): no other file mentions it | Compare with `assets/plant_gifs/`, then remove or move into `assets/` |
+| M5 | The nine largest CAD exports out of Git: fit-check and reference assemblies of 13 to 37 MiB each, 179 of the repo's 440 MiB. All nine are under `output/` folders | Tested 2026-12-25: the three generators rebuild all nine with the same geometry in under half a minute; only the order of the colour records changes. They need `npm install` in `MSV3/hardware/MSV3_Probe_PCB_Enclosure/tools/node`. Waiting for the maintainer's OK to delete. In the same commit: ignore the nine files, and say how to rebuild them in the three READMEs, because the validators and the MSV4 Fusion script read them. This shrinks the checkout, not the Git history |
+| M6 + | Delete `DisplayCenter/esp32_plant_sprite_pack/` (44 files), which no other file mentions | Compared 2026-12-25: its four GIFs are the ones in `assets/plant_gifs/`, and its full-size PNG frames match those GIFs pixel for pixel. The rest is the old half-size sprite header, its previews and an example sketch, replaced by `generate_plant_sprites.py`. Waiting for the maintainer's OK to delete |
 
 ### R. Larger changes
 
@@ -152,6 +151,8 @@ hardware, a signing key or a live cloud account and should stay manual.
 
 - 2026-12-25: `MSV4/scripts/` split into `scripts/` (8 files), `tests/` (12) and `research/` (95, plus the shared spectrum fit).
   What is where: [MSV4/research/README.md](../MSV4/research/README.md). Every script ran before and after the move with the same result.
+- 2026-12-25: the Dugtrio and signal-to-noise scripts run on current data. The Dugtrio ones stop at the last weighing with all three
+  probes in, and the Alocasia and Begonia fit stops on 2026-11-20, when those probes were pulled.
 - 2026-12-25: receiver tests are in `DisplayCenter/tests/` and cloud tests in `cloud/tests/`. `replay_water_left.py` went to
   `MSV4/research/watering/`, since it replays recorded pots.
 - 2026-12-25: the display drawing skill describes the painter in `CardUi.h` instead of functions that are gone.

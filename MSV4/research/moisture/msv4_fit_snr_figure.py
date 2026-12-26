@@ -31,6 +31,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
+from matplotlib.colors import LinearSegmentedColormap
 
 import msv4_experimental_moisture as reading
 import msv4_stored_vs_mass_both as both
@@ -39,9 +40,10 @@ INK = "#2B3038"
 MUTED = "#6B7280"
 SURFACE = "#FCFCFA"
 GRID = "#E6E4DE"
-# Cycles are ordered in time, so one hue light -> dark (kept off the two pot colours), plus a marker each.
-CYCLE_COLOURS = ["#B49FDB", "#9579CC", "#7656B8", "#583D96", "#3B2770"]
-CYCLE_MARKERS = ["o", "s", "D", "^", "v"]
+# Cycles are ordered in time, so one hue light -> dark (kept off the two pot colours), spread over however many
+# cycles the pot has, plus a marker each.
+CYCLE_COLOURS = LinearSegmentedColormap.from_list("cycles", ["#B49FDB", "#9579CC", "#7656B8", "#583D96", "#3B2770"])
+CYCLE_MARKERS = ["o", "s", "D", "^", "v", "P", "X", "*"]
 POT_COLOURS = {10: "#2A77D6", 11: "#E8692D"}
 
 
@@ -59,7 +61,7 @@ def load() -> list[dict]:
             (10, both.sensor10_pot(), "Alocasia"),
             (11, both.sensor11_pot(), "Begonia")):
         rows = [r for r in reading.load(reading.history_csv(sensor), None)
-                if r["stored"] is not None and r["time"] >= waterings[0] - timedelta(hours=48)]
+                if r["stored"] is not None and waterings[0] - timedelta(hours=48) <= r["time"] < both.PULLED]
         res = both.analyse(sensor, rows, weighings, waterings)
         res["name"] = name
         grams = [g for g, _, _ in res["paired"]]
@@ -81,8 +83,8 @@ def scatter(ax, r: dict) -> None:
     for i, c in enumerate(sorted(cycles)):
         pts = cycles[c]
         label = "before the first watering" if c == 0 else f"after the {waterings[c - 1]:%m-%d} watering"
-        ax.scatter([g for g, _, _ in pts], [u for _, u, _ in pts], s=80, color=CYCLE_COLOURS[i],
-                   marker=CYCLE_MARKERS[i], edgecolor=SURFACE, linewidth=1.2, zorder=3, label=label)
+        ax.scatter([g for g, _, _ in pts], [u for _, u, _ in pts], s=80, color=CYCLE_COLOURS(i / max(1, len(cycles) - 1)),
+                   marker=CYCLE_MARKERS[i % len(CYCLE_MARKERS)], edgecolor=SURFACE, linewidth=1.2, zorder=3, label=label)
     gs = np.array([g for g, _, _ in r["paired"]])
     x = np.linspace(gs.min() - 20, gs.max() + 20, 50)
     ax.plot(x, r["intercept"] + r["slope"] * x, color=INK, lw=2, zorder=2, label="least-squares line")

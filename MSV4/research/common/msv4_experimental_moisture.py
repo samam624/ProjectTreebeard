@@ -107,6 +107,24 @@ AIR_BASELINES = (
      "board 3 (R15 5.6 kohm, sealed), application 262192 prod10-b3, in air on the desk overnight (maintainer), "
      "2026-12-12 22:04 - 12-13 09:04 PST: median Cd of 67 readings, range 15.17-15.58 pF, tip 19.25-22.25 C; "
      "computes with its built-in Cp"),
+    (10, "2026-12-24T11:22:36-08:00", 15.20, 8.99,
+     "application 262206 prod10-v5-b1 on the same built-in Cp (-CpCentiPf 899); booted in moist soil, so the "
+     "262192 air value is carried"),
+    (11, "2026-12-24T10:53:06-08:00", 15.13, 8.92,
+     "application 262206 prod10-v5-b2 on the same built-in Cp (-CpCentiPf 892); booted in moist soil, so the "
+     "262192 air value is carried"),
+    (12, "2026-12-24T11:06:47-08:00", 15.22, 8.86,
+     "application 262206 prod10-v5-b3 on the same built-in Cp (-CpCentiPf 886); booted in moist soil, so the "
+     "262192 air value is carried"),
+    (10, "2026-12-24T23:54:32-08:00", 15.20, 8.99,
+     "application 262208 prod10-v6-b1 on the same built-in Cp (-CpCentiPf 899); booted in moist soil, so the "
+     "262192 air value is carried"),
+    (11, "2026-12-24T23:45:06-08:00", 15.13, 8.92,
+     "application 262208 prod10-v6-b2 on the same built-in Cp (-CpCentiPf 892); booted in moist soil, so the "
+     "262192 air value is carried"),
+    (12, "2026-12-24T23:38:52-08:00", 15.22, 8.86,
+     "application 262208 prod10-v6-b3 on the same built-in Cp (-CpCentiPf 886); booted in moist soil, so the "
+     "262192 air value is carried"),
 )
 # A boot that wakes other than once a minute (the 10-minute builds count one wake per reading).
 # Keyed like AIR_BASELINES; measured from the stored readings, not assumed from the build name.
@@ -115,6 +133,12 @@ BOOT_WAKE_PERIOD_S = {
     (10, "2026-12-12T22:20:04-08:00"): 600.0,   # prod10-b1: median 600.0-600.1 s per wake overnight
     (11, "2026-12-12T21:40:41-08:00"): 600.0,   # prod10-b2: median 600.0-600.1 s per wake overnight
     (12, "2026-12-12T22:04:31-08:00"): 600.0,   # prod10-b3: median 600.0-600.1 s per wake overnight
+    (10, "2026-12-24T11:22:36-08:00"): 600.0,   # prod10-v5-b1, one wake every 10 minutes by build
+    (11, "2026-12-24T10:53:06-08:00"): 600.0,   # prod10-v5-b2, one wake every 10 minutes by build
+    (12, "2026-12-24T11:06:47-08:00"): 600.0,   # prod10-v5-b3, one wake every 10 minutes by build
+    (10, "2026-12-24T23:54:32-08:00"): 600.0,   # prod10-v6-b1, one wake every 10 minutes by build
+    (11, "2026-12-24T23:45:06-08:00"): 600.0,   # prod10-v6-b2, one wake every 10 minutes by build
+    (12, "2026-12-24T23:38:52-08:00"): 600.0,   # prod10-v6-b3, one wake every 10 minutes by build
 }
 # Which boot a reading belongs to comes from the reading itself: the probe counts one wake a
 # minute from 1 at boot, so its boot began (wake - 1) minutes earlier. An entry is that boot's

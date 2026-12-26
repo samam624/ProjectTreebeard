@@ -7,6 +7,9 @@ receiver history for sensors 10, 11, 12 (refresh the caches first). For each pai
 in each signal per 100 g lost, and the change in calendar-day medians, which are not affected by the temperature
 coefficient.
 
+Only weighings with all three probes in are used. Board 2 came out on 12-25, and a weighing without it ("boards_in" in
+fleet.json) is lighter by the probe and the soil on it, not by water.
+
 Signals, all natural log, higher = drier:
   R raw    ln Rsoil
   R 2%/C   ln Rsoil + 0.02 (tip - 20)        the correction in the moisture number in use
@@ -39,7 +42,7 @@ SIGNALS = {
 def weighings():
     fleet = json.loads((wm.ROOT / "MSV3" / "fleet.json").read_text(encoding="utf-8"))
     pw = fleet["msv4_boards"]["slope_depth_test"]["pot_weights"]
-    ws = [(datetime.fromisoformat(w["at"]), w["grams"]) for w in pw["weighings"]]
+    ws = [(datetime.fromisoformat(w["at"]), w["grams"]) for w in pw["weighings"] if "boards_in" not in w]
     (t0, g0), (t1, g1) = ws[0], ws[1]
     rate = (g0 - g1) / ((t1 - t0).total_seconds() / 3600)
     ws[0] = (SETTLED, g0 - rate * (SETTLED - t0).total_seconds() / 3600)
@@ -78,6 +81,10 @@ def main():
         print(f"\nsensor {s} ({tip_cm} cm tip)")
         for name, fn in SIGNALS.items():
             pts = [value(hours, fn, t) for t, _ in ws]
+            if None in pts:
+                missing = ", ".join(f"{t:%m-%d %H:%M}" for (t, _), p in zip(ws, pts) if p is None)
+                print(f"  {name:7s} no reading in the 3 h before {missing}: refresh the cache")
+                continue
             per100 = [100 * (pts[i + 1] - pts[i]) / (ws[i][1] - ws[i + 1][1]) for i in range(len(ws) - 1)]
             dm = [day_median(hours, fn, dd) for dd in days]
             steps = " ".join(f"{dm[i + 1] - dm[i]:+.3f}" for i in range(len(dm) - 1))
