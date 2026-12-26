@@ -1,6 +1,6 @@
 // Prints localMinuteOfDay, soundMuted and ledDark for each UTC millisecond on stdin.
 // Run by verify_quiet_hours.mjs.
-#include "../arduino/Treebeard_ESP32_Display_Runtime/QuietHours.h"
+#include "../arduino/Treebeard_ESP32_Display_Runtime/src/QuietHours.h"
 #include <cstdio>
 int main()
 {
