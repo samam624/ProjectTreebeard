@@ -101,9 +101,9 @@ the application compiles with the new section. Bootloader 1.0.3 is the first com
 
 Artifacts and evidence:
 
-- `dumps/guard2/retained-ram-watchdog-acceptance.log`
-- `dumps/guard2/probe99-v65554-probation.json`
-- `dumps/guard2/probe99-v65554-cold-start.json`
+- `MSV3/archive/dumps/guard2/retained-ram-watchdog-acceptance.log`
+- `MSV3/archive/dumps/guard2/probe99-v65554-probation.json`
+- `MSV3/archive/dumps/guard2/probe99-v65554-cold-start.json`
 - v65553 hang package SHA-256
   `d4b9340e0d95d0043acf2d9c214194ebb9deab837b0dd0da8e1d42134ebc261b`
 - v65554 rescue package SHA-256

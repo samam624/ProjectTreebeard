@@ -181,9 +181,9 @@ recorded above. Former Probe 99 now runs as Probe 8 and has passed its initial s
 - Probe 8 production/equality-version rescue package:
   `MSV3/bootloader/generated/1.0.3/msv3-1.0.3-sensor008-v65557-signed-ota.zip`
   - SHA-256: `9c6955c104fe544c15f11ea24c52f08d01201431e88ff0764c5512815a8bacf5`
-- Watchdog/USB capture: `dumps/guard2/retained-ram-watchdog-acceptance.log`
-- Healthy probation scan: `dumps/guard2/probe99-v65554-probation.json`
-- Cold-start scan: `dumps/guard2/probe99-v65554-cold-start.json`
+- Watchdog/USB capture: `MSV3/archive/dumps/guard2/retained-ram-watchdog-acceptance.log`
+- Healthy probation scan: `MSV3/archive/dumps/guard2/probe99-v65554-probation.json`
+- Cold-start scan: `MSV3/archive/dumps/guard2/probe99-v65554-cold-start.json`
 
 ## Stop point
 

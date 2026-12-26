@@ -22,10 +22,10 @@ Reads are non-destructive: this never writes to the target.
 Usage
 -----
     # the regions that matter on an MSV3 probe, into one directory
-    python scripts/swd_dump.py --port COM17 --preset msv3 --out dumps/probe99
+    python scripts/swd_dump.py --port COM17 --preset msv3 --out MSV3/archive/dumps/probe99
 
     # or an explicit range
-    python scripts/swd_dump.py --port COM17 --range 0x26000 0x21000 --out dumps/probe99
+    python scripts/swd_dump.py --port COM17 --range 0x26000 0x21000 --out MSV3/archive/dumps/probe99
 """
 
 from __future__ import annotations

@@ -389,7 +389,7 @@ The moisture sensor is complete. Next:
 | [`docs/`](docs/) | Cross-project notes: known issues, roadmap and the engineering paper |
 | [`hardware/`](hardware/) | Shared Altium libraries and parts ordering |
 | [`scripts/`](scripts/) | Shared tools: the Bluetooth updater, the fleet scanner and the wired-programming utilities |
-| [Sensor plots and data](data/sensor_logs/), [`dumps/`](dumps/) | Latest charts, experiment records and probe diagnostic dumps |
+| [Sensor plots and data](data/sensor_logs/), [`MSV3/archive/dumps/`](MSV3/archive/dumps/) | Latest charts, experiment records and MSV3 diagnostic dumps |
 
 > [!NOTE]
 > **Dated documents are history and are never edited afterwards.** Hardware moves between work
