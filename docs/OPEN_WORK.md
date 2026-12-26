@@ -11,7 +11,8 @@ runs, read [fleet.json](../MSV3/fleet.json), not this file.
 1. Small fixes (F).
 2. Larger changes, after the parents' unit has run for a while (R).
 
-The parents have had their receiver since 2026-12-25. It is not set up yet and is treated as working until then (H).
+The parents have had their receiver and boards 2 and 4 since 2026-12-25. They are not set up yet and are treated as working until
+then (H).
 
 Several sessions share this checkout. Before moving a file, check that nobody has uncommitted edits in it: that is how work gets lost.
 

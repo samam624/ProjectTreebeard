@@ -73,7 +73,7 @@
         "source": "maintainer stated 2026-12-25: 'Ok parents have the receiver, lets just say thats working for now we didt have time to set it up yet.'",
         "location": "At the maintainer's parents'. Supersedes the COM4 and home bench entries below.",
         "setup": "NOT SET UP YET: no WiFi, no cards checked there, no probe placed. Treated as working until someone sets it up.",
-        "probes_with_it": "NOT STATED whether boards 2 and 4 (sensors 11 and 13) went along."
+        "probes_with_it": "Boards 2 and 4 (sensors 11 and 13): maintainer stated 2026-12-25: 'Yes they did', asked whether boards 2 and 4 went to the parents' with the receiver."
       },
       "power": "Before the handoff: plugged in on COM4. At the parents': not stated.",
       "network_observed": "Display-Center, BSSID 2A:84:85:27:9A:D8. /device at 192.168.4.1 confirmed receiver ID and localOnly=true on 2026-12-15.",
@@ -2275,7 +2275,7 @@
         "source": "maintainer stated 2026-12-23 ~19:35 PST: 'Just got back from vacation, the MSV4 unsealed is blinking 3x every 15 seconds as anticipated. The dugtrio pot weight is 2163. The hoya pot is completely dry even with a dug in finger. Dugtrio is still moist to the touch, on the surface. and the MSV4 unsealed is completely dry as well. I need to have the parents reciever prepped and ready to go by the EOD tomorrow as well as 2 probes.' Also: 'i think parents reciever should just be on the\"time since last watering\" signal and then they can use them as outdoor ones to account for rain waterings.'",
         "deadline": "parents' receiver (MSV2D89A27858428) and 2 probes ready by end of day 2026-12-24",
         "use": "probes OUTDOORS at the parents'; cards on the watering timer (moisture.waterDays), not the slope rule",
-        "which_boards": "NOT DECIDED by the maintainer. PROPOSED by Claude 2026-12-23: boards 4 and 2 (DisplayCenter/docs/PARENTS_UNIT_HANDOVER_PLAN_2026-12-23.md)."
+        "which_boards": "Boards 4 and 2 went (maintainer, 2026-12-25). Proposed by Claude 2026-12-23 (DisplayCenter/docs/PARENTS_UNIT_HANDOVER_PLAN_2026-12-23.md)."
       }
     },
     "insertion_depth_markings_2026_12_08": {
@@ -2551,6 +2551,7 @@
         "pending_install_2026_11_20": "CLOSED, superseded by the 2026-12-12 update (see installed_verification). Record: TRANSFERRED, DIS NOT YET READ. Moisture image MSV4_Moisture_BLE_Sleep v262179, MSV4-BUILD:prod-rs5600-2026-11-20, built -SensorId 11 -RsOhms 5600 -CpCentiPf 892 (Cp measured 2026-11-20 with `spectrum open` on the bring-up console), production cadence (moisture every 10th one-minute wake), at the maintainer's request (2026-11-20 ~15:05 PST: 'lets start with the every 10'). Preflight passed; msv4_ble_ota.py --no-high-mtu jumped the bring-up console v262177 into the bootloader and completed the transfer on the first attempt (15:16:26-15:20:30 PST, 3m52s, bootloader at -58 dBm). msv4_adv_scan.py --sensor 11 --require-progress PASSED: #10 (15:29:31 PST, repeat, short burst) and #11 (15:30:33, fresh, connectable, -64 dBm), DC/DC on, battery 3821-3823 mV, tip 22.0 C, Rsoil 118.3-121.4 kohm, Cm 21.5-37.0 pF, Cd 16.28-16.45 pF, rms 0.0096-0.0101, 'Cp NOT CALIBRATED this boot (Cd is on the build's Cp)' as intended. installed_application_version below is deliberately LEFT at 262177 until the DIS build string is read (msv4_adv_scan.py --read-build CB:23:3B:C2:65:28), per the repository OTA rule; the bootloader floor is already 262179, so the next image for this board must be ABOVE 262179. The receiver/cloud MSV4_AIR_BASELINES entry for this boot is NOT yet added.",
         "application_address": "CB:23:3B:C2:65:28",
         "physical_state": {
+          "at_parents_2026_12_25": {"verified": "2026-12-25", "source": "maintainer stated 2026-12-25: 'Yes they did', asked whether boards 2 and 4 went to the parents' with the receiver", "location": "AT THE MAINTAINER'S PARENTS', with receiver MSV2D89A27858428. Supersedes the location in removed_from_dugtrio_2026_12_25.", "placement": "NOT STATED: which pot or whether it is in soil. The receiver was not set up yet when this was recorded."},
           "removed_from_dugtrio_2026_12_25": {"verified": "2026-12-25", "source": "maintainer stated 2026-12-25 ~00:15 PST: '2131 on dugtrio with it in there, 2103 without, epoxy good on both, start up the parents and make the check and flash my receiveras well'", "location": "OUT OF THE DUGTRIO POT (supersedes depth_test_2026_12_13). Going to the parents' with board 4. Where it rests now NOT STATED.", "epoxy": "Good (maintainer; 'both' read as boards 2 and 4, the two probes for the parents).", "scope": "Readings from sensor 11 after about 2026-12-25 00:00 PST are not Dugtrio soil."},
           "depth_test_2026_12_13": {
             "verified": "2026-12-13",
@@ -3117,6 +3118,7 @@
         "ble_name": "MSV4-BU-D7D2",
         "application_address": "C1:63:B3:84:D7:D2",
         "physical_state": {
+          "at_parents_2026_12_25": {"verified": "2026-12-25", "source": "maintainer stated 2026-12-25: 'Yes they did', asked whether boards 2 and 4 went to the parents' with the receiver", "location": "AT THE MAINTAINER'S PARENTS', with receiver MSV2D89A27858428. Supersedes the desk location in the entries below.", "placement": "NOT STATED: which pot or whether it is in soil. The receiver was not set up yet when this was recorded."},
           "epoxy_checked_2026_12_25": {"verified": "2026-12-25", "source": "maintainer stated 2026-12-25 ~00:15 PST: '2131 on dugtrio with it in there, 2103 without, epoxy good on both, start up the parents and make the check and flash my receiveras well'", "epoxy": "Good (maintainer; 'both' read as boards 2 and 4). Closes the open cure question in sealed_2026_12_16: treat as SEALED, no SWD access.", "location": "Not restated; last stated on the desk (hoya_probe_removed_2026_12_24)."},
           "hoya_probe_removed_2026_12_24": {
             "verified": "2026-12-24",
