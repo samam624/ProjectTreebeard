@@ -1,5 +1,14 @@
 # ESP32 Display Flashing Notes
 
+**FLASHED 2026-12-25 ~22:32 PST, main receiver only** (COM16, MAC `28:84:85:46:70:d8` read before the write; hash verified; `/device` reports
+it; cards, brightness, rotation and sound settings unchanged): `Treebeard runtime build 2026-12-25 phone-page-files-v1`, commit ea032f1. The
+parents' receiver still runs `card-redesign-v2`.
+
+- The phone page is built from [ui/phone_page](../ui/phone_page/README.md). It looks and works as before.
+- After a restart, a card can show no percent for up to about 10 minutes. The receiver works the cards out every 10 minutes, and a probe
+  first heard in between waits for the next time. Earlier builds do the same.
+- To go back: check out a428cd5 and flash it. The files on the receiver keep their layout.
+
 **FLASHED 2026-12-25 ~22:17 PST, main receiver only** (COM16, MAC `28:84:85:46:70:d8` read before the write; hash verified; `/device` reports
 it; cards, rotation and sound settings unchanged): `Treebeard runtime build 2026-12-25 sketch-split-v1`, commit a428cd5. The parents'
 receiver still runs `card-redesign-v2`.

@@ -116,7 +116,8 @@ hardware, a signing key or a live cloud account and should stay manual.
 
 - 2026-12-25: the phone page is edited in [ui/phone_page](../DisplayCenter/ui/phone_page/README.md), one file per view. The receiver's
   headers and the hosted pages are both built from those files. In a browser, on the same recorded data, the old and new pages show the
-  same thing on all 35 screens tried. Not on a receiver yet, and the hosted copy is not deployed.
+  same thing on all 35 screens tried. On the main receiver since 22:32 (`phone-page-files-v1`), not on the
+  parents'. The hosted copy is not deployed.
 - 2026-12-25: the receiver's 12,600-line sketch is about 700 lines. The rest is in
   [modules by subject](../DisplayCenter/docs/RECEIVER_MODULES.md). The compiled functions are the same as before the split, except the
   packet reader below. On the main receiver since 22:17 (`sketch-split-v1`), not on the parents'.
