@@ -34,7 +34,7 @@ Several sessions share this checkout. Before moving a file, check that nobody ha
 
 | ID | What | Why |
 | --- | --- | --- |
-| R4 | Split the 12,600-line receiver sketch into [the modules below](#receiver-modules-r4). `watering/`, `ble/` and `SensorStore` are out | One file held everything, so a change to one part meant reading all of it |
+| R4 | Split the 12,600-line receiver sketch into [the modules below](#receiver-modules-r4). The ones with a link there are out | One file held everything, so a change to one part meant reading all of it |
 | R5 | Make `DisplayCenter/ui/` the source of the phone page | The page is 3,000 lines inside a C++ header, and the hosted copy is cut out of it by text markers |
 
 ## Target layout
@@ -120,7 +120,9 @@ function with the build before it. A module that is out has a link:
 | [`ble/Beacons`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/ble/Beacons.h) | Sending the watering state back to the probes, bench commands, the signal-strength beacon |
 | [`ble/BenchProbes`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/ble/BenchProbes.h) | Boards on a bench: shown on the Bench page, never a plant's record |
 | [`HistoryStore`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/HistoryStore.h) | Upload queue and saving to flash |
-| `CloudClient` | Uploads, settings from the cloud, recovery |
+| [`cloud/CloudClient`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/cloud/CloudClient.h) | Sign-up, settings from the cloud, uploads, recovery |
+| [`cloud/SnapshotJson`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/cloud/SnapshotJson.h) | What an upload says |
+| [`cloud/CloudSettings`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/cloud/CloudSettings.h), [`CloudState`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/cloud/CloudState.h) | The saved address and key, the timing, and what the last attempts did |
 | `CardRenderer` | Screen layout and painting (`CardUi.h` is the start of this) |
 | `LocalWebServer` | Phone page, setup and diagnostics |
 | [`SoundController`](../DisplayCenter/arduino/Treebeard_ESP32_Display_Runtime/src/SoundController.h) | The buzzer, its settings and the hourly reminder |
