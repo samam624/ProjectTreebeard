@@ -68,7 +68,14 @@
       },
       "verified": "2026-12-15",
       "source": "Maintainer confirmed plugged in. USB serial and chip MAC matched COM4; /device read back on its own AP after the flash.",
-      "power": "Plugged in on COM4.",
+      "location_2026_12_25": {
+        "verified": "2026-12-25",
+        "source": "maintainer stated 2026-12-25: 'Ok parents have the receiver, lets just say thats working for now we didt have time to set it up yet.'",
+        "location": "At the maintainer's parents'. Supersedes the COM4 and home bench entries below.",
+        "setup": "NOT SET UP YET: no WiFi, no cards checked there, no probe placed. Treated as working until someone sets it up.",
+        "probes_with_it": "NOT STATED whether boards 2 and 4 (sensors 11 and 13) went along."
+      },
+      "power": "Before the handoff: plugged in on COM4. At the parents': not stated.",
       "network_observed": "Display-Center, BSSID 2A:84:85:27:9A:D8. /device at 192.168.4.1 confirmed receiver ID and localOnly=true on 2026-12-15.",
       "sound_enabled": false,
       "plan_2026_12_23": {
