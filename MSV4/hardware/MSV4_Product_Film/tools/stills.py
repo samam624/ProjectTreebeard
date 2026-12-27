@@ -1,5 +1,5 @@
 # Still renders for the README, built from the film's parts (film_scene.py) plus the receiver and older boards.
-# usage: stills.py OUTDIR NAMES(e.g. system,states) SCALE% SAMPLES     then stills_finish.py for background and labels
+# usage: stills.py OUTDIR NAMES(e.g. states,receiver) SCALE% SAMPLES     then stills_finish.py for background and labels
 # env: FILM_WORK, prepared with prepare.py and prepare_stills.py
 import sys, os, json, math, time
 sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)))
@@ -63,32 +63,31 @@ def bmat(m):
     if min(p)>.95: return 'mark'
     if tuple(p)==(.913,)*3: return 'c0g'
     return 'tin'
-def receiver(m,gap=0,screen=True):
-    """gap 0 = assembled; otherwise the layers move apart along the viewing axis by gap (mm)."""
+def receiver(m,skip=()):
+    """The assembled receiver at m, without the case parts named in skip."""
     e=grp(m)
-    def add(V,F,mt,z,uv=None,smooth=28):
-        o=obj('rx',V,F,[mt],uv=uv,smooth=smooth); o.parent=e; o.matrix_basis=T((0,0,z)); stage.append(o); return o
-    off=dict(cover=1.55*gap,lcd=.62*gap,ctrl=-.35*gap,shell=-1.6*gap,kick=-2.15*gap)
-    for k,nm in((0,'cover'),(1,'shell'),(2,'kick')): add(CZ[f'v{k}'],CZ[f't{k}'],'case',off[nm])
+    def add(V,F,mt,uv=None): o=obj('rx',V,F,[mt],uv=uv,smooth=28); o.parent=e; o.matrix_basis=Matrix(); stage.append(o)
+    for k,nm in((0,'cover'),(1,'shell'),(2,'kick')):
+        if nm not in skip: add(CZ[f'v{k}'],CZ[f't{k}'],'case')
     for q in BJ:
         i=q['id']
         if i==0: continue
-        ct=i<=301 or 312<=i<=330; V=BZ[f'v{i}']+(SHIFT if ct else 0); z=off['ctrl' if ct else 'lcd']
-        if i==311: V=V.copy(); x0,y0=V[:,0].min(),V[:,1].min(); add(V,BZ[f't{i}'],'screen',z,uv=(x0,x0+83.52,y0,y0+55.68))
-        else: add(V,BZ[f't{i}'],bmat(q),z)
+        ct=i<=301 or 312<=i<=330; V=BZ[f'v{i}']+(SHIFT if ct else 0)
+        if i==311: V=V.copy(); x0,y0=V[:,0].min(),V[:,1].min(); add(V,BZ[f't{i}'],'screen',uv=(x0,x0+83.52,y0,y0+55.68))
+        else: add(V,BZ[f't{i}'],bmat(q))
     # controller board from its Gerbers: its component side faces the back of the case
-    slab('ctrl',e,T((0,0,off['ctrl']))@T((-63.5-3.4,61.5-3.8,-5.3))@RXd(180)); return e,off
+    slab('ctrl',e,T((-63.5-3.4,61.5-3.8,-5.3))@RXd(180)); return e
+def low(V,a): a=math.radians(a); return float((V[:,1]*math.cos(a)+V[:,2]*math.sin(a)).min())      # lowest point (mm) when leaning back by a
 def lean():
-    """Rotation (deg) that puts the feet and the kickstand tip on the same table plane, and the height of that plane."""
-    A=np.concatenate([CZ['v0'],CZ['v1']]); K=CZ['v2']; lo,hi=0.,45.
-    def f(a): r=math.radians(a); y=lambda V:(V[:,1]*math.cos(r)-V[:,2]*math.sin(r)).min(); return y(A)-y(K),min(y(A),y(K))
-    for _ in range(50):
+    """How far (deg) the receiver leans back with its feet and its kickstand on the same table."""
+    lo,hi=0.,45.
+    for _ in range(40):
         a=(lo+hi)/2
-        if f(a)[0]>0: hi=a
-        else: lo=a
-    return a,f(a)[1]
+        if low(CZ['v2'],a)>low(CZ['v1'],a): lo=a     # the kickstand is still in the air
+        else: hi=a
+    return a
 
-# ---------- soil, pot and plant (illustrative) ----------
+# ---------- soil (illustrative) ----------
 def soilmat(cut=False):
     m=mat('soil'+str(cut),(.02,.012,.008),rough=.95); n=m.node_tree; b=n.nodes['Principled BSDF']; tc=n.nodes.new('ShaderNodeTexCoord')
     def tx(kind,scale,**k): t=n.nodes.new(kind); t.inputs['Scale'].default_value=scale; n.links.new(tc.outputs['Object'],t.inputs['Vector']); return t
@@ -103,7 +102,6 @@ def soilmat(cut=False):
         pf=mathn('MULTIPLY',mathn('GREATER_THAN',sp.outputs[1],.987),mathn('LESS_THAN',v.outputs['Distance'],.42)); mx=n.nodes.new('ShaderNodeMix'); mx.data_type='RGBA'; n.links.new(pf,mx.inputs['Factor']); n.links.new(r.outputs[0],mx.inputs[6]); mx.inputs[7].default_value=(.55,.53,.48,1); n.links.new(mx.outputs[2],b.inputs['Base Color'])
     return m
 M['soil'],M['soilcut']=soilmat(),soilmat(True); M['peb']=mat('peb',(.040,.024,.015),rough=.95); M['peb2']=mat('peb2',(.085,.050,.030),rough=.9); M['perl']=mat('perl',(.62,.60,.55),rough=.85)
-M['terra']=mat('terra',(.36,.125,.060),rough=.72); M['leaf']=mat('leaf',(.020,.095,.028),rough=.34,coat=.25); M['stem']=mat('stem',(.075,.17,.05),rough=.5)
 def height(x,y): return .16*noise.fractal(Vector((x*.55,y*.55,3.1)),.9,2.1,5)+.05*noise.noise(Vector((x*2.4,y*2.4,0)))
 def mesh(name,V,F,m,smooth=True):
     me=bpy.data.meshes.new(name); me.from_pydata(V,[],F); me.materials.append(M[m]); o=bpy.data.objects.new(name,me); sc.collection.objects.link(o); stage.append(o)
@@ -121,46 +119,7 @@ def pebbles(n,inside,z,seed=4,y1=None):
         if x is None: continue
         k=0 if R.random()<.055 else int(R.integers(1,7)); r=float(R.gamma(3.,.028))+.03; r=min(r,.24)
         o=bpy.data.objects.new('p',kinds[k]); o.matrix_world=T((x,y,z+height(x,y)+r*.2))@Euler(tuple(R.uniform(0,6.3,3))).to_matrix().to_4x4()@Matrix.Diagonal((r,r*float(R.uniform(.6,1)),r*float(R.uniform(.5,.9)),1)); sc.collection.objects.link(o); stage.append(o); c+=1
-def pot(cx,cy,zt,r=6.5,h=11.5):
-    """Terracotta pot with its soil surface at zt."""
-    prof=[(r*.70,-h),(r*1.02,1.15-2.0),(r*1.02,1.15-2.0),(r*1.13,1.15-2.0),(r*1.15,1.15-1.85),(r*1.16,1.0),(r*1.14,1.15),(r*1.03,1.15),(r*1.0,1.0),(r*.97,-1.5)]; N=128; V=[];F=[]
-    for a in range(N):
-        t=2*math.pi*a/N
-        for q,z in prof: V.append((cx+q*math.cos(t),cy+q*math.sin(t),zt+z))
-    L=len(prof)
-    for a in range(N):
-        for k in range(L-1): F.append((a*L+k,((a+1)%N)*L+k,((a+1)%N)*L+k+1,a*L+k+1))
-    o=mesh('pot',V,F,'terra'); o.data.set_sharp_from_angle(angle=math.radians(35))
-    n=90; V=[];F=[];ix={}
-    for i in range(n+1):
-        for j in range(n+1):
-            x,y=(i/n*2-1)*r,(j/n*2-1)*r; q=math.hypot(x,y)
-            if q>r*.995: x,y=x*r*.995/q,y*r*.995/q
-            V.append((cx+x,cy+y,zt+height(cx+x,cy+y)))
-    F=[(i*(n+1)+j,(i+1)*(n+1)+j,(i+1)*(n+1)+j+1,i*(n+1)+j+1) for i in range(n) for j in range(n)]; mesh('soil',V,F,'soil')
-    def ins(R): a,q=R.uniform(0,6.283),r*.96*math.sqrt(R.random()); return cx+q*math.cos(a),cy+q*math.sin(a)
-    pebbles(1500,ins,zt)
-def leaf(base,az,length,rise,size,droop,seed):
-    R=np.random.default_rng(seed); a=math.radians(az); d=Vector((math.cos(a),math.sin(a),0)); side=Vector((-d.y,d.x,0)); tip=base+d*length+Vector((0,0,rise))
-    cu=bpy.data.curves.new('st','CURVE'); cu.dimensions='3D'; cu.bevel_depth=.085; cu.bevel_resolution=4; cu.resolution_u=20; sp=cu.splines.new('BEZIER'); sp.bezier_points.add(1); p0,p1=sp.bezier_points
-    p0.co=base; p0.handle_left=base-Vector((0,0,1)); p0.handle_right=base+Vector((0,0,rise*.65))+d*length*.08; p1.co=tip; p1.handle_left=tip-d*length*.42-Vector((0,0,-rise*.10)); p1.handle_right=tip+d
-    cu.materials.append(M['stem']); o=bpy.data.objects.new('st',cu); sc.collection.objects.link(o); stage.append(o)
-    nu,nv=26,14; V=[];F=[]
-    for i in range(nu+1):
-        u=i/nu; w=size*.60*math.sin(math.pi*min(1,u**.62))**.85*(1-.18*u); along=size*1.35*(u-.12); dz=-droop*size*1.1*u*u+.12*size*u
-        for j in range(nv+1):
-            s=j/nv*2-1; lobe=-.24*size*(1-u)**6*abs(s)*2.2; fold=.20*w*abs(s)**1.2+.05*size*math.sin(u*15+abs(s)*2.4)*abs(s)*(1-u*.5)*.5
-            V.append(tuple(tip+d*(along+lobe)+side*(w*s)+Vector((0,0,dz+fold))))
-    F=[(i*(nv+1)+j,(i+1)*(nv+1)+j,(i+1)*(nv+1)+j+1,i*(nv+1)+j+1) for i in range(nu) for j in range(nv)]
-    o=mesh('leaf',V,F,'leaf'); m=o.modifiers.new('s','SOLIDIFY'); m.thickness=.035; m=o.modifiers.new('ss','SUBSURF'); m.levels=m.render_levels=1
-
 # ---------- the pictures ----------
-def pic_system():
-    """A probe in a pot, 7 cm deep, next to the receiver."""
-    zt=9.0; cx=-7.6; pot(cx,0,zt,6.2,9.0); closed(1); snap(stand(cx+1.5,-2.0,zt-7.0,24))
-    for k,(az,ln,ri,sz,dr) in enumerate(((150,4.8,8.3,4.4,.55),(95,2.8,10.6,4.6,.35),(205,5.0,5.8,4.0,.60),(48,4.4,8.9,4.3,.55),(172,2.2,11.8,4.1,.35),(12,5.4,6.4,3.8,.6),(120,5.8,5.2,3.9,.65),(245,3.4,4.4,3.1,.6))):
-        leaf(Vector((cx-1.8+.25*math.cos(k*2.1),1.6+.25*math.sin(k*2.1),zt)),az,ln,ri,sz,dr,k)
-    a,y0=lean(); receiver(T((9.8,-2.0,-y0*S))@RZ(-17)@RXd(90)@Matrix.Scale(S,4)@RXd(-a)); floor(0); camera((.7,0,9.7),4,10,84)
 def pic_states():
     """Bare board, assembled, going into the case, sealed."""
     xs=(-14.6,-6.6,3.0,14.2); az=30; ANC.update({f's{k}':(x,0,-1.0) for k,x in enumerate(xs)})
@@ -168,10 +127,12 @@ def pic_states():
     place(0,-20,13,32,41,4,2.5,0); snap(stand(xs[2],0,0,52,(0,0,8)))
     closed(1); snap(stand(xs[3],0,0,22)); camera((.4,0,7.7),0,8,71)
 def pic_receiver():
-    """The receiver opened up, seen from behind so the controller's parts show."""
-    e,off=receiver(T((0,0,5.0))@RZ(180)@RXd(90)@Matrix.Scale(S,4)@T((9.4,-9,0)),gap=36)
-    for k,p in dict(cover=(-9.4,60.9,3),lcd=(-2,48,2),ctrl=(-41.4,-12.3,-5),shell=(-9.4,60.9,-12),kick=(-9.4,-27,-49)).items(): ANC[k]=tuple(e.matrix_world@Vector((p[0],p[1],p[2]+off[k])))
-    camera((-1.25,-1.1,4.75),52,16,57)
+    """The receiver on a table: front, back, and back with the rear shell off."""
+    a=lean()
+    for k,(x,az,skip) in enumerate(((-13.9,20,()),(0,180-24,()),(13.9,180-24,('shell','kick')))):
+        z=-S*low(CZ['v0' if skip else 'v1'],a); e=receiver(T((x,0,z))@RZ(az)@RXd(90)@Matrix.Scale(S,4)@RXd(-a)@T((9.4,0,0)),skip); ANC[f'r{k}']=(x,0,-1.6)
+    ANC['ctrl']=tuple(e.matrix_world@Vector((-41.4,57.7,-5))); ANC['lcd']=tuple(e.matrix_world@Vector((22,47,0)))
+    floor(0); camera((0,0,4.2),0,11,76)
 def pic_generations():
     """The four boards at the same scale, bare, from the Gerbers each was ordered from."""
     H=[]
@@ -194,7 +155,7 @@ def pic_depth():
     for k,(x,d) in enumerate(((-10,7),(0,5),(10,3))):
         closed(1); snap(stand(x,0,-d,0)); ANC.update({f'a{k}':(x+1.45,-.1,0),f'b{k}':(x+1.45,-.1,-d)})
     camera((0,0,2.75),0,10,88)
-ALL=dict(system=pic_system,states=pic_states,receiver=pic_receiver,generations=pic_generations,depth=pic_depth)
+ALL=dict(states=pic_states,receiver=pic_receiver,generations=pic_generations,depth=pic_depth)
 
 for o in sc.objects:      # the film's lights sit close to one probe: move them out so a whole row is lit evenly
     if o.type=='LIGHT': k=2.2; o.matrix_world=T(o.matrix_world.translation*(k-1))@o.matrix_world; o.data.energy*=k*k; o.data.size*=k; o.data.size_y*=k

@@ -17,7 +17,7 @@ Renders of the MSV4 probe, made with AI-written scripts from the board and case 
 | `MSV4_exploded_loop.gif` | Clip from the film: assembly closing and opening, with a pause at each end |
 | `MSV4_board_assembly.gif` | Clip from the film: parts landing on the board, then a cut back to the bare board |
 | `MSV4_still_*.png` | Three full-size stills |
-| `renders/*.webp` | Five pictures for the main README, 1660 x 830: probe and receiver, four stages of a probe, the receiver opened up, the four board generations, and the depth test |
+| `renders/*.webp` | Four pictures for the main README, 1660 x 830: four stages of a probe, the receiver from the front, back and inside, the four board generations, and the depth test |
 
 ## What is real and what is illustrative
 
@@ -35,8 +35,8 @@ In `renders/`, the receiver is its current case (prototype 10) with the controll
 and its screen shows [this picture](../../../DisplayCenter/docs/DISPLAY_CARDS_SIX_PLANTS_2026-12-24.png), drawn by
 the receiver's own code with made-up readings. The boards use the Gerbers they were ordered from. Drawn
 without a record to go by: black solder mask on MSV1, MSV2 and the receiver's controller (photos confirm it only
-for MSV3 and MSV4), and the receiver's case color. The receiver's external antenna is left out. The pot, plant
-and soil are illustrative.
+for MSV3 and MSV4), and the receiver's case color. The receiver's external antenna is left out. The soil is
+illustrative.
 
 ## Rebuild
 
@@ -68,8 +68,8 @@ The pictures in `renders/` need one extra preparation step and take under a minu
 
 ```powershell
 cad\Scripts\python tools\prepare_stills.py
-bl\Scripts\python tools\stills.py C:\film_work\stills system,states,receiver,generations,depth 100 256
-cad\Scripts\python tools\stills_finish.py C:\film_work\stills renders system,states,receiver,generations,depth
+bl\Scripts\python tools\stills.py C:\film_work\stills states,receiver,generations,depth 100 256
+cad\Scripts\python tools\stills_finish.py C:\film_work\stills renders states,receiver,generations,depth
 ```
 
 The two GIFs are cut from the film's `--clean` frames at 20 fps.

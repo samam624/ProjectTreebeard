@@ -3,8 +3,8 @@ import sys, os, json, numpy as np
 from PIL import Image, ImageDraw, ImageFont
 from loop_encode import background
 SS=2; F=lambda n,s: ImageFont.truetype(f'C:/Windows/Fonts/{n}.ttf',int(s*SS))
-UNDER=dict(states=['s0:Bare board','s1:Assembled','s2:Into its case','s3:Sealed, panel out'],generations=['msv1:MSV1','msv2:MSV2','msv3:MSV3','msv4:MSV4'])
-LAYERS=[('kick','Kickstand',1),('shell','Rear shell',-1),('ctrl','ESP32-S3 controller',1),('lcd','Touch display',-1),('cover','Front cover',-1)]
+UNDER=dict(states=['s0:Bare board','s1:Assembled','s2:Into its case','s3:Sealed, panel out'],generations=['msv1:MSV1','msv2:MSV2','msv3:MSV3','msv4:MSV4'],receiver=['r0:Front','r1:Back','r2:Rear shell off'])
+PARTS=[('lcd','Touch display'),('ctrl','ESP32-S3 controller')]
 def finish(raw,out,nm,q):
     i=Image.open(f'{raw}/{nm}.png').convert('RGBA'); W,H=i.size; k=W/1660; x=np.asarray(i).astype(np.float32); al=x[...,3:]/255
     o=Image.fromarray(np.clip(x[...,:3]*al+background(W,H)*(1-al)+.5,0,255).astype(np.uint8)).convert('RGBA')
@@ -17,8 +17,9 @@ def finish(raw,out,nm,q):
             for y in(y0,y1): d.line([(x0-11*k)*SS,y*SS,(x0+11*k)*SS,y*SS],fill=ink,width=int(3*SS*k))
             d.text(((x0+24*k)*SS,(y0+y1)/2*SS),f'{cm} cm',font=F('seguisb',34*k),fill=ink,anchor='lm',stroke_width=int(3*SS*k),stroke_fill=(20,14,10,190))
     if nm=='receiver':
-        for a,tx,s in LAYERS:
-            px,py=P[a]; y=py+s*46*k; d.line([px*SS,(py+s*10*k)*SS,px*SS,(y-s*4*k)*SS],fill=dim,width=int(2*SS*k)); d.text((px*SS,(y+s*18*k)*SS),tx,font=F('seguisb',26*k),fill=ink,anchor='mm')
+        top=min(P[a][1] for a,_ in PARTS)-46*k
+        for a,tx in PARTS:
+            px,py=P[a]; d.line([px*SS,(py-10*k)*SS,px*SS,(top+4*k)*SS],fill=dim,width=int(2*SS*k)); d.text((px*SS,(top-18*k)*SS),tx,font=F('seguisb',24*k),fill=ink,anchor='mm')
     o.alpha_composite(ov.resize((W,H),Image.LANCZOS)); m=Image.new('L',(W*4,H*4),0); ImageDraw.Draw(m).rounded_rectangle((0,0,W*4-1,H*4-1),int(29*k)*4,fill=255); o.putalpha(m.resize((W,H),Image.LANCZOS))
     fp=f'{out}/{nm}.webp'; o.save(fp,quality=q,method=6,alpha_quality=100); print(fp,os.path.getsize(fp)//1024,'KB')
 if __name__=='__main__':

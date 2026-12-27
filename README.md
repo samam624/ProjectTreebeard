@@ -76,13 +76,6 @@ photos, schematics, bring-up notes and measured results. The fastest paths are:
 
 ## How it works
 
-<p align="center">
-  <img src="MSV4/hardware/MSV4_Product_Film/renders/system.webp" width="100%" alt="Render: an MSV4 probe in a potted plant, next to the DisplayCenter receiver showing six plant cards">
-  <br>
-  <em>A probe and the receiver. The pot, plant and soil are only there for scale, and the
-  readings are made up.</em>
-</p>
-
 - **The probe.** A narrow circuit board pushed into the soil. Sleeping almost all the time is what
   lets it run from a small rechargeable battery and a solar panel about 3 cm across.
 - **The receiver (DisplayCenter).** A wall-powered box with a screen. It listens all the time,
@@ -170,7 +163,7 @@ USB-C · buzzer<br>
 [Gerbers](DisplayCenter/hardware/Treebeard_ESP32_DisplayCenter/pcb/DisplayCenter_controller_fabrication_2026-07-14.zip)
 
 <p align="center">
-  <img src="MSV4/hardware/MSV4_Product_Film/renders/receiver.webp" width="100%" alt="Render: the receiver taken apart, showing its kickstand, rear shell, ESP32-S3 controller board, touch display and front cover">
+  <img src="MSV4/hardware/MSV4_Product_Film/renders/receiver.webp" width="100%" alt="Render: the receiver from the front with six plant cards on its screen, from the back with its kickstand, and with the rear shell off, showing the touch display and the ESP32-S3 controller board">
 </p>
 
 <p>
@@ -180,8 +173,9 @@ USB-C · buzzer<br>
   <img src="DisplayCenter/hardware/Treebeard_ESP32_DisplayCenter/pcb/images/DisplayCenter_pcb_3d.png" height="280" alt="DisplayCenter PCB 3D view">
 </p>
 
-The photo shows an earlier case and screen; the render shows the current case design. The screen
-picture next to the photo is the current one, drawn by the receiver's own code with made-up readings.
+The photo shows an earlier case and screen; the render shows the current case design. The render and
+the picture next to the photo show the current screen, drawn by the receiver's own code with made-up
+readings.
 
 ### MSV2 probe
 
