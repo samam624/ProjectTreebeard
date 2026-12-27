@@ -29,13 +29,10 @@ the exact contribution boundary is documented in [`CONTRIBUTIONS.md`](CONTRIBUTI
 repository keeps the failures alongside the things that worked.
 
 <p align="center">
-  <img src="MSV4/docs/images/MSV4_depth_test_pot_2026-12-13.jpg" height="260" alt="Three finished, sealed MSV4 probes with their solar panels in one pot">
-  &nbsp;
-  <img src="MSV4/hardware/MSV4_Probe_PCB/images/MSV4_four_assembled_boards.jpg" height="260" alt="Four assembled MSV4 probe boards">
-  &nbsp;
-  <img src="MSV3/docs/images/alocasia_five_probe_test.jpg" height="260" alt="Five probes sharing one Alocasia pot for a side-by-side test">
-  &nbsp;
-  <img src="DisplayCenter/hardware/Treebeard_ESP32_DisplayCenter/pcb/images/DisplayCenter_receiver.jpg" height="260" alt="DisplayCenter receiver showing plant cards">
+  <img src="MSV4/docs/images/MSV4_depth_test_pot_2026-12-13.jpg" height="200" alt="Three finished, sealed MSV4 probes with their solar panels in one pot">
+  <img src="MSV4/hardware/MSV4_Probe_PCB/images/MSV4_four_assembled_boards.jpg" height="200" alt="Four assembled MSV4 probe boards">
+  <img src="MSV3/docs/images/alocasia_five_probe_test.jpg" height="200" alt="Five probes sharing one Alocasia pot for a side-by-side test">
+  <img src="DisplayCenter/hardware/Treebeard_ESP32_DisplayCenter/pcb/images/DisplayCenter_receiver.jpg" height="200" alt="DisplayCenter receiver showing plant cards">
 </p>
 
 <p align="center"><em>Three finished MSV4 probes in one pot, four assembled MSV4 boards, five
@@ -83,16 +80,12 @@ photos, schematics, bring-up notes and measured results. The fastest paths are:
   cards and the watering decision keep working when the internet is down.
 - **The dashboard.** A web page for a phone with each plant's status and history.
 
-```mermaid
-flowchart LR
-    P[Battery and solar<br>soil probes] -->|Readings over<br>Bluetooth LE| D[DisplayCenter<br>ESP32-S3]
-    D -->|Water now:<br>blink the LED| P
-    D --> T[Tabletop display]
-    F[Phone on local Wi-Fi] <-->|Setup and status| D
-    D -->|HTTPS| S[Supabase<br>history and calibration]
-    S --> W[Hosted phone dashboard]
-    L[Laptop] -.->|Signed firmware<br>over Bluetooth| P
-```
+<p align="center">
+  <picture>
+    <source media="(max-width: 600px)" srcset="docs/images/how_it_works_phone.svg">
+    <img src="docs/images/how_it_works.svg" width="100%" alt="How the parts connect: soil probes send readings to the DisplayCenter receiver over Bluetooth LE, and the receiver tells a probe to blink its LED when the plant needs water. A phone on the same Wi-Fi sets up the receiver and shows its status. The receiver uploads to Supabase over HTTPS, which feeds the hosted phone dashboard. A laptop sends signed firmware to the probes over Bluetooth.">
+  </picture>
+</p>
 
 Plant names, artwork, probe assignments and Wi-Fi are set up from a phone, and the receiver can run
 with no internet at all. MSV3 and MSV4 probes take signed firmware over Bluetooth without leaving
@@ -144,11 +137,11 @@ multiplexer · BQ25504 solar harvester · BQ25170 charger · TPS7A0233 LDO<br>
 [Gerbers](MSV3/hardware/MSV3_Probe_PCB/MSV3_Probe_PCB_fabrication_2026-08-10.zip)
 
 <p>
-  <img src="MSV3/hardware/MSV3_Probe_PCB/images/MSV3_probe_in_pot.jpg" height="280" alt="MSV3 probe in its solar enclosure in a pot">
-  <img src="MSV3/hardware/MSV3_Probe_PCB/images/MSV3_assembly_paste_dispensing.jpg" height="280" alt="MSV3 board on a paste-dispensing machine during assembly">
-  <img src="MSV3/hardware/MSV3_Probe_PCB/images/MSV3_pcb_layout.png" height="280" alt="MSV3 PCB layout">
-  <img src="MSV3/hardware/MSV3_Probe_PCB/images/MSV3_pcb_3d.png" height="280" alt="MSV3 PCB 3D view">
-  <img src="MSV3/hardware/MSV3_Probe_PCB/images/MSV3_fdc2214_front_end.png" height="280" alt="MSV3 FDC2214 front end schematic">
+  <img src="MSV3/hardware/MSV3_Probe_PCB/images/MSV3_probe_in_pot.jpg" height="240" alt="MSV3 probe in its solar enclosure in a pot">
+  <img src="MSV3/hardware/MSV3_Probe_PCB/images/MSV3_assembly_paste_dispensing.jpg" height="240" alt="MSV3 board on a paste-dispensing machine during assembly">
+  <img src="MSV3/hardware/MSV3_Probe_PCB/images/MSV3_pcb_layout.png" height="240" alt="MSV3 PCB layout">
+  <img src="MSV3/hardware/MSV3_Probe_PCB/images/MSV3_pcb_3d.png" height="240" alt="MSV3 PCB 3D view">
+  <img src="MSV3/hardware/MSV3_Probe_PCB/images/MSV3_fdc2214_front_end.png" height="240" alt="MSV3 FDC2214 front end schematic">
 </p>
 
 ### DisplayCenter receiver
@@ -167,10 +160,10 @@ USB-C · buzzer<br>
 </p>
 
 <p>
-  <img src="DisplayCenter/hardware/Treebeard_ESP32_DisplayCenter/pcb/images/DisplayCenter_receiver.jpg" height="280" alt="DisplayCenter receiver showing plant cards">
-  <img src="DisplayCenter/docs/DISPLAY_CARDS_SIX_PLANTS_2026-12-24.png" height="280" alt="The current plant cards: water left, water now and not in soil">
-  <img src="DisplayCenter/hardware/Treebeard_ESP32_DisplayCenter/pcb/images/DisplayCenter_pcb_layout.png" height="280" alt="DisplayCenter PCB layout">
-  <img src="DisplayCenter/hardware/Treebeard_ESP32_DisplayCenter/pcb/images/DisplayCenter_pcb_3d.png" height="280" alt="DisplayCenter PCB 3D view">
+  <img src="DisplayCenter/hardware/Treebeard_ESP32_DisplayCenter/pcb/images/DisplayCenter_receiver.jpg" height="185" alt="DisplayCenter receiver showing plant cards">
+  <img src="DisplayCenter/docs/DISPLAY_CARDS_SIX_PLANTS_2026-12-24.png" height="185" alt="The current plant cards: water left, water now and not in soil">
+  <img src="DisplayCenter/hardware/Treebeard_ESP32_DisplayCenter/pcb/images/DisplayCenter_pcb_layout.png" height="185" alt="DisplayCenter PCB layout">
+  <img src="DisplayCenter/hardware/Treebeard_ESP32_DisplayCenter/pcb/images/DisplayCenter_pcb_3d.png" height="185" alt="DisplayCenter PCB 3D view">
 </p>
 
 The photo shows an earlier case and screen; the render shows the current case design. The render and
@@ -448,11 +441,14 @@ powershell -ExecutionPolicy Bypass -File DisplayCenter\scripts\arduino_display.p
 
 # MSV3 probe
 powershell -ExecutionPolicy Bypass -File MSV3\scripts\arduino_msv3_probe.ps1 -Action doctor
-powershell -ExecutionPolicy Bypass -File MSV3\scripts\arduino_msv3_probe.ps1 -Action compile -Sketch arduino/MSV3_Moisture_BLE_Sleep
+powershell -ExecutionPolicy Bypass -File MSV3\scripts\arduino_msv3_probe.ps1 -Action compile `
+  -Sketch arduino/MSV3_Moisture_BLE_Sleep
 
 # MSV4 probe
 powershell -ExecutionPolicy Bypass -File MSV4\scripts\arduino_msv4_probe.ps1 -Action doctor
-powershell -ExecutionPolicy Bypass -File MSV4\scripts\arduino_msv4_probe.ps1 -Sketch arduino/MSV4_Moisture_BLE_Sleep -SensorId 10 -CpCentiPf 899 -FreshOnly -ReportBootOpenCp -WaterBlink -PhaseCheck
+powershell -ExecutionPolicy Bypass -File MSV4\scripts\arduino_msv4_probe.ps1 `
+  -Sketch arduino/MSV4_Moisture_BLE_Sleep -SensorId 10 -CpCentiPf 899 `
+  -FreshOnly -ReportBootOpenCp -WaterBlink -PhaseCheck
 
 # Tests that need no hardware (Node 24)
 node DisplayCenter/tests/run_receiver_checks.mjs

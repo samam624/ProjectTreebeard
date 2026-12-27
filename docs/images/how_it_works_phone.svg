@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 392" width="360" height="392" role="img">
+  <title>How the parts connect: soil probes send readings to the DisplayCenter receiver over Bluetooth LE, and the receiver tells a probe to blink its LED when the plant needs water. A phone on the same Wi-Fi sets up the receiver and shows its status. The receiver uploads to Supabase over HTTPS, which feeds the hosted phone dashboard. A laptop sends signed firmware to the probes over Bluetooth.</title>
+  <defs>
+    <radialGradient id="card" cx="50%" cy="45%" r="75%"><stop offset="0" stop-color="#3f4e4c"/><stop offset="1" stop-color="#141b1b"/></radialGradient>
+    <marker id="tip" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="#8fe3c2"/></marker>
+  </defs>
+  <style>
+    text { font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif; fill: #c3d1cd; font-size: 12.5px }
+    .name { fill: #f3f8f6; font-size: 15.5px; font-weight: 600 }
+    .box { fill: #1a2423; stroke: #6f8480; stroke-width: 1.25 }
+    .main { stroke: #8fe3c2; stroke-width: 1.75 }
+    .mid { text-anchor: middle }
+    path.go { fill: none; stroke: #8fe3c2; stroke-width: 1.75 }
+  </style>
+  <rect width="360" height="392" rx="14" fill="url(#card)"/>
+  <rect class="box main" x="14" y="20" width="148" height="78" rx="9"/>
+  <text class="mid name" x="88" y="56.1">Soil probes</text>
+  <text class="mid" x="88" y="74.1">Battery and solar</text>
+  <rect class="box" x="198" y="20" width="148" height="78" rx="9"/>
+  <text class="mid name" x="272" y="48.1">Laptop</text>
+  <text class="mid" x="272" y="66.1">Signed firmware</text>
+  <text class="mid" x="272" y="82.1">over Bluetooth</text>
+  <rect class="box main" x="14" y="164" width="148" height="78" rx="9"/>
+  <text class="mid name" x="88" y="192.1">DisplayCenter</text>
+  <text class="mid" x="88" y="210.1">Receiver: ESP32-S3</text>
+  <text class="mid" x="88" y="226.1">and touch display</text>
+  <rect class="box" x="198" y="164" width="148" height="78" rx="9"/>
+  <text class="mid name" x="272" y="192.1">Phone</text>
+  <text class="mid" x="272" y="210.1">Setup and status</text>
+  <text class="mid" x="272" y="226.1">on the same Wi-Fi</text>
+  <rect class="box" x="14" y="294" width="148" height="78" rx="9"/>
+  <text class="mid name" x="88" y="330.1">Supabase</text>
+  <text class="mid" x="88" y="348.1">History and calibration</text>
+  <rect class="box" x="198" y="294" width="148" height="78" rx="9"/>
+  <text class="mid name" x="272" y="330.1">Dashboard</text>
+  <text class="mid" x="272" y="348.1">Hosted phone page</text>
+  <path class="go" d="M196 59H165" marker-end="url(#tip)" stroke-dasharray="5 4"/>
+  <path class="go" d="M165 203H195" marker-end="url(#tip)" marker-start="url(#tip)"/>
+  <path class="go" d="M62 100V161" marker-end="url(#tip)"/>
+  <path class="go" d="M88 162V101" marker-end="url(#tip)"/>
+  <text x="104" y="127">↓ Readings over Bluetooth LE</text>
+  <text x="104" y="145">↑ Water now: blink the LED</text>
+  <path class="go" d="M88 244V291" marker-end="url(#tip)"/>
+  <text x="104" y="272">HTTPS</text>
+  <path class="go" d="M164 333H195" marker-end="url(#tip)"/>
+</svg>
