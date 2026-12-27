@@ -22,6 +22,17 @@ the exact contribution boundary is documented in [`CONTRIBUTIONS.md`](CONTRIBUTI
 repository keeps the failures alongside the things that worked.
 
 <p align="center">
+  <img src="MSV4/hardware/MSV4_Product_Film/MSV4_board_assembly_small.gif" width="48%" alt="Animation: parts landing on a bare MSV4 board until it is fully assembled">
+  &nbsp;
+  <img src="MSV4/hardware/MSV4_Product_Film/MSV4_exploded_loop_small.gif" width="48%" alt="Animation: the MSV4 board, batteries, case and solar panel coming together into a finished probe">
+</p>
+
+<p align="center"><em>MSV4 going together. These are renders, made with AI-written scripts from the
+board and case design files.</em>
+<a href="MSV4/hardware/MSV4_Product_Film/MSV4_product_film.mp4">Full film (14&nbsp;s)</a> ·
+<a href="MSV4/hardware/MSV4_Product_Film/README.md">What is real and what is illustrative</a></p>
+
+<p align="center">
   <img src="MSV4/docs/images/MSV4_depth_test_pot_2026-12-13.jpg" height="260" alt="Three finished, sealed MSV4 probes with their solar panels in one pot">
   &nbsp;
   <img src="MSV4/hardware/MSV4_Probe_PCB/images/MSV4_four_assembled_boards.jpg" height="260" alt="Four assembled MSV4 probe boards">
