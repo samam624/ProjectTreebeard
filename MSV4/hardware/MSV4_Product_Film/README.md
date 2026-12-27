@@ -17,6 +17,7 @@ Renders of the MSV4 probe, made with AI-written scripts from the board and case 
 | `MSV4_exploded_loop.gif` | Clip from the film: assembly closing and opening, with a pause at each end |
 | `MSV4_board_assembly.gif` | Clip from the film: parts landing on the board, then a cut back to the bare board |
 | `MSV4_still_*.png` | Three full-size stills |
+| `renders/*.webp` | Five pictures for the main README, 1660 x 830: probe and receiver, four stages of a probe, the receiver opened up, the four board generations, and the depth test |
 
 ## What is real and what is illustrative
 
@@ -29,6 +30,13 @@ pad, black solder mask, and the markings on the radio module and inductor.
 
 Illustrative: the solar cell pattern, the battery shape and position, the wire paths, the pivot screws,
 the solder fillets and the metal ends on the resistors and capacitors (plain blocks in the STEP file).
+
+In `renders/`, the receiver is its current case (prototype 10) with the controller where it really sits,
+and its screen shows [this picture](../../../DisplayCenter/docs/DISPLAY_CARDS_SIX_PLANTS_2026-12-24.png), drawn by
+the receiver's own code with made-up readings. The boards use the Gerbers they were ordered from. Drawn
+without a record to go by: black solder mask on MSV1, MSV2 and the receiver's controller (photos confirm it only
+for MSV3 and MSV4), and the receiver's case color. The receiver's external antenna is left out. The pot, plant
+and soil are illustrative.
 
 ## Rebuild
 
@@ -55,6 +63,14 @@ cad\Scripts\python tools\loop_encode.py C:\film_work\loop MSV4_loop.mp4 30
 
 Its motion is `loop_state` in `tools/film_scene.py`, and its framing is the `C` settings just below it.
 In the loop the solar panel has a duller surface than in the film, because it turns through every light.
+
+The pictures in `renders/` need one extra preparation step and take under a minute:
+
+```powershell
+cad\Scripts\python tools\prepare_stills.py
+bl\Scripts\python tools\stills.py C:\film_work\stills system,states,receiver,generations,depth 100 256
+cad\Scripts\python tools\stills_finish.py C:\film_work\stills renders system,states,receiver,generations,depth
+```
 
 The two GIFs are cut from the film's `--clean` frames at 20 fps.
 

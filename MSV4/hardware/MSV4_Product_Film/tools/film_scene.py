@@ -5,7 +5,8 @@
 import bpy, bmesh, sys, os, json, math, time, numpy as np
 from mathutils import Matrix, Vector
 HERE=os.path.abspath(os.environ['FILM_WORK']); W=lambda *p: os.path.join(HERE,*p)
-out,frames,scale,samples=os.path.abspath(sys.argv[1]),sys.argv[2],int(sys.argv[3]),int(sys.argv[4])
+MAIN=__name__=='__main__'      # stills.py imports this file for its parts, materials and lights
+out,frames,scale,samples=(os.path.abspath(sys.argv[1]),sys.argv[2],int(sys.argv[3]),int(sys.argv[4])) if MAIN else (HERE,'',100,128)
 FPS=int(os.environ.get('FPS',30)); LOOP=int(os.environ.get('LOOP',0)); os.makedirs(out,exist_ok=True)
 bpy.ops.wm.read_factory_settings(use_empty=True); sc=bpy.context.scene
 
@@ -23,8 +24,8 @@ def tex(m,path,sock,noncolor=True,uv='UVMap',bump=None):
         bn=n.nodes.new('ShaderNodeBump'); bn.inputs['Strength'].default_value=bump[0]; bn.inputs['Distance'].default_value=bump[1]
         n.links.new(t.outputs['Color'],bn.inputs['Height']); n.links.new(bn.outputs['Normal'],b.inputs['Normal'])
     else: n.links.new(t.outputs['Color'],b.inputs[sock])
-def pcbmat(side):
-    m=mat('pcb'+side,(0,0,0),coat=.25); m.node_tree.nodes['Principled BSDF'].inputs['Coat Roughness'].default_value=.22
+def pcbmat(side,pre=''):
+    side=pre+side; m=mat('pcb'+side,(0,0,0),coat=.25); m.node_tree.nodes['Principled BSDF'].inputs['Coat Roughness'].default_value=.22
     tex(m,W('maps',side+'_col.png'),'Base Color',False); tex(m,W('maps',side+'_metal.png'),'Metallic'); tex(m,W('maps',side+'_rough.png'),'Roughness'); tex(m,W('maps',side+'_height.png'),None,bump=(.8,.009)); return m
 def printed(name,axis,col=(.092,.094,.097)):
     # 0.2 mm layer lines along the print direction plus fine speckle
@@ -290,15 +291,16 @@ sc.view_settings.view_transform='AgX'; sc.view_settings.look='AgX - Medium High 
 from bpy_extras.object_utils import world_to_camera_view as w2c
 ANCH=dict(panelb=(frame,(8,129.9,17.2)),cellsb=(bat[1][0],(5.4,102.7,5)),panel=(panel,(0,167.0,18.2)),arm=(armR,(21.2,137,9)),lid=(lid,(0,146,6)),cells=(bat[1][0],(5.4,103,4)),module=(parts[2][0],(5.6,143.5,1.0)),
  bq=(parts[8][0],(5.5,116.5,1)),lockin=(parts[11][0],(0,109.2,.55)),elec=(pcb,(4.75,60,0)),elec2=(pcb,(-4.75,60,0)),ntc=(parts[89][0],(0,16.8,.55)),base=(base,(-16.0,140,.7)),led=(pcb,(-10,138,-1.6)))
-fl=[int(x) for x in frames.split(',')] if '-' not in frames else list(range(int(frames.split('-')[0]),int(frames.split('-')[1])+1))
-A={}
-for f_ in fl:
-    if LOOP: loop_state(f_/LOOP%1); card.energy=700
-    else: t=f_/FPS; state(t); setcam(t); card.energy=250+1250*(1-ss(t,2.8,4.8))
-    bpy.context.view_layer.update()
-    A[f_]={k:[round(c,5) for c in w2c(sc,co,(root.matrix_world@o.matrix_basis)@Vector(p))] for k,(o,p) in ANCH.items()}
-    fp=os.path.join(out,f'{f_:04d}.png')
-    if not(os.path.exists(fp) and '--force' not in sys.argv):
-        t0=time.time(); r.filepath=fp; bpy.ops.render.render(write_still=True); print(f'F{f_} {time.time()-t0:.2f}s',flush=True)
-json.dump(A,open(os.path.join(out,f'anch_{fl[0]:04d}.json'),'w'))
-if '--save' in sys.argv: bpy.ops.wm.save_as_mainfile(filepath=os.path.join(out,'msv4.blend'))
+if MAIN:
+    fl=[int(x) for x in frames.split(',')] if '-' not in frames else list(range(int(frames.split('-')[0]),int(frames.split('-')[1])+1))
+    A={}
+    for f_ in fl:
+        if LOOP: loop_state(f_/LOOP%1); card.energy=700
+        else: t=f_/FPS; state(t); setcam(t); card.energy=250+1250*(1-ss(t,2.8,4.8))
+        bpy.context.view_layer.update()
+        A[f_]={k:[round(c,5) for c in w2c(sc,co,(root.matrix_world@o.matrix_basis)@Vector(p))] for k,(o,p) in ANCH.items()}
+        fp=os.path.join(out,f'{f_:04d}.png')
+        if not(os.path.exists(fp) and '--force' not in sys.argv):
+            t0=time.time(); r.filepath=fp; bpy.ops.render.render(write_still=True); print(f'F{f_} {time.time()-t0:.2f}s',flush=True)
+    json.dump(A,open(os.path.join(out,f'anch_{fl[0]:04d}.json'),'w'))
+    if '--save' in sys.argv: bpy.ops.wm.save_as_mainfile(filepath=os.path.join(out,'msv4.blend'))

@@ -76,6 +76,13 @@ photos, schematics, bring-up notes and measured results. The fastest paths are:
 
 ## How it works
 
+<p align="center">
+  <img src="MSV4/hardware/MSV4_Product_Film/renders/system.webp" width="100%" alt="Render: an MSV4 probe in a potted plant, next to the DisplayCenter receiver showing six plant cards">
+  <br>
+  <em>A probe and the receiver. The pot, plant and soil are only there for scale, and the
+  readings are made up.</em>
+</p>
+
 - **The probe.** A narrow circuit board pushed into the soil. Sleeping almost all the time is what
   lets it run from a small rechargeable battery and a solar panel about 3 cm across.
 - **The receiver (DisplayCenter).** A wall-powered box with a screen. It listens all the time,
@@ -106,7 +113,7 @@ about separating those effects from the water.
 ## The hardware
 
 Every board was designed in Altium. Each board page has the schematic, layout, 3D views and the
-Gerbers the board was built from.
+Gerbers the board was built from. The dark pictures are renders of the design files.
 
 ### MSV4 probe (final)
 
@@ -120,6 +127,10 @@ TPS7A0233 LDO · 0402 NTC at the tip<br>
 [Schematic](MSV4/hardware/MSV4_Probe_PCB/images/MSV4_schematic_overview.png) ·
 [Gerbers](MSV4/hardware/MSV4_Probe_PCB/MSV4_Probe_PCB_fabrication_2026-09-18.zip) ·
 [Product film](MSV4/hardware/MSV4_Product_Film/)
+
+<p align="center">
+  <img src="MSV4/hardware/MSV4_Product_Film/renders/states.webp" width="100%" alt="Render: four stages of an MSV4 probe, from bare board to assembled board, going into its case, and sealed with the solar panel tilted out">
+</p>
 
 <p>
   <img src="MSV4/hardware/MSV4_Probe_PCB/images/MSV4_four_assembled_boards.jpg" height="280" alt="Four assembled MSV4 boards">
@@ -158,6 +169,10 @@ USB-C · buzzer<br>
 [Schematic](DisplayCenter/hardware/Treebeard_ESP32_DisplayCenter/pcb/images/DisplayCenter_schematic_overview.png) ·
 [Gerbers](DisplayCenter/hardware/Treebeard_ESP32_DisplayCenter/pcb/DisplayCenter_controller_fabrication_2026-07-14.zip)
 
+<p align="center">
+  <img src="MSV4/hardware/MSV4_Product_Film/renders/receiver.webp" width="100%" alt="Render: the receiver taken apart, showing its kickstand, rear shell, ESP32-S3 controller board, touch display and front cover">
+</p>
+
 <p>
   <img src="DisplayCenter/hardware/Treebeard_ESP32_DisplayCenter/pcb/images/DisplayCenter_receiver.jpg" height="280" alt="DisplayCenter receiver showing plant cards">
   <img src="DisplayCenter/docs/DISPLAY_CARDS_SIX_PLANTS_2026-12-24.png" height="280" alt="The current plant cards: water left, water now and not in soil">
@@ -165,8 +180,8 @@ USB-C · buzzer<br>
   <img src="DisplayCenter/hardware/Treebeard_ESP32_DisplayCenter/pcb/images/DisplayCenter_pcb_3d.png" height="280" alt="DisplayCenter PCB 3D view">
 </p>
 
-The photo shows an earlier screen. The second picture is the current one, drawn by the receiver's
-own code with made-up readings.
+The photo shows an earlier case and screen; the render shows the current case design. The screen
+picture next to the photo is the current one, drawn by the receiver's own code with made-up readings.
 
 ### MSV2 probe
 
@@ -201,6 +216,12 @@ low-pass filter and a comparator.
 </p>
 
 ## Four generations
+
+<p align="center">
+  <img src="MSV4/hardware/MSV4_Product_Film/renders/generations.webp" width="100%" alt="Render: the bare MSV1, MSV2, MSV3 and MSV4 boards side by side">
+  <br>
+  <em>The four bare boards at the same scale, drawn from the Gerbers each was ordered from.</em>
+</p>
 
 | | Approach | What it taught |
 | --- | --- | --- |
@@ -309,6 +330,10 @@ reports its own layer of soil, not the whole pot.
 [Watering rules against the scale](MSV4/docs/MSV4_WATERING_MODEL_TEST_2026-12-07.md)
 
 ### Does insertion depth matter?
+
+<p align="center">
+  <img src="MSV4/hardware/MSV4_Product_Film/renders/depth.webp" width="100%" alt="Render: three MSV4 probes in cut-away soil with their tips 7, 5 and 3 cm deep">
+</p>
 
 Three sealed probes went into one weighed pot of bare soil, with tips at 7, 5 and 3 cm. Resistance
 scaled with the length of blade in the soil: the 3 cm probe read 2.16-2.25 times the 7 cm one,

@@ -10,30 +10,32 @@ HERE=Path(__file__).resolve().parent; HW=HERE.parents[1]; WORK=Path(os.environ['
 X0,X1,Y0,Y1=-14.0,14.0,-1.0,146.0; PPM=80      # mm window shared by every layer, pixels per mm
 LAYERS=[f'MSV4_{k}_{s}.gbr' for k in('Copper_Signal','Legend','Soldermask') for s in('Top','Bot')]+['MSV4.TXT']
 
-def raster(name):
+def raster(name,src=None,out=None,win=(X0,X1,Y0,Y1),ppm=PPM):
     """One Gerber or drill layer -> white-on-black PNG."""
+    X0,X1,Y0,Y1=win; PPM=ppm; src=src or GERB/name; out=out or name.rsplit('.',1)[0]
     from gerbonara import GerberFile, ExcellonFile
     from gerbonara.utils import MM
     import resvg_py
-    g=(ExcellonFile if name.endswith('.TXT') else GerberFile).open(str(GERB/name)); w,h=round((X1-X0)*PPM),round((Y1-Y0)*PPM)
+    g=(ExcellonFile if name.endswith('.TXT') else GerberFile).open(str(src)); w,h=round((X1-X0)*PPM),round((Y1-Y0)*PPM)
     svg=str(g.to_svg(force_bounds=((X0,Y0),(X1,Y1)),arg_unit=MM,svg_unit=MM,fg='white',bg='black'))
     svg=re.sub(r'(<svg[^>]*?) width="[^"]*" height="[^"]*"',lambda m:m.group(1)+f' width="{w}" height="{h}"',svg,count=1)
-    Image.open(io.BytesIO(bytes(resvg_py.svg_to_bytes(svg_string=svg,width=w,height=h)))).convert('L').save(MAPS/(name.rsplit('.',1)[0]+'.png'))
+    Image.open(io.BytesIO(bytes(resvg_py.svg_to_bytes(svg_string=svg,width=w,height=h)))).convert('L').save(MAPS/(out+'.png'))
 
-def maps(side):
+def maps(side,pre='',layer='MSV4_{}_{}',drill='MSV4',trace=(.105,.122,.135)):
     """Copper + mask + legend + drill -> colour, metal, roughness and height for one face."""
+    N=lambda k:layer.format(k,side)
     L=lambda n,b=0:(np.asarray((lambda i:i.filter(ImageFilter.GaussianBlur(b)) if b else i)(Image.open(f'{MAPS}/{n}.png'))).astype(np.float32)/255)
-    cu=L(f'MSV4_Copper_Signal_{side}',.6); op=L(f'MSV4_Soldermask_{side}',.6); lg=L(f'MSV4_Legend_{side}',.6); dr=L('MSV4',.6)
+    cu=L(N('Copper_Signal'),.6); op=L(N('Soldermask'),.6); lg=L(N('Legend'),.6); dr=L(drill,.6)
     rng=np.random.default_rng(1)
     def mix(a,b,m): return a*(1-m[...,None])+np.array(b,np.float32)*m[...,None]
     srgb=np.zeros(cu.shape+(3,),np.float32)+np.array([.070,.082,.090],np.float32)      # black mask over FR4
-    srgb=mix(srgb,[.105,.122,.135],cu)                                                   # slightly lighter over copper
+    srgb=mix(srgb,trace,cu)                                                   # slightly lighter over copper
     srgb=mix(srgb,[.36,.33,.22],op*(1-cu)); metal=op*cu
     srgb=mix(srgb,[.86,.85,.82],metal)
     lgm=lg*(1-op); srgb=mix(srgb,[.93,.93,.91],lgm); srgb=mix(srgb,[.02,.02,.02],dr); metal=metal*(1-dr)
     rough=.36*np.ones_like(cu); rough=rough*(1-lgm)+.62*lgm; rough=rough*(1-op*cu)+.27*op*cu; rough=rough*(1-dr)+.9*dr
-    h=L(f'MSV4_Copper_Signal_{side}',2.2)*.62*(1-op)+op*cu*.45+lgm*.25; h=h*(1-dr)
-    S=lambda a,n:Image.fromarray((np.clip(a,0,1)*255).astype(np.uint8)).save(f'{MAPS}/{side}_{n}.png')
+    h=L(N('Copper_Signal'),2.2)*.62*(1-op)+op*cu*.45+lgm*.25; h=h*(1-dr)
+    S=lambda a,n:Image.fromarray((np.clip(a,0,1)*255).astype(np.uint8)).save(f'{MAPS}/{pre}{side}_{n}.png')
     S(srgb,'col');S(metal,'metal');S(rough,'rough');S(h,'height')
 
 def artwork():
