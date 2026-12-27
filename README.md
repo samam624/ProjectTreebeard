@@ -5,6 +5,13 @@
 **Solar-powered soil-moisture probes, a receiver and a cloud dashboard, built to answer one
 question: *does this plant need water?***
 
+<p align="center">
+  <img src="MSV4/hardware/MSV4_Product_Film/MSV4_loop.webp" width="100%" alt="Animation: an MSV4 probe turning slowly while its case opens, showing the circuit board, batteries and solar panel, then closes again">
+  <br>
+  <em>MSV4, the final probe. A render made with AI-written scripts from its design files;
+  photos of the real ones are below.</em>
+</p>
+
 Project Treebeard watches how the soil in a houseplant's pot dries out and gets watered again. A
 probe in the soil wakes every ten minutes, takes a measurement, broadcasts it over Bluetooth LE and
 goes back to sleep, running on a small battery charged by a solar panel. A receiver on a shelf hears
@@ -20,17 +27,6 @@ test planning, bench and field measurement, firmware requirements, and hardware 
 Software implementation was AI-assisted and verified against physical hardware and recorded data;
 the exact contribution boundary is documented in [`CONTRIBUTIONS.md`](CONTRIBUTIONS.md). The
 repository keeps the failures alongside the things that worked.
-
-<p align="center">
-  <img src="MSV4/hardware/MSV4_Product_Film/MSV4_board_assembly_small.gif" width="48%" alt="Animation: parts landing on a bare MSV4 board until it is fully assembled">
-  &nbsp;
-  <img src="MSV4/hardware/MSV4_Product_Film/MSV4_exploded_loop_small.gif" width="48%" alt="Animation: the MSV4 board, batteries, case and solar panel coming together into a finished probe">
-</p>
-
-<p align="center"><em>MSV4 going together. These are renders, made with AI-written scripts from the
-board and case design files.</em>
-<a href="MSV4/hardware/MSV4_Product_Film/MSV4_product_film.mp4">Full film (14&nbsp;s)</a> ·
-<a href="MSV4/hardware/MSV4_Product_Film/README.md">What is real and what is illustrative</a></p>
 
 <p align="center">
   <img src="MSV4/docs/images/MSV4_depth_test_pot_2026-12-13.jpg" height="260" alt="Three finished, sealed MSV4 probes with their solar panels in one pot">
@@ -122,7 +118,8 @@ inside a guard ring on both faces, and a temperature sensor at the tip.
 TPS7A0233 LDO · 0402 NTC at the tip<br>
 [Board page](MSV4/hardware/MSV4_Probe_PCB/) ·
 [Schematic](MSV4/hardware/MSV4_Probe_PCB/images/MSV4_schematic_overview.png) ·
-[Gerbers](MSV4/hardware/MSV4_Probe_PCB/MSV4_Probe_PCB_fabrication_2026-09-18.zip)
+[Gerbers](MSV4/hardware/MSV4_Probe_PCB/MSV4_Probe_PCB_fabrication_2026-09-18.zip) ·
+[Product film](MSV4/hardware/MSV4_Product_Film/)
 
 <p>
   <img src="MSV4/hardware/MSV4_Probe_PCB/images/MSV4_four_assembled_boards.jpg" height="280" alt="Four assembled MSV4 boards">

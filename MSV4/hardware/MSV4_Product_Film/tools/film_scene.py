@@ -1,11 +1,12 @@
 # MSV4 product film: builds the scene from STEP meshes + Gerber maps and renders frames with Cycles.
 # usage: film_scene.py OUTDIR FRAMES(e.g. 0-60 or 5,90,200) SCALE% SAMPLES [--force] [--save]
 # env: FILM_WORK = folder holding mesh/ and maps/ (see prepare.py); FPS = 30 or 60
+#      LOOP = number of frames: renders the seamless README loop (see "loop" below) instead of the film
 import bpy, bmesh, sys, os, json, math, time, numpy as np
 from mathutils import Matrix, Vector
 HERE=os.path.abspath(os.environ['FILM_WORK']); W=lambda *p: os.path.join(HERE,*p)
 out,frames,scale,samples=os.path.abspath(sys.argv[1]),sys.argv[2],int(sys.argv[3]),int(sys.argv[4])
-FPS=int(os.environ.get('FPS',30)); os.makedirs(out,exist_ok=True)
+FPS=int(os.environ.get('FPS',30)); LOOP=int(os.environ.get('LOOP',0)); os.makedirs(out,exist_ok=True)
 bpy.ops.wm.read_factory_settings(use_empty=True); sc=bpy.context.scene
 
 # ---------- materials ----------
@@ -206,9 +207,12 @@ def state(t):
     eb,eB,el,ea=1-ss(t,8.9,10.2),1-ss(t,8.75,9.9),1-ss(t,9.15,10.45),1-ss(t,9.4,10.8)
     far=70
     zb=-36*eb-190*arr(3.55); zB=15*eB+far*arr(3.65); zl=43*el+far*arr(3.8); za=58*ea+far*arr(3.95); sx_=9*ea; sc_=4.5*ea+10*(1-ss(t,4.4,5.6))
-    show=t>3.55
-    setm([base],T((-70*arr(3.55),0,zb)));  [setm(b,T((0,0,zB+ (0 if k==0 else 0)))) for k,b in enumerate(bat)]; setm([lid],T((0,0,zl)))
-    dep=ss(t,10.45,11.75); a=mix(A0,math.radians(17),dep); tilt=mix(0,math.radians(50),dep)
+    place(-70*arr(3.55),zb,zB,zl,za,sx_,sc_,ss(t,10.45,11.75),t>3.55)
+    return dict(eb=eb,ea=ea)
+def place(xb,zb,zB,zl,za,sx_,sc_,dep,show=True):
+    """Case back, cells, lid and panel arm at the given offsets (mm); dep = 0 panel folded, 1 tilted out."""
+    setm([base],T((xb,0,zb))); [setm(b,T((0,0,zB))) for b in bat]; setm([lid],T((0,0,zl)))
+    a=mix(A0,math.radians(17),dep); tilt=mix(0,math.radians(50),dep)
     G=T((0,0,za)); Ra=about(PN,RX(a-A0)); pf=PN+Vector((0,LA*math.cos(a),LA*math.sin(a))); Fm=T(pf)@RX(-tilt)@T(-PF)
     setm([armL],T((-sx_,0,0))@G@Ra); setm([armR],T((sx_,0,0))@G@Ra); setm([frame,panel],G@Fm)
     for sx,fr,obs in scr: setm(obs,T((sx*(sx_+sc_),0,0))@G@(Fm if fr else Ra))
@@ -219,7 +223,25 @@ def state(t):
         arm=lambda f: G@T((-sx_,0,0))@Ra@(PN+d*(LA*f)+nrm*(q*.55)+Vector((-19.75,0,0)))
         pts=[G@Fm@Vector((q*2.0,149.2,15.6)),G@Fm@Vector((-7+q*.5,147.5+q*.6,13.2)),G@Fm@Vector((-15.5,146.5+q*.7,14.2)),arm(.80),arm(.45),arm(.14),T((0,0,zl))@Vector((-16.0,121.5+q*.55,4.3))]
         for bp,p in zip(cu.splines[0].bezier_points,pts): bp.co=p
-    return dict(eb=eb,ea=ea)
+# ---------- loop: u runs 0..1 and every value at 1 equals the value at 0; the turn never stops ----------
+def win(u,a,b,c,d): return ss(u,a,b)*(1-ss(u,c,d))
+LR=np.random.default_rng(3)
+for c in comps: c['lift']=11 if c['s']==2 else 7.5 if c['s'] in(8,108,75,11,43,107,7) else LR.uniform(2.5,6.5); c['ph']=LR.uniform(-.02,.02)
+def loop_state(u):
+    for c in comps:
+        e=0 if c['bot'] else win(u,.25+c['ph'],.42+c['ph'],.56+c['ph'],.71+c['ph'])
+        setm(c['obs'],T((0,0,c['lift']*e)))
+        for o in c['obs']: o.hide_render=e>0 and o.name in fil
+    eb,eB,el,ea=win(u,.17,.40,.62,.85),win(u,.19,.41,.60,.82),win(u,.16,.39,.63,.86),win(u,.13,.37,.65,.89)
+    place(0,-30*eb,21*eB,44*el,58*ea,8*ea,5*ea,1-win(u,.06,.24,.80,.98))
+    # one full turn per loop: slow while open, quicker past the closed back, never stopped
+    th=360*(u-.5)+C['ease']*57.3*math.sin(2*math.pi*u)+C['face']; o=win(u,.08,.44,.56,.92)
+    lean=Matrix.Rotation(math.radians(mix(C['lean0'],C['lean1'],o)),4,'Y'); c=Vector((0,mix(C['y0'],C['y1'],win(u,0,.27,.68,1)),mix(5,C['z1'],o)))
+    root.matrix_world=lean@Matrix.Rotation(math.radians(th),4,'Z')@Matrix.Rotation(math.radians(90),4,'X')@Matrix.Scale(S,4)@T(-c)
+    e=math.radians(C['elev']); d=mix(C['d0'],C['d1'],o); dv=Vector((0,-math.cos(e),math.sin(e)))
+    co.matrix_world=T(dv*d)@(-dv).to_track_quat('-Z','Y').to_matrix().to_4x4(); cd.lens=62; cd.dof.focus_distance=d; cd.dof.aperture_fstop=16
+# lean and distance closed(0)/open(1), point kept in frame, camera elevation, turn easing, angle when fully open
+C=dict(lean0=62,lean1=12,d0=39,d1=31.5,y0=90,y1=125,z1=15,elev=12,ease=.7,face=50); C.update(json.loads(os.environ.get('LOOPCAM','{}')))
 # camera keys: t, target(world, x y z), azimuth, elevation, distance, focal, fstop
 K=[(0.0,(-.15,-.1,4.65),-36,34,5.4,62,.8),(1.7,(.05,-.1,4.40),-24,38,6.2,62,.85),(3.1,(.1,-.1,4.0),-20,36,8.2,62,1.2),(5.4,(.30,-2.05,.15),-50,13,31,62,20),
    (8.8,(.30,-2.05,.15),-58,11,30.4,62,20),(10.8,(-1.2,-.1,.3),-42,9,29.5,62,20),(12.2,(-2.25,.85,.35),-28,7,28.7,62,20),(14.5,(-2.25,.85,.35),-22,7,28.2,62,20)]
@@ -253,8 +275,12 @@ area((-6,-30,-12),(0,0,-3),20,1900,(.9,.96,1))            # low fill: lifts the 
 wd=bpy.data.worlds.new('w'); sc.world=wd; wd.use_nodes=True; wd.node_tree.nodes['Background'].inputs[0].default_value=(.55,.62,.70,1); wd.node_tree.nodes['Background'].inputs[1].default_value=.28
 
 # ---------- render ----------
+if LOOP:    # the panel turns through every light's reflection: a duller face keeps it from flashing white
+    b=M['panel'].node_tree.nodes['Principled BSDF']; b.inputs['Coat Weight'].default_value=.12; b.inputs['Coat Roughness'].default_value=.3
+    for l in list(b.inputs['Metallic'].links): M['panel'].node_tree.links.remove(l)
+    b.inputs['Metallic'].default_value=0; b.inputs['Roughness'].default_value=.62; b.inputs['Specular IOR Level'].default_value=.2
 root.matrix_world=BASE
-r=sc.render; r.engine='CYCLES'; r.resolution_x,r.resolution_y=1080,1350; r.resolution_percentage=scale; r.film_transparent=True; r.use_persistent_data=True
+r=sc.render; r.engine='CYCLES'; r.resolution_x,r.resolution_y=(1280,640) if LOOP else (1080,1350); r.resolution_percentage=scale; r.film_transparent=True; r.use_persistent_data=True
 r.image_settings.file_format='PNG'; r.image_settings.color_mode='RGBA'; r.image_settings.compression=30
 cp=bpy.context.preferences.addons['cycles'].preferences; cp.compute_device_type='OPTIX'; cp.get_devices()
 for d in cp.devices: d.use=d.type=='OPTIX'
@@ -267,7 +293,9 @@ ANCH=dict(panelb=(frame,(8,129.9,17.2)),cellsb=(bat[1][0],(5.4,102.7,5)),panel=(
 fl=[int(x) for x in frames.split(',')] if '-' not in frames else list(range(int(frames.split('-')[0]),int(frames.split('-')[1])+1))
 A={}
 for f_ in fl:
-    t=f_/FPS; state(t); setcam(t); card.energy=250+1250*(1-ss(t,2.8,4.8)); bpy.context.view_layer.update()
+    if LOOP: loop_state(f_/LOOP%1); card.energy=700
+    else: t=f_/FPS; state(t); setcam(t); card.energy=250+1250*(1-ss(t,2.8,4.8))
+    bpy.context.view_layer.update()
     A[f_]={k:[round(c,5) for c in w2c(sc,co,(root.matrix_world@o.matrix_basis)@Vector(p))] for k,(o,p) in ANCH.items()}
     fp=os.path.join(out,f'{f_:04d}.png')
     if not(os.path.exists(fp) and '--force' not in sys.argv):

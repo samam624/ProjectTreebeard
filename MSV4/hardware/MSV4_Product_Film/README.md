@@ -1,16 +1,21 @@
 # MSV4 product film
 
-A 14.5 second render of the MSV4 probe: parts land on the board, the assembly opens up with labels,
-then it closes and the solar panel tilts into place.
+Renders of the MSV4 probe, made with AI-written scripts from the board and case design files:
 
-![MSV4 exploded view](MSV4_exploded_loop.gif)
+- **The loop**, shown in the main README: the probe turns while its case opens and closes. It has no
+  start or end, so it repeats without a jump.
+- **The film** (14.5 s): parts land on the board, the assembly opens up with labels, then it closes and
+  the solar panel tilts into place.
+
+![MSV4 loop](MSV4_loop.webp)
 
 | File | What it is |
 | --- | --- |
+| `MSV4_loop.webp` | The loop for web pages, 1280 x 640, 30 fps, 10 s |
+| `MSV4_loop.mp4` | The same loop as video |
 | `MSV4_product_film.mp4` | The film, 1080 x 1350 (4:5), 60 fps, no sound |
-| `MSV4_exploded_loop.gif` | Assembly closing and opening, loops without a jump |
-| `MSV4_board_assembly.gif` | Parts landing on the board |
-| `*_small.gif` | Lighter copies of both GIFs (448 px, 15 fps), shown in the main README |
+| `MSV4_exploded_loop.gif` | Clip from the film: assembly closing and opening, with a pause at each end |
+| `MSV4_board_assembly.gif` | Clip from the film: parts landing on the board, then a cut back to the bare board |
 | `MSV4_still_*.png` | Three full-size stills |
 
 ## What is real and what is illustrative
@@ -39,15 +44,20 @@ cad\Scripts\python tools\film_labels.py C:\film_work\frames C:\film_work\out 60
 ffmpeg -framerate 60 -i C:\film_work\out\%04d.png -c:v libx264 -crf 17 -pix_fmt yuv420p MSV4_product_film.mp4
 ```
 
-The GIFs use every third `film_labels.py --clean` frame (20 fps), renumbered from 0000, with a short hold
-at each end of the motion. The `_small` copies are made from the same frames with:
+The loop uses the same scene with `LOOP` set to its number of frames:
 
 ```powershell
-ffmpeg -framerate 20 -i %04d.png -vf "fps=15,scale=448:-2:flags=lanczos,split[a][b];[a]palettegen=max_colors=200:stats_mode=full[p];[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle" out.gif
+$env:LOOP = "300"
+bl\Scripts\python tools\film_scene.py C:\film_work\loop 0-299 100 96
+cad\Scripts\python tools\loop_encode.py C:\film_work\loop MSV4_loop.webp 30
+cad\Scripts\python tools\loop_encode.py C:\film_work\loop MSV4_loop.mp4 30
 ```
 
-(`max_colors=256` for the exploded loop.)
+Its motion is `loop_state` in `tools/film_scene.py`, and its framing is the `C` settings just below it.
+In the loop the solar panel has a duller surface than in the film, because it turns through every light.
 
-The render took about 9 minutes on an RTX 4070, split into four frame ranges running at once. Label
+The two GIFs are cut from the film's `--clean` frames at 20 fps.
+
+The film took about 9 minutes on an RTX 4070, split into four frame ranges running at once. Label
 text and timing are the `L` list in `tools/film_labels.py`; changing them does not need a new render.
 Camera moves are the `K` list in `tools/film_scene.py`.
