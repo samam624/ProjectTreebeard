@@ -32,6 +32,12 @@ Several sessions share this checkout. Before moving a file, check that nobody ha
 | T4 | Flash the parents' receiver with `first-reading-v1` (the main one has it since 2026-12-28): [a watering ends an alert at the first wet reading](../DisplayCenter/docs/MSV4_LOCAL_WATER_LEFT.md#how-fast-a-watering-ends-an-alert), and [a card gets its number at the first reading](../DisplayCenter/docs/MSV4_LOCAL_WATER_LEFT.md#when-a-card-gets-its-number) after a restart or in a new pot. No real watering seen on it yet | Both run it, and a real watering was seen to end the card's alert and the LED within one report |
 | T3 | Try the [Bluetooth repeater](../DisplayCenter/docs/BLE_REPEATER.md) on an ESP32-S3 board. It is written and tested on the PC, and has not run on hardware. An M5Stack AtomS3U was ordered on 2026-12-26, due 2027-01-02 to 01-04 | The first trial in that document has been done and its result written there |
 
+### P. Planned
+
+| ID | What | Done when |
+| --- | --- | --- |
+| P1 | Program the pump board. When it may water is written down: [moisture decides, days back it up](../DisplayCenter/docs/PUMP_WATERING_RULE.md). It is replayed on recorded pots and in no firmware | A pump waters a real pot by that rule, and stops and tells someone when the probe sees no water arrive |
+
 ## Target layout
 
 `NEW` marks a folder that does not exist yet.

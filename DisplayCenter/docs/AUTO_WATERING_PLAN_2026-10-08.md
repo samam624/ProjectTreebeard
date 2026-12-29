@@ -47,6 +47,8 @@ enough that run time means volume, and running dry does not hurt it.
 
 ## Rules the firmware should follow
 
+**When to water:** [PUMP_WATERING_RULE.md](PUMP_WATERING_RULE.md) (added 2026-12-28). The limits below still apply.
+
 - A watering command is "run for N seconds", never "on" followed by "off". The limit is enforced
   at the pump end.
 - Hard limits: longest single run, most per day, shortest gap between runs.
