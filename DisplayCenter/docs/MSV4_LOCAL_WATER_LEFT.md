@@ -6,6 +6,9 @@ The receiver decides when to show WATER NOW. Each plant uses one of two methods,
 
 ## Moving a probe to another pot
 
+**Without home WiFi, "Learn this pot again" does nothing:** the reset goes to the cloud, and the receiver fetches it from there. Water the pot
+once with the probe in it instead.
+
 A receiver that missed the time in air cannot reliably distinguish a new pot from watering the old one. Reset each moved plant explicitly. The following steps apply to receiver builds with `autoCal.receiverSlope.waterRuleVersion` equal to 4 in `/data`.
 
 1. Connect the receiver to WiFi. Put the probes in their new pots and confirm each plant gets a fresh reading at its final location. Check that the probe numbers match the intended plants.
@@ -29,6 +32,55 @@ If heat or missing readings prevent normal learning in hours 11–23, the receiv
 
 There is no drying-speed test and no 14-day reminder. The receiver retains its 30-day hourly file for recovery and timers. A checksummed checkpoint of at most 1 KiB per probe holds the running soil estimate. Files from an older rule keep their hours and rebuild the estimate from them once. A changed air calibration also rebuilds it. A receiver starting without local records has to learn from new observations.
 
+## How fast a watering ends an alert
+
+Built on 2026-12-28 as `watering-clears-alert-v1`. **On the main receiver since 2026-12-28, not on the parents'.** The maintainer
+wants a watering to end the card's alert, the sound and the probe's LED as fast as possible.
+
+The rules work in clock hours, so they went on asking until most of an hour was wet. The LED then heard of it one report later. Now, while a
+card says WATER NOW or OVERDUE:
+
+1. Each reading is judged as it comes in. One is enough if resistance is under 60 % of its highest in the last day. On the days reminder, two
+   of the last three are enough for the smaller climb that restarts the count.
+2. The LED's answer waits for that, up to 2 seconds, so the probe hears it in the same wake.
+3. Nothing is saved from it. The next reading is judged again, so a false one hides the alert for one reading and the days stay as they were.
+   The finished hours still decide what is kept.
+
+Longest time from the watering to the card and the LED both being clear, with a reading every 10 minutes:
+
+| Watering | `card-redesign-v2` | `watering-clears-alert-v1` |
+| --- | ---: | ---: |
+| 11 recorded waterings, replayed at every 5 minutes of the hour | 90 min | 10 min |
+| Small, days reminder (simulated) | 99 min | 19 min |
+| Soaks in over 2 hours, days reminder (simulated) | 105 min | 26 min |
+
+Each missed report adds 10 minutes. In battery saver the probe reports every 30 minutes, so it takes up to 30. On the soil reminder, a
+watering that lowers resistance by less than 40 % ends the alert only through water left, as before.
+
+Replayed over 23,085 recorded readings from five probes, no alert went away and came back that did not already do so before the change.
+No real watering has been seen to end an alert on the receiver yet.
+
+## When a card gets its number
+
+From build `first-reading-v1` (2026-12-28) the first reading after a restart, or in a new pot, is judged as it comes in, so the card goes from
+"Waiting" straight to what the receiver knows. Before, it said "Uncertain" or "Learning" until the next 10-minute run, and the screen showed
+the result only at the next report.
+
+- **Days reminder:** the full number of days at the first soil reading, also when most of that hour was in air. Out of the soil means a new pot,
+  so the count starts there. Nothing is saved from it: a false one is gone at the next reading.
+- **Soil reminder:** after a restart, water left at the first reading. A new pot still says "Learning" for about 11 hours.
+- **Without WiFi** the time off is taken from the probe's report count at its first report, because no real time will come.
+- **Still slow:** a receiver that restarts without a clock, when every probe it knows has restarted since too. "Learning" then lasts up to
+  65 minutes, or until a phone opens the page.
+
+From the first soil reading to the days on the screen, simulated with a report every 10 minutes and no WiFi:
+
+| Case | `card-redesign-v2` | `first-reading-v1` |
+| --- | ---: | ---: |
+| In soil before power-up | 10 min | at once |
+| In air first, with the receiver on | 10 to 40 min | at once |
+| The probe restarted too, and no other can tell the time off | 10 to 30 min | 40 to 70 min |
+
 ## How the days timer counts
 
 Its own file since 2026-12-25, `WaterTimer.h`. Before that it ran the retired drying-speed rule to get one number.
@@ -40,7 +92,7 @@ Its own file since 2026-12-25, `WaterTimer.h`. Before that it ran the retired dr
 
 It runs for every MSV4 probe, also in soil mode, and two numbers per probe are kept on flash: the hour the count starts from, and that highest moisture number.
 
-Two faults fixed in the source on 2026-12-25, not flashed yet:
+Two faults fixed on 2026-12-25. The main receiver has the fixes since 2026-12-26, the parents' does not:
 
 - The highest number was worked out again from the 30 days of kept hours. When rain kept the soil soaked for longer than that, the last climb was no longer among them, and a 5-day timer said WATER NOW on day 35 and OVERDUE on day 37. A file saved by an older build finds the number again if its last watering is among the kept hours.
 - A probe on the default air value can read below it in dry soil, so the soil rule only starts at the watering itself. The timer then looked for the climb from that hour on and found the watering up to four days late, as on sensor 10's record of 2026-12-12.
@@ -53,14 +105,14 @@ The rules count hours on the receiver's own clock, so after a restart it has to 
 
 1. The real time from the cloud or a phone, if the receiver knew the time before it went off.
 2. The number of reports a probe sent meanwhile, times its usual interval. This is wrong when the probe switched between 10 and 30 minute
-   reports (battery saver) during the outage, so the receiver first waits 10 minutes for the real time.
+   reports (battery saver) during the outage, so the receiver first waits 10 minutes for the real time. Set to run without WiFi, it does not.
 3. After 65 minutes with neither, no time at all. That can only make a reminder later.
 
 `/data` shows which one was used: `autoCal.receiverSlope.clock` is `time`, `probe` or `zero`.
 
-## Fixed 2026-12-26, not flashed yet
+## Fixed 2026-12-26, main receiver only
 
-Until both receivers are flashed they still do the following:
+Until it is flashed, the parents' receiver still does the following:
 
 - **Setup page:** after a probe number is changed but not saved, **Learn this pot again** comes back within 3 seconds and resets the old
   number. Save first, then reset. The new build keeps the button away until the save, and its question names the plant and the probe.

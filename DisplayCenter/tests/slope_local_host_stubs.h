@@ -37,6 +37,12 @@ typedef int portMUX_TYPE;
 inline void* heap_caps_calloc(size_t n, size_t size, int) { return calloc(n, size); }
 inline void vTaskDelay(int) {}
 #define pdMS_TO_TICKS(x) (x)
+#define pdTRUE 1
+typedef void* TaskHandle_t;
+inline int hostTaskWakes = 0;   // times the slope task was woken early
+inline TaskHandle_t xTaskGetCurrentTaskHandle() { return &hostTaskWakes; }
+inline void xTaskNotifyGive(TaskHandle_t) { hostTaskWakes++; }
+inline uint32_t ulTaskNotifyTake(int, int) { return 0; }
 
 // ---- Serial
 struct HostSerial
@@ -151,6 +157,7 @@ inline portMUX_TYPE historyQueueMux = 0;
 inline uint64_t cloudTimeAnchorEpochMs = 0;
 inline uint32_t cloudTimeAnchorMillis = 0;
 inline volatile bool sensorDataDirty = false;
+inline bool wifiLocalOnly = false;
 // The cloud's or a phone's time, as the offset from esp_timer; 0 = not told this boot.
 inline int64_t hostLiveClockOffsetMs = 0;
 inline bool liveClockUtcMs(uint64_t& utcMs)

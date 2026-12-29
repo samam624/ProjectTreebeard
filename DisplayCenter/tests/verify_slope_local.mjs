@@ -9,9 +9,20 @@ import { mkdtempSync } from "node:fs";
 import { availableParallelism, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { readSketch } from "./sketch.mjs";
 import { cxx, env } from "./slope_host_tools.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
+
+// The probe listens once per wake, so the answer for its LED must not go out before its new reading is judged.
+const sketch = readSketch();
+const at = (text) => {
+  if (sketch.split(text).length !== 2) throw new Error(`expected once in the sketch: ${text}`);
+  return sketch.indexOf(text);
+};
+if (at("slopeLocalIngest(sensorId, publishedReading);") > at("waterBeaconRequested = true;")) throw new Error("the LED's answer is asked for before the reading is taken in");
+const waits = at("(int32_t)(now - waterBeaconRequestedAtMs) < (int32_t)WATER_BEACON_WAIT_MS && slopeLocalJudging()");
+if (waits > at("if (waterNowAnswer(sensorId, waterNow))")) throw new Error("the LED's answer does not wait for the reading to be judged");
 
 const exe = join(mkdtempSync(join(tmpdir(), "slope-local-")), "slope_local_host_test.exe");
 execFileSync(cxx, ["-std=c++17", "-O2", "-Wall", "-Wextra", "-Werror", "-o", exe, join(here, "slope_local_host_test.cpp")],

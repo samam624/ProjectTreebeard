@@ -131,6 +131,11 @@ left; one reading scatters 0.9 %.
   This is a fixed offset per board. It does not show in one probe's own trace; it is a shift in
   level between two probes read on one scale. Board 1's die happens to sit within 0.4 °C of its
   tip (the filter's −0.39 °C).
+  **Measured since, 2026-12-28.** In air on one desk overnight (12-12 22:30 to 12-13 09:00, 63 readings each), boards 1, 2 and 3
+  averaged 20.27, 20.63 and 20.64 °C: 0.37 °C apart, inside the ±0.4. The gap kept its size for all ten hours. Board 5 was not
+  there, so its own offset is not measured. In soil the gaps are larger and move, so they are real temperatures. Between
+  02:00 and 06:00, board 5 (planted Begonia) was 0.5 °C cooler than board 1 (bare soil, 7 cm deep) on 12-21 with its pot drying,
+  and 2.6 °C cooler on 12-24, hours after it was watered. The two dies stayed within 0.4 °C of each other on both nights.
 - **No history.** A two-hour filter is wrong until it has two hours of unbroken readings behind
   it. Board 1 restarted twice on 10-11, and the receiver loses packets in bursts.
 - **Nothing of the board's own.** The die is at the end in the air: whatever warms it at midday

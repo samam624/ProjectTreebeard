@@ -31,6 +31,10 @@ int bluetoothSendDbm()
 // closed. So each new MSV4 packet asks for this long on air, which covers a packet caught at the
 // very start of the window plus the listen. See serviceWaterBeacon() and WaterBeacon.h.
 const uint32_t WATER_BEACON_BROADCAST_MS = 8000;
+// A new reading may end a plant's alert, or give the first answer after a restart, so the answer waits for it to be worked out, a
+// fraction of a second.
+// Not longer than this: then the last answer goes out.
+const uint32_t WATER_BEACON_WAIT_MS = 2000;
 volatile bool waterBeaconRequested = false;   // set by the BLE callback, taken by loop()
 volatile uint32_t waterBeaconRequestedAtMs = 0;
 bool waterBeaconActive = false;
@@ -148,6 +152,13 @@ void serviceWaterBeacon(uint32_t now)
   {
     return;
   }
+#if TREEBEARD_ENABLE_WIFI
+  // Signed: loop() read `now` before a packet that came in just since.
+  if ((int32_t)(now - waterBeaconRequestedAtMs) < (int32_t)WATER_BEACON_WAIT_MS && slopeLocalJudging())
+  {
+    return;
+  }
+#endif
   waterBeaconRequested = false;
 
   uint16_t known = 0;

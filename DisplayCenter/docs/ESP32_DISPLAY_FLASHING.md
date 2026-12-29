@@ -1,5 +1,47 @@
 # ESP32 Display Flashing Notes
 
+**FLASHED 2026-12-28 ~21:32 PST, main receiver only** (COM16, MAC `28:84:85:46:70:d8` read before the write; hash verified; `/device` reports
+it; cards, brightness, rotation and sound settings unchanged): `Treebeard runtime build 2026-12-28 first-reading-v1`. The parents' receiver
+still runs `card-redesign-v2`.
+
+- A card gets its number at the first reading after a restart, or in a new pot
+  ([how](MSV4_LOCAL_WATER_LEFT.md#when-a-card-gets-its-number)). It is the only change from `watering-clears-alert-v1`.
+- Seen on the receiver: sensors 10, 14 and 12 went from "Waiting" to 49, 41 and 58 %, the same as before, within a second of their first
+  reports at 21:34:37, 21:36:38 and 21:38:56. Stored hours kept, uploads work.
+- For part of that second `/data` can still say "Uncertain", so the screen may show it for up to 2 seconds.
+- A probe going from air into soil on the days reminder was tested on the PC only.
+- Its source is the commit after 3637c7f. To go back: check out 3637c7f (`ble-20dbm-v1`) and flash it. The files on the receiver keep their
+  layout.
+
+**FLASHED 2026-12-28 ~21:03 PST, main receiver only** (COM16, MAC `28:84:85:46:70:d8` read before the write; hash verified; `/device` reports
+it; cards, brightness, rotation and sound settings unchanged): `Treebeard runtime build 2026-12-28 watering-clears-alert-v1`. The parents'
+receiver still runs `card-redesign-v2`.
+
+- A watering ends an alert at the first wet reading ([how](MSV4_LOCAL_WATER_LEFT.md#how-fast-a-watering-ends-an-alert)). It is the only change
+  from `ble-20dbm-v1`. No plant was asking for water, so that has not been seen on the receiver yet.
+- Sensors 10, 12 and 14 came back at 49, 58 and 41 %, the same as before, with their stored hours kept. Uploads work.
+- The three cards said "Uncertain" until 21:14:40, 11 minutes after the restart, although the receiver had already worked those numbers out from
+  its stored hours. A card needs a reading heard since the restart, and the next calculation comes 10 minutes after the first. Not new here.
+- Its source was not committed by itself. To go back: check out 3637c7f (`ble-20dbm-v1`) and flash it. The files on the receiver keep their
+  layout.
+
+**FLASHED 2026-12-26 ~17:02 PST, main receiver only** (COM16, MAC `28:84:85:46:70:d8` read before the write; hash verified; `/device` reports
+it; cards, brightness, rotation and sound settings unchanged): `Treebeard runtime build 2026-12-26 ble-20dbm-v1`. The parents' receiver still
+runs `card-redesign-v2`.
+
+- Bluetooth is sent at +20 dBm in place of +9 ([why](BLE_REPEATER.md#making-it-stronger)). It is the only change from `second-review-v1`.
+- `ble-beacon 20` printed `txPowerDbm=20 rawLevel=15`, and the PC heard it at a median of -27 dBm. There is no reading at +9 from the same spot,
+  so the gain itself is not measured.
+- Sensors 1, 10, 12 and 14 all reported within 7 minutes. The three MSV4 cards had their percent back after 11 minutes, within a point of
+  before, with their stored hours kept.
+- Reading the serial port for that test made the receiver slow afterwards: web answers took 2 to 4 seconds until a restart at 17:17. The build is
+  not the cause ([why](#restart-after-the-serial-monitor)).
+- To go back: check out 3658d83 and flash it. The files on the receiver keep their layout.
+
+**FLASHED 2026-12-26 ~00:16 PST, main receiver** (time worked out from its uptime at 17:01; no record was made then): `Treebeard runtime build
+2026-12-26 second-review-v1`, commit 3658d83, with the [six fixes](MSV4_LOCAL_WATER_LEFT.md#fixed-2026-12-26-main-receiver-only) and the two
+days timer fixes.
+
 **FLASHED 2026-12-25 ~22:32 PST, main receiver only** (COM16, MAC `28:84:85:46:70:d8` read before the write; hash verified; `/device` reports
 it; cards, brightness, rotation and sound settings unchanged): `Treebeard runtime build 2026-12-25 phone-page-files-v1`, commit ea032f1. The
 parents' receiver still runs `card-redesign-v2`.
@@ -601,7 +643,7 @@ What the build adds:
   `ble-beacon <1-600>`. The last advertises a non-connectable `MSV2-DISPLAY` beacon for that many
   seconds so a PC can measure this board's BLE signal. The receiver otherwise never transmits
   over BLE. In the setup portal this is also the first BLE init, and BLE then stays up until
-  the next reboot.
+  the next reboot. From build `ble-20dbm-v1` (2026-12-26) it sends at +20 dBm, 12 dB louder than a probe.
 
 BLE signal from the board to the PC, measured 2026-11-19 ~13:45 PST. The antenna was inside the
 V2 enclosure and the board was next to the maintainer's computer (not its final location). The
@@ -1004,6 +1046,14 @@ Upload to a different port:
 ```powershell
 powershell -ExecutionPolicy Bypass -File DisplayCenter\scripts\arduino_display.ps1 -Action upload -Port COM16
 ```
+
+### Restart after the serial monitor
+
+After anything has read the serial port and closed it, restart the receiver if it stays plugged into the computer. The ESP32 library still
+takes the computer for a reader, so once its buffer is full each `Serial.print` waits 20 times 100 ms, 2 seconds. That holds up the main loop,
+and with it the web pages and probably touch. Measured on 2026-12-26: `/ping` took 0.02 to 0.35 s with the port open and read, and up to 4.3 s
+after it was closed. After a restart, 73 of 74 requests took about half a second or less. On a wall charger it should not happen (from the
+library's source, not tried).
 
 Serial monitor:
 

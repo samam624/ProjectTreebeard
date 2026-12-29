@@ -10,8 +10,8 @@ runs, read [fleet.json](../MSV3/fleet.json), not this file.
 
 The larger changes are done. What is left needs someone at the hardware, or the maintainer's word for a deploy.
 
-The parents have had their receiver and boards 2 and 4 since 2026-12-25. They are not set up yet and are treated as working until
-then (H).
+The parents have had their receiver and boards 2 and 4 since 2026-12-25. They set it up with the maintainer: no home WiFi,
+the days reminder, sound off.
 
 Several sessions share this checkout. Before moving a file, check that nobody has uncommitted edits in it: that is how work gets lost.
 
@@ -21,14 +21,16 @@ Several sessions share this checkout. Before moving a file, check that nobody ha
 
 | ID | What | Done when |
 | --- | --- | --- |
-| H1 | Set up at the parents' house in the order given in [Moving a probe to another pot](../DisplayCenter/docs/MSV4_LOCAL_WATER_LEFT.md#moving-a-probe-to-another-pot) | Both cards show a believable water left the next day |
+| H1 | The parents' receiver was set up with the maintainer by 2026-12-28: no home WiFi, days reminder, sound off. The probes are in soil. The card said Learning when the maintainer left, right after the first soil reading; their build does that for 10 to 40 minutes (simulated). Nobody has said yet that it now shows days, or that a real watering restarted the count there | Both cards show the full number of days after a watering |
 
 ### T. Fixed in the source, not running yet
 
 | ID | What | Done when |
 | --- | --- | --- |
-| T1 | Flash both receivers: the two [days timer fixes](../DisplayCenter/docs/MSV4_LOCAL_WATER_LEFT.md#how-the-days-timer-counts) of 2026-12-25, which affect only plants on the days reminder, and the [six fixes](../DisplayCenter/docs/MSV4_LOCAL_WATER_LEFT.md#fixed-2026-12-26-not-flashed-yet) of 2026-12-26 | Both receivers run a build that has them, and the notes about the old build are out of [CURRENT_BEHAVIOR.md](CURRENT_BEHAVIOR.md) and that document |
+| T1 | Flash the parents' receiver (the main one has all of this since 2026-12-26): the two [days timer fixes](../DisplayCenter/docs/MSV4_LOCAL_WATER_LEFT.md#how-the-days-timer-counts) of 2026-12-25, which affect only plants on the days reminder, and the [six fixes](../DisplayCenter/docs/MSV4_LOCAL_WATER_LEFT.md#fixed-2026-12-26-main-receiver-only) of 2026-12-26, and Bluetooth sent [at +20 dBm](../DisplayCenter/docs/BLE_REPEATER.md#making-it-stronger) in place of +9. Build `first-reading-v1` has all of them, and T4 | The parents' receiver runs a build that has them, and the notes about the old build are out of [CURRENT_BEHAVIOR.md](CURRENT_BEHAVIOR.md) and that document |
 | T2 | Deploy `receiver-snapshot` and `plant-dashboard` to Supabase. A silent probe's reading keeps getting older after a receiver restart, and History no longer takes an hour of repeated packets for air. Both functions carry the rule, so both are needed | Both run the code in this repo, and the note about it is out of [CURRENT_BEHAVIOR.md](CURRENT_BEHAVIOR.md) |
+| T4 | Flash the parents' receiver with `first-reading-v1` (the main one has it since 2026-12-28): [a watering ends an alert at the first wet reading](../DisplayCenter/docs/MSV4_LOCAL_WATER_LEFT.md#how-fast-a-watering-ends-an-alert), and [a card gets its number at the first reading](../DisplayCenter/docs/MSV4_LOCAL_WATER_LEFT.md#when-a-card-gets-its-number) after a restart or in a new pot. No real watering seen on it yet | Both run it, and a real watering was seen to end the card's alert and the LED within one report |
+| T3 | Try the [Bluetooth repeater](../DisplayCenter/docs/BLE_REPEATER.md) on an ESP32-S3 board. It is written and tested on the PC, and has not run on hardware. An M5Stack AtomS3U was ordered on 2026-12-26, due 2027-01-02 to 01-04 | The first trial in that document has been done and its result written there |
 
 ## Target layout
 
@@ -117,7 +119,7 @@ hardware, a signing key or a live cloud account and should stay manual.
 
 ## Done
 
-- 2026-12-26, in the source only (T1, T2): seven faults from a second review, each with a test that fails without its fix. A reset could
+- 2026-12-26, still to go to the parents' receiver (T1) and the cloud (T2): seven faults from a second review, each with a test that fails without its fix. A reset could
   go to the wrong probe, a silent probe could look freshly heard, and the receiver could misjudge the time it was off, lose a new pot's
   watering to a late reset, show a changed setting up to 10 minutes late, take repeated packets for air, and answer for only eight probes.
 - 2026-12-25, from the review of the reorganization: the phone page is rebuilt before the checks that read it, not after. The compile

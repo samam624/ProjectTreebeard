@@ -301,12 +301,6 @@ class Msv2AdvertisedDeviceCallbacks : public BLEAdvertisedDeviceCallbacks
     publishedReading = reading;
     portEXIT_CRITICAL(&sensorsMux);
     sensorDataDirty = true;
-    if (packet.msv4)
-    {
-      waterBeaconRequestedAtMs = receivedAtMs;
-      waterBeaconRequested = true;
-    }
-
     // Queue this immutable wake before another advertisement can overwrite sensors[].
     // Duplicate BLE packets for the same wake returned above, so each queued item is one
     // real receiver-observed sample rather than one row per repeated advertisement frame.
@@ -321,6 +315,12 @@ class Msv2AdvertisedDeviceCallbacks : public BLEAdvertisedDeviceCallbacks
     // The receiver's own hourly record for the MSV4 slope rule (SlopeLocal.h), cloud or not.
     slopeLocalIngest(sensorId, publishedReading);
 #endif
+    // After the line above, so the answer for the probe's LED can wait for what this reading changes.
+    if (packet.msv4)
+    {
+      waterBeaconRequestedAtMs = receivedAtMs;
+      waterBeaconRequested = true;
+    }
 
 #if TREEBEARD_DEBUG_READINGS
     Serial.print("[Treebeard debug] sensor ");

@@ -9,7 +9,8 @@
 //      between UTC and the local clock in /utc-clock.bin.
 //   2. Else the first MSV4 packet whose probe it knows: wakes since its last packet x that probe's learned
 //      milliseconds per wake. Wrong when the probe went between 10 and 30 minute readings (battery saver)
-//      while the receiver was off, so with a kept difference it waits SLOPE_LOCAL_UTC_WAIT_MS for the time.
+//      while the receiver was off, so with a kept difference it waits SLOPE_LOCAL_UTC_WAIT_MS for the time,
+//      unless it is set to run without WiFi, where no time will come.
 //   3. Else, after SLOPE_LOCAL_RESOLVE_TIMEOUT_MS, zero, which can only make WATER NOW later, never sooner.
 // Until then readings wait in RAM with their uptime.
 //
@@ -28,6 +29,7 @@ const uint16_t SLOPE_LOCAL_WINDOW_H = 720;                       // 30 days
 const uint8_t SLOPE_LOCAL_SAMPLE_CAP = 96;                       // readings waiting for their hour
 const uint32_t SLOPE_LOCAL_RUN_INTERVAL_MS = 600000UL;           // like the cloud pull
 const uint32_t SLOPE_LOCAL_CLOCK_SAVE_MS = 600000UL;
+const int64_t SLOPE_LOCAL_LAST_READING_MS = 65LL * 60LL * 1000LL; // older than this, the last reading says nothing about now
 const uint32_t SLOPE_LOCAL_UTC_WAIT_MS = 10UL * 60UL * 1000UL;   // a router is back by then after a power cut
 const uint32_t SLOPE_LOCAL_RESOLVE_TIMEOUT_MS = 65UL * 60UL * 1000UL; // two readings of a probe in battery saver
 const int64_t SLOPE_LOCAL_MAX_OUTAGE_MS = 60LL * 24LL * 3600000LL;
@@ -124,6 +126,12 @@ struct SlopeSlot
   // readings not yet folded into an hour
   uint8_t sampleCount;
   SlopeSample samples[SLOPE_LOCAL_SAMPLE_CAP];
+  // 2026-12-28: a watering ends an alert at the reading that shows it (slopeWateredJustNow())
+  uint8_t lastCount;
+  SlopeSample last[3];        // the last soil readings, newest last, also after their hour is finished
+  bool judgeNow;              // one came while the card asks for water, or has no number to show
+  bool judging;               // and its answer is being worked out
+  bool fromNewest;            // the answer rests on the newest readings alone, so the next one is judged too
   // cadence learned this boot
   bool bootSeen;
   uint32_t bootLastWake;
@@ -159,10 +167,12 @@ int64_t slopeWakeBaseMs = -1;          // slopeClockBaseMs by a probe's wake cou
 uint32_t slopeLastRunMs = 0;
 uint32_t slopeLastClockSaveMs = 0;
 bool slopeLocalReady = false;
+TaskHandle_t slopeTaskHandle = nullptr;
 int64_t slopeUtcOffsetMs = 0;          // UTC minus local ms, 0 unknown; good only once the clock is resolved
 
 // The cloud's or a phone's time, when either has told this boot (LiveClock.h).
 bool liveClockUtcMs(uint64_t& utcMs);
+extern bool wifiLocalOnly;
 
 static inline int64_t slopeUptimeMs() { return esp_timer_get_time() / 1000LL; }
 static inline int64_t slopeLocalMsAt(int64_t uptimeMs) { return slopeClockBaseMs + uptimeMs; }
@@ -494,7 +504,7 @@ static void slopeResolveClock(int64_t uptimeMs)
   portENTER_CRITICAL(&slopeLocalMux);
   if (told && slopeUtcOffsetMs != 0)
     slopeStartClock((int64_t)utcMs - slopeUtcOffsetMs - uptimeMs, SlopeClockFrom::Time);
-  else if (slopeWakeBaseMs >= 0 && (slopeUtcOffsetMs == 0 || uptimeMs >= (int64_t)SLOPE_LOCAL_UTC_WAIT_MS))
+  else if (slopeWakeBaseMs >= 0 && (slopeUtcOffsetMs == 0 || wifiLocalOnly || uptimeMs >= (int64_t)SLOPE_LOCAL_UTC_WAIT_MS))
     slopeStartClock(slopeWakeBaseMs, SlopeClockFrom::Probe);
   else if (uptimeMs > (int64_t)SLOPE_LOCAL_RESOLVE_TIMEOUT_MS)
   {
@@ -533,6 +543,15 @@ void slopeLocalIngest(uint8_t sensorId, const SensorReading& r)
   if (s < 0) { portEXIT_CRITICAL(&slopeLocalMux); return; }
   SlopeSlot& slot = slopeSlots[s];
   if (slot.sampleCount < SLOPE_LOCAL_SAMPLE_CAP) slot.samples[slot.sampleCount++] = sample;
+  if (sample.parsed)
+  {
+    if (slot.lastCount == 3) memmove(slot.last, slot.last + 1, 2 * sizeof(SlopeSample));
+    else slot.lastCount++;
+    slot.last[slot.lastCount - 1] = sample;
+    // Also for a card without a number, after a restart or in a new pot: it is not to wait for the next 10-minute run.
+    if (!slot.hasAnswer || !slot.answer.ready || slot.fromNewest || slot.answer.verdict != WaterVerdict::Ok) slot.judgeNow = true;
+  }
+  const bool judgeNow = slot.judgeNow;
   // cadence: milliseconds per wake between this boot's consecutive packets
   if (slot.bootSeen && r.wake > slot.bootLastWake && r.wake - slot.bootLastWake <= 10)
   {
@@ -565,6 +584,18 @@ void slopeLocalIngest(uint8_t sensorId, const SensorReading& r)
   slot.latestDisplayMoisture = r.moisture;
   slot.latestDisplayValid = true;
   portEXIT_CRITICAL(&slopeLocalMux);
+  if (judgeNow && slopeTaskHandle != nullptr) xTaskNotifyGive(slopeTaskHandle);
+}
+
+// Whether a reading that may end an alert is still being worked out. The probes' LED answer waits for it (Beacons.h).
+bool slopeLocalJudging()
+{
+  if (!slopeLocalReady || slopeSlots == nullptr) return false;
+  bool judging = false;
+  portENTER_CRITICAL(&slopeLocalMux);
+  for (int s = 0; s < SLOPE_LOCAL_SLOTS; s++) judging |= slopeSlots[s].used && (slopeSlots[s].judgeNow || slopeSlots[s].judging);
+  portEXIT_CRITICAL(&slopeLocalMux);
+  return judging;
 }
 
 // The cloud's air reference for a sensor, kept for when the cloud is gone.
@@ -722,6 +753,44 @@ static double slopeAirCd(SlopeSlot& slot, const msv4_soil::Row* preview)
   return has(air) ? air : DEFAULT_AIR_CD_PF;
 }
 
+// The last soil or air readings into `last`, newest last. 0 when the newest is too old to say anything about now.
+static int slopeLastReadings(const SlopeSlot& slot, SlopeSample (&last)[3])
+{
+  portENTER_CRITICAL(&slopeLocalMux);
+  const int count = slot.lastCount;
+  memcpy(last, slot.last, sizeof(last));
+  portEXIT_CRITICAL(&slopeLocalMux);
+  return count && slopeUptimeMs() - last[count - 1].uptimeMs <= SLOPE_LOCAL_LAST_READING_MS ? count : 0;
+}
+
+// Takes the newest reading by itself into `soil`, a copy of the finished hours, as if it were the whole hour. False when it
+// was in air, or there is none. The rules work in clock hours, so by themselves they notice a change only once it fills most of
+// an hour. Nothing is kept from this: each reading is judged again, so a false one shows only until the next.
+static bool slopeNewestInSoil(const SlopeSlot& slot, water_left::Memory& soil, int32_t nowHour, int line)
+{
+  SlopeSample last[3];
+  const int count = slopeLastReadings(slot, last);
+  return count && !waterAdvance(soil, slot, slopeRowOf(nowHour, slopeAggregate(last + count - 1, 1)), line);
+}
+
+// For a card that asks for water: whether the last readings already show a watering, 20 to 100 minutes before the hours do.
+// One reading is enough for a watering the soil rule would find, and two of the last three for the smaller climb that restarts
+// the days timer.
+static bool slopeWateredJustNow(const SlopeSlot& slot, water_left::Memory& soil, int32_t nowHour, int line, bool timer)
+{
+  using namespace msv4_soil;
+  if (!slopeNewestInSoil(slot, soil, nowHour, line)) return false;
+  if (soil.wet == nowHour) return true;
+  SlopeSample last[3];
+  if (!timer || slopeLastReadings(slot, last) < 3) return false;
+  for (const SlopeSample& p : last) if (p.rsoilDeci >= SLOPE_LOCAL_RSOIL_OPEN_DECIOHM) return false;
+  return water_timer::climbed(water_timer::middle(last[0].moisture, last[1].moisture, last[2].moisture), slot.timerHour,
+                              slot.firstHour + slot.count - 1, [&](int32_t hour) {
+    const int k = hour - slot.firstHour;
+    return k >= 0 && k < slot.count ? slopeRowOf(hour, slot.rows[k]).y : NA;
+  });
+}
+
 // Runs the soil rule and the timer for one slot: the finished hours are kept, the hour in progress only shows, on a
 // copy, so one packet cannot move either for good. Both always run, so a card can switch between them.
 static void slopeRunSlot(int s, int32_t nowHour, const SlopeSample* current, int currentCount)
@@ -773,8 +842,32 @@ static void slopeRunSlot(int s, int32_t nowHour, const SlopeSample* current, int
     timer = water_timer::latest(water_timer::follow(timer, soil.hour, nowHour, outside), view, slot.firstHour, nowHour, moistureAt);
   }
   Status st = water_left::status(view, nowHour, line);
-  st.cdAirDefault = !(slot.storedCdAir > 0);
   if (waterDays) st = water_timer::status(st, timer.origin, waterDays, nowHour);
+  bool fromNewest = currentCount == 1 && soil.start < 0;   // the first soil reading of a new pot
+  if (st.ready && st.verdict != msv4_soil::OK)
+  {
+    view = soil;
+    fromNewest = slopeWateredJustNow(slot, view, nowHour, line, waterDays != 0);
+    if (fromNewest)
+    {
+      st = water_left::status(view, nowHour, line);
+      if (waterDays) st = water_timer::status(st, nowHour, waterDays, nowHour);
+    }
+  }
+  else if (st.outOfSoil)
+  {
+    // Put into a pot since: the hour still holds more air than soil. Out of the soil means a new pot, so nothing of the old one
+    // shows, and the count starts now.
+    view = water_left::Memory{};
+    view.air = soil.air;
+    fromNewest = slopeNewestInSoil(slot, view, nowHour, line);
+    if (fromNewest)
+    {
+      st = water_left::status(view, nowHour, line);
+      if (waterDays) st = water_timer::status(st, nowHour, waterDays, nowHour);
+    }
+  }
+  st.cdAirDefault = !(slot.storedCdAir > 0);
   int32_t dry = 0, wet = 0;
   const bool bounds = slot.latestDisplayValid &&
       msv4_soil::slopeBounds(st, (double)slot.latestDisplayMoisture, dry, wet);
@@ -821,6 +914,8 @@ static void slopeRunSlot(int s, int32_t nowHour, const SlopeSample* current, int
   slot.cdAirUsed = (float)st.cdAir;
   slot.cdAirDefault = st.cdAirDefault;
   slot.hoursInRecord = slot.count;
+  slot.fromNewest = fromNewest;
+  slot.judging = false;
   portEXIT_CRITICAL(&slopeLocalMux);
 }
 
@@ -871,6 +966,7 @@ static void slopeApplyReset(SlopeSlot& slot)
   slot.sampleCount -= oldSamples;
   memmove(slot.samples, slot.samples + oldSamples, slot.sampleCount * sizeof(SlopeSample));
   slot.water = water_left::Memory{};
+  slot.lastCount = 0;
   if (keepTimer) return;
   slot.timerHour = -1;
   slot.timerPeak = NAN;
@@ -878,7 +974,8 @@ static void slopeApplyReset(SlopeSlot& slot)
 
 extern volatile bool sensorDataDirty; // display/CardSlots.h
 
-// The slope task folds finished hours, runs the rule every 10 minutes, and at once after a reset or a new setting, and saves.
+// The slope task folds finished hours, runs the rule every 10 minutes and saves. It also runs it at once after a reset, a new
+// setting, or a reading that may end an alert or give the card its number.
 void slopeLocalTick()
 {
   if (!slopeLocalReady || slopeSlots == nullptr) return;
@@ -906,6 +1003,12 @@ void slopeLocalTick()
       if (slot.requestedReset > slot.resetAt && slopeUtcOffsetMs != 0)
       {
         slopeApplyReset(slot);
+        atOnce = true;
+      }
+      if (slot.judgeNow)
+      {
+        slot.judgeNow = false;
+        slot.judging = true;   // until slopeRunSlot() has the answer
         atOnce = true;
       }
       count = slopeSlots[s].sampleCount;
@@ -1080,6 +1183,7 @@ void slopeLocalDescribe(uint8_t sensorId, bool shown, JsonObject out)
 const uint32_t SLOPE_LOCAL_TASK_STACK_BYTES = 12288;
 void slopeLocalTask(void*)
 {
+  slopeTaskHandle = xTaskGetCurrentTaskHandle();
   for (;;)
   {
     const uint32_t started = millis();
@@ -1091,6 +1195,6 @@ void slopeLocalTask(void*)
       sensorDataDirty = true;
       Serial.printf("[Treebeard slope] ran in %lu ms\n", (unsigned long)(millis() - started));
     }
-    vTaskDelay(pdMS_TO_TICKS(5000));
+    ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(5000));   // slopeLocalIngest() wakes it early
   }
 }

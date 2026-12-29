@@ -18,15 +18,18 @@ under Setup, plant, Watering reminders:
 - **A watering or rain** is a drop in soil resistance to under 60 % of its highest value in the last 24 hours. At most one counts per day,
   and none in a probe's first day in soil.
 - **WATER NOW ends** at a watering, or when water left climbs 10 points above the line.
+- **How fast it ends:** [at the first wet reading](../DisplayCenter/docs/MSV4_LOCAL_WATER_LEFT.md#how-fast-a-watering-ends-an-alert), about
+  10 minutes after the watering, on the card and on the probe's LED. On the parents' receiver, 20 to 100 minutes
+  ([fixed, not flashed there](OPEN_WORK.md#open-items)).
 - **OVERDUE** starts 48 hours after WATER NOW, for both reminders.
 - **The days reminder** counts from the same waterings, and also from smaller ones the soil reminder ignores: a drop of about 17 % within
-  a day. Rain that keeps the soil soaked keeps the count at full, for up to 30 days on the receivers' present build
-  ([fixed, not flashed](OPEN_WORK.md#open-items)). It counts for every plant, so switching a plant to days shows the real
-  number at once.
+  a day. Rain that keeps the soil soaked keeps the count at full, however long it lasts; on the parents' receiver, for up to 30 days
+  ([fixed, not flashed there](OPEN_WORK.md#open-items)). It counts for every plant, so switching a plant to days shows the real number at
+  once.
 - **After moving a probe to another pot**, tap **Learn this pot again**. The receiver cannot tell a new pot from a watering by itself. If
   you also changed the probe number, save that first.
-- **A changed reminder setting** reaches the card within 10 minutes.
-- **Not on the receivers yet:** [six fixes of 2026-12-26](../DisplayCenter/docs/MSV4_LOCAL_WATER_LEFT.md#fixed-2026-12-26-not-flashed-yet),
+- **A changed reminder setting** reaches the card within 5 seconds, or within 10 minutes on the parents' receiver.
+- **Not on the parents' receiver yet:** [six fixes of 2026-12-26](../DisplayCenter/docs/MSV4_LOCAL_WATER_LEFT.md#fixed-2026-12-26-main-receiver-only),
   among them the time off after a power cut and resets heard late.
 
 Details, limits and test results: [MSV4 soil reminders](../DisplayCenter/docs/MSV4_LOCAL_WATER_LEFT.md). Code:
@@ -44,9 +47,9 @@ calibration reset. The receiver shows the last answer it got. Code: [region.ts](
 | 4 days left | The plant is on the days reminder |
 | Water now, yellow | Time to water |
 | Water now, red and blinking | Overdue |
-| Learning | The receiver does not know this pot yet |
+| Learning | The receiver does not know this pot yet. On the days reminder the number comes [at the first soil reading](../DisplayCenter/docs/MSV4_LOCAL_WATER_LEFT.md#when-a-card-gets-its-number); on the parents' receiver, 10 to 40 minutes later ([fixed, not flashed there](OPEN_WORK.md#open-items)) |
 | Not in soil | An MSV4 probe is in air |
-| Uncertain | The probe was disturbed. Clears at the next watering |
+| Uncertain | Older probes: the probe was disturbed. Clears at the next watering. MSV4: only on the parents' receiver, for about 10 minutes after a restart |
 | No reading | The last good reading is older than the receiver's limit, 65 minutes by default |
 | Waiting | Nothing heard since the receiver started |
 

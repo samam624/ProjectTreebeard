@@ -732,6 +732,8 @@ static void scenarioWetPot();
 static void scenarioAlertOutlivesRecord();
 static void scenarioRestartAfterWatering();
 static void scenarioWateringShowsAtOnce();
+static void scenarioWateringEndsAlert();
+static void scenarioFirstReading();
 static void scenarioClockAfterOutage();
 static void scenarioLateReset();
 static void scenarioSettingsAtOnce();
@@ -850,6 +852,8 @@ static const Scenario SCENARIOS[] = {
   {"alert-outlives-record", scenarioAlertOutlivesRecord},
   {"restart-after-watering", scenarioRestartAfterWatering},
   {"watering-shows-at-once", scenarioWateringShowsAtOnce},
+  {"watering-ends-alert", scenarioWateringEndsAlert},
+  {"first-reading", scenarioFirstReading},
   {"clock-after-outage", scenarioClockAfterOutage},
   {"late-reset", scenarioLateReset},
   {"settings-at-once", scenarioSettingsAtOnce},
@@ -995,6 +999,167 @@ static void scenarioRestartAfterWatering()
 // 2026-12-24 (maintainer: "i watered and it went up to yellow and then back down to red instead of up to 100%"): a
 // watering of an OVERDUE pot reads OK within the hour. If those readings do not make up most of the hour (a glitch), the
 // alert comes back with the hour it started and the last watering untouched: only finished hours are stored.
+// 2026-12-28 (maintainer): a watering ends every alert as fast as possible. The reading that shows it does, whatever the
+// minute of the clock hour, for both reminders, and the alert stays away. A false one hides it only until the next reading.
+static bool asksForWater()
+{
+  return slot()->answer.ready && slot()->verdict != msv4_soil::OK;
+}
+static void scenarioWateringEndsAlert()
+{
+  slopeTaskHandle = xTaskGetCurrentTaskHandle();
+  for (const int days : {0, 5}) for (const bool light : {false, true}) for (int minute = 1; minute <= 6; minute++)
+  {
+    if (light && !days) continue;                 // the soil rule does not count a watering this small
+    fresh();
+    cardWaterDays[SENSOR] = days;
+    for (int k = 0; k < 36; k++) step(true);
+    w = 1.0;
+    while (realHours < (days ? 9 : 25) * 24) step(false);
+    CHECK(slot()->verdict == msv4_soil::OVERDUE, "ends alert: OVERDUE first, not %s", verdictName());
+    while (slot()->sampleCount != minute) step(false);
+    const auto stored = slot()->water;
+    const int32_t origin = slot()->timerHour;
+    const float since = slot()->answer.daysSinceLastWatering;
+    const double dry = w;
+
+    // One false wet reading. Read in the middle of an hour, so that nothing else is written meanwhile.
+    if (minute == 2)
+    {
+      w = 1.0;
+      step(false);
+      CHECK(!asksForWater(), "ends alert: judged on one reading (%d days)", days);
+      CHECK(slot()->water.alert == stored.alert && slot()->water.wet == stored.wet && slot()->timerHour == origin, "ends alert: and nothing of it is stored");
+      w = dry;
+      step(false);
+      CHECK(slot()->verdict == msv4_soil::OVERDUE && slot()->answer.daysSinceLastWatering == since,
+            "ends alert: back at the next dry reading, with the same days (%s, %.2f, not %.2f)", verdictName(), slot()->answer.daysSinceLastWatering, since);
+      for (int k = 0; k < 6; k++) step(false);
+      CHECK(slot()->verdict == msv4_soil::OVERDUE && slot()->timerHour == origin, "ends alert: also once its hour is finished, not %s", verdictName());
+      while (slot()->sampleCount != minute) step(false);
+    }
+
+    // The packet itself: the slope task is woken, and the LED's answer waits until it is done.
+    w = light ? w + 0.14 : 1.0;
+    realHours += 1.0 / 6.0;
+    wake++;
+    fakeUptimeUs += WAKE_US;
+    const int wakes = hostTaskWakes;
+    CHECK(!slopeLocalJudging(), "ends alert: nothing to wait for before the reading");
+    slopeLocalIngest(SENSOR, reading(false));
+    CHECK(slopeLocalJudging() && hostTaskWakes == wakes + 1, "ends alert: the reading wakes the task and holds the LED's answer");
+    slopeLastRunMs = millis();                    // not the 10-minute run: the reading alone does it
+    slopeLocalTick();
+    CHECK(!slopeLocalJudging(), "ends alert: the answer is there");
+    if (light) step(false);                       // two of the last three
+    CHECK(!asksForWater(), "ends alert: %s watering, %d days, %d readings into the hour: %s", light ? "light" : "full", days, minute, verdictName());
+    int back = 0;
+    for (int k = 0; k < 6 * 30; k++) { step(false); if (asksForWater()) back++; }
+    CHECK(back == 0, "ends alert: and it stays away (%s, %d days, %d readings into the hour: back %d times)", light ? "light" : "full", days, minute, back);
+    CHECK(slot()->timerHour > origin && (light || slot()->water.wet > stored.wet), "ends alert: and the finished hours have it");
+    slopeLocalIngest(SENSOR, reading(false));
+    CHECK(!slopeLocalJudging(), "ends alert: a plant that needs nothing is not waited for");
+  }
+}
+// 2026-12-28: a card said UNCERTAIN or LEARNING until the next 10-minute run although the receiver knew the answer, or had what it
+// needs for one. Now the first reading after a restart, or in a new pot, gives it.
+static void scenarioFirstReading()
+{
+  // Only the reading: never the 10-minute run, which is put off here.
+  auto hear = [](bool inAir) {
+    realHours += 1.0 / 6.0; wake++; fakeUptimeUs += WAKE_US;
+    slopeLocalIngest(SENSOR, reading(inAir));
+    slopeLastRunMs = millis();
+    sensorDataDirty = false;
+    slopeLocalTick();
+    checkAnswer();
+  };
+  auto told = [] { hostLiveClockOffsetMs = trueUtcMs() - fakeUptimeUs / 1000; };
+  auto daysLeft = [] { return slot()->answer.ready && slot()->verdict == msv4_soil::OK ? cardWaterDays[SENSOR] - slot()->answer.daysSinceLastWatering : NAN; };
+
+  // A restart, with the time known before the first reading: the hours are run once without one, then at the reading.
+  for (const int days : {0, 10}) for (const bool wifi : {true, false})
+  {
+    fresh();
+    wifiLocalOnly = !wifi;
+    cardWaterDays[SENSOR] = (uint8_t)days;
+    told();
+    for (int k = 0; k < 36; k++) step(true);
+    w = 1.0;
+    for (int k = 0; k < 6 * 40; k++) step(false);
+    const auto before = slot()->answer;
+    CHECK(before.ready && before.verdict == WaterVerdict::Ok, "first reading: a number before the restart, not %s", verdictName());
+    restart(1.0);
+    if (wifi)
+    {
+      told();
+      slopeLocalTick();
+      CHECK(slopeClockResolved && !slot()->answer.ready, "first reading: no number before a reading");
+    }
+    hear(false);
+    CHECK(slopeClockResolved, "first reading: %s", wifi ? "the time is known" : "without WiFi the probe's count is taken at once");
+    CHECK(slot()->answer.ready && !slot()->answer.uncertain && sensorDataDirty, "first reading: the number at once (%d days, WiFi %d), not %s, uncertain %d",
+          days, wifi, verdictName(), slot()->answer.uncertain);
+    CHECK(std::abs(slot()->answer.waterLeft - before.waterLeft) <= 3 && std::fabs(slot()->answer.daysSinceLastWatering - before.daysSinceLastWatering) < 0.15,
+          "first reading: the same one (%d and %.2f days, not %d and %.2f)", slot()->answer.waterLeft, slot()->answer.daysSinceLastWatering,
+          before.waterLeft, before.daysSinceLastWatering);
+    CHECK(!slopeLocalJudging(), "first reading: the LED's answer is there");
+  }
+
+  // With WiFi and no time yet, the clock still waits for it, and so does the number.
+  fresh();
+  told();
+  wifiLocalOnly = false;
+  for (int k = 0; k < 60; k++) step(false);
+  restart(1.0);
+  fakeUptimeUs += 60 * 1000000LL - WAKE_US;
+  hear(false);
+  CHECK(!slopeClockResolved, "first reading: with WiFi the clock waits for the time");
+
+  // Into a new pot, at every point of the hour, after a short or a long time in air, with and without a pot before it.
+  for (const bool potBefore : {false, true}) for (const int inAir : {1, 3, 20}) for (int minute = 1; minute <= 6; minute++)
+  {
+    fresh();
+    cardWaterDays[SENSOR] = 10;
+    if (potBefore)
+    {
+      w = 0.9;
+      for (int k = 0; k < 6 * 24 * 12; k++) step(false);
+      CHECK(slot()->verdict == msv4_soil::OVERDUE, "first reading: the old pot is overdue, not %s", verdictName());
+      restart(80);
+      wifiLocalOnly = true;
+    }
+    int tries = 0;
+    do hear(true); while (tries++ < 12 && slot()->sampleCount != minute);
+    for (int k = 1; k < inAir; k++) hear(true);
+    CHECK(slot()->answer.outOfSoil, "first reading: NOT IN SOIL in air, not %s", verdictName());
+    const int32_t origin = slot()->timerHour, finished = slot()->water.hour;
+    w = 0.6;
+    hear(false);
+    CHECK(daysLeft() > 9.95 && sensorDataDirty, "first reading: 10 days left at the first soil reading (%d in air, %d into the hour, pot before %d), not %.2f, %s",
+          inAir, minute, potBefore, daysLeft(), verdictName());
+    CHECK(slot()->timerHour == origin || slot()->water.hour > finished, "first reading: nothing is stored before the hour ends");
+    int off = 0;
+    for (int k = 0; k < 6 * 12; k++) { hear(false); if (!(daysLeft() > 9.4)) off++; }
+    CHECK(off == 0, "first reading: and it stays (%d in air, %d into the hour, pot before %d: %d answers were not)", inAir, minute, potBefore, off);
+    CHECK(slot()->timerHour >= 0, "first reading: and the finished hours have it");
+
+    // One reading that looks like soil while the probe is held: only until the next.
+    for (int k = 0; k < 18; k++) hear(true);
+    CHECK(slot()->answer.outOfSoil && slot()->timerHour < 0, "first reading: out again, not %s", verdictName());
+    hear(false);
+    hear(true);
+    CHECK(slot()->answer.outOfSoil && slot()->timerHour < 0, "first reading: a false one is gone at the next, not %s", verdictName());
+  }
+
+  // On the soil reminder a new pot has no number yet: LEARNING at once.
+  fresh();
+  cardWaterDays[SENSOR] = 0;
+  for (int k = 0; k < 20; k++) hear(true);
+  hear(false);
+  CHECK(!slot()->answer.ready && !slot()->answer.outOfSoil && !slot()->answer.uncertain, "first reading: LEARNING in a new pot, not %s", verdictName());
+}
+
 static void scenarioWateringShowsAtOnce()
 {
   fresh();

@@ -19,6 +19,8 @@ constexpr double RISE = 800;
 constexpr int RISE_H = 24;
 constexpr int OVERDUE_AFTER_H = 48;
 
+inline double middle(double a, double b, double c) { return std::max(std::min(a, b), std::min(std::max(a, b), c)); }
+
 // The peak is kept because rain can hold the soil soaked for longer than the hours are: without it, step 3 stopped 30 days
 // after the last climb and a soaked plant ran up days (review of 2026-12-25).
 struct Clock {
@@ -54,7 +56,7 @@ Clock latest(Clock clock, const water_left::Memory& soil, int32_t firstHour, int
       const double q = moistureAt(k);
       if (!has(q)) continue;
       if (has(a)) {
-        now = std::max(std::min(a, b), std::min(std::max(a, b), q));
+        now = middle(a, b, q);
         low = std::min(low, now);
       }
       a = b;
@@ -66,6 +68,21 @@ Clock latest(Clock clock, const water_left::Memory& soil, int32_t firstHour, int
     if (y >= peak - HOLD) origin = std::max(origin, h);
   }
   return Clock{origin, peak};
+}
+
+// Step 2 for a card that already asks for water: whether `now`, the middle of the last three readings, stands RISE above the
+// lowest of the last day. The finished hours say the same, one to two hours later.
+template <class MoistureAt>
+bool climbed(double now, int32_t origin, int32_t lastHour, MoistureAt moistureAt) {
+  double a = NA, b = NA, low = INFINITY;
+  for (int32_t k = std::max(origin, lastHour - RISE_H - 1); k <= lastHour; ++k) {
+    const double q = moistureAt(k);
+    if (!has(q)) continue;
+    if (has(a)) low = std::min(low, middle(a, b, q));
+    a = b;
+    b = q;
+  }
+  return now - low >= RISE;
 }
 
 // The timer's answer in place of the soil rule's. `soil` still says whether the probe is in the soil.
