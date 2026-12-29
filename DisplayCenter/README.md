@@ -7,7 +7,7 @@ a phone-facing setup and status web app, and uploads history to the [cloud backe
 | | |
 | --- | --- |
 | **Hardware** | [Controller PCB](hardware/Treebeard_ESP32_DisplayCenter/pcb/) · [Tabletop enclosure](hardware/Treebeard_ESP32_DisplayCenter/V2/) |
-| **Firmware** | [`arduino/Treebeard_ESP32_Display_Runtime`](arduino/Treebeard_ESP32_Display_Runtime/) (production, [what each module does](docs/RECEIVER_MODULES.md)) and the hardware test sketches beside it |
+| **Firmware** | [`arduino/Treebeard_ESP32_Display_Runtime`](arduino/Treebeard_ESP32_Display_Runtime/) (production, [what each module does](docs/RECEIVER_MODULES.md)) and the hardware test sketches beside it · [Bluetooth repeater](docs/BLE_REPEATER.md) for a far probe (not tried on hardware yet) |
 | **Tools** | [`scripts/`](scripts/): build, flash and generate · [`tests/`](tests/): `node DisplayCenter/tests/run_receiver_checks.mjs` runs every `verify_*.mjs` there, as GitHub and each compile do |
 | **Write-ups** | [`docs/`](docs/) |
 

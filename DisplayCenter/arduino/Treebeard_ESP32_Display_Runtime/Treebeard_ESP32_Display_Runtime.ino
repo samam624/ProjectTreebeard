@@ -37,7 +37,7 @@
 // own date/suffix rather than reusing the 2026-08-31 one, so the two prefixes never describe
 // the same tag - every historical record at or before 2026-08-31 legitimately reads
 // "MSV2 runtime build ..." because that is what those binaries actually reported.
-#define TREEBEARD_BUILD_TAG "Treebeard runtime build 2026-12-26 second-review-v1"
+#define TREEBEARD_BUILD_TAG "Treebeard runtime build 2026-12-26 ble-20dbm-v1"
 
 // 1 prints every accepted probe reading on the serial port, about 40 short writes each
 // (arduino_display.ps1 -DebugReadings). Off in every image a receiver runs.
@@ -503,7 +503,7 @@ void setup()
 #endif
   {
     bootLog("initializing BLE scanner");
-    BLEDevice::init("TREEBEARD-DISPLAY");
+    startBluetooth("TREEBEARD-DISPLAY");
     bleScan = BLEDevice::getScan();
     bleScanCallbacks = new Msv2AdvertisedDeviceCallbacks();
     bleScan->setAdvertisedDeviceCallbacks(bleScanCallbacks, true);

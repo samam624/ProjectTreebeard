@@ -4,6 +4,27 @@
 
 #include "WaterBeacon.h"
 
+#if TREEBEARD_ENABLE_BLE
+// The one way this sketch starts Bluetooth; a second call does nothing. It asks for +20 dBm, the most this chip sends, where the
+// library's default is +9 (2026-12-26). The Bluetooth repeater sends at +20, so at +9 it could be heard here and not hear the
+// answer. This covers all this receiver sends: the three things below, and the scan requests that fetch a probe's raw sweep. How
+// well it hears does not change.
+bool startBluetooth(const char* name)
+{
+  if (!BLEDevice::init(name)) return false;
+  BLEDevice::setPower(ESP_PWR_LVL_P20, ESP_BLE_PWR_TYPE_ADV);
+  BLEDevice::setPower(ESP_PWR_LVL_P20, ESP_BLE_PWR_TYPE_SCAN);
+  return true;
+}
+
+// BLEDevice::getPower() knows no level above +9 and returns -128. The chip's levels go up in steps of 3 dB from -24, and the last is +20.
+int bluetoothSendDbm()
+{
+  const int level = (int)esp_ble_tx_power_get(ESP_BLE_PWR_TYPE_ADV);
+  return level == (int)ESP_PWR_LVL_P20 ? 20 : level * 3 - 24;
+}
+#endif
+
 // ---- WATER NOW for the probes' own LEDs: receiver -> MSV4 probe, connectionless (2026-12-12) ----
 //
 // An MSV4 probe built with -WaterBlink listens for up to 1.5 s once its 5 s advertising window has
@@ -325,7 +346,7 @@ void startRssiBeacon(uint32_t seconds)
   }
   // A no-op when the scanner already brought BLE up. In the WiFi setup portal the scanner is
   // deferred, so this is the first init, and BLE then stays up until the next reboot.
-  if (!BLEDevice::init("MSV2-DISPLAY"))
+  if (!startBluetooth("MSV2-DISPLAY"))
   {
     Serial.println("[Treebeard beacon] BLE init failed");
     return;
@@ -351,9 +372,8 @@ void startRssiBeacon(uint32_t seconds)
   advertising->start();
   rssiBeaconActive = true;
   rssiBeaconUntilMs = millis() + seconds * 1000UL;
-  // getPower() only decodes the original ESP32's level enum, so the raw level goes out too.
   Serial.printf("[Treebeard beacon] on air %lu s as MSV2-DISPLAY address=%s txPowerDbm=%d rawLevel=%d\n",
-    (unsigned long)seconds, BLEDevice::getAddress().toString().c_str(), BLEDevice::getPower(ESP_BLE_PWR_TYPE_ADV),
+    (unsigned long)seconds, BLEDevice::getAddress().toString().c_str(), bluetoothSendDbm(),
     (int)esp_ble_tx_power_get(ESP_BLE_PWR_TYPE_ADV));
 #endif
 }

@@ -19,6 +19,7 @@ Most read the histories in `data/sensor_logs/cache/`. Refresh them first with
 | [`watering/`](watering/) | Past watering rules, replayed on recorded data | `msv4_drying_rate_plot.py` |
 | [`impedance/`](impedance/) | Sweeps, electrode models, noise | `msv4_cloud_sweeps.py` |
 | [`power/`](power/) | Calculated power use. No supply current has been measured | `msv4_power_budget.py` |
+| [`radio/`](radio/) | Signal level against readings received, and longer-range radios compared | `msv4_range_options.py` |
 | [`figures/`](figures/) | Drawings for slides and write-ups | |
 
 `common/msv4_slope_rule.py` and `common/msv4_watering_model.py` are the reference copies of the cloud's `slope.ts` and
