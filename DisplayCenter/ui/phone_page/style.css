@@ -175,9 +175,6 @@ details.panel > .stack { padding: 2px 14px 16px; }
    watering line. Mirrors drawWaterNowRange() in the sketch. */
 .water-now-range { position: relative; height: 4px; margin-top: 1px; }
 .water-now-range span { position: absolute; top: 0; bottom: 0; border: 2px solid var(--warn); border-top: 0; }
-/* Research on this plant type: the bracket marks it on the water left bar. Not a warning, so never yellow or red. */
-.guide-range { position: relative; height: 4px; margin-top: 1px; }
-.guide-range span { position: absolute; top: 0; bottom: 0; min-width: 4px; border: 2px solid var(--muted); border-top: 0; }
 .card .notice { margin-top: 7px; font-size: 12px; }
 .guide { margin-top: 7px; color: var(--muted); font-size: 12px; }
 .guide p { margin: 0 0 4px; }

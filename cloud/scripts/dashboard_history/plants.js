@@ -648,7 +648,7 @@ function demoSnapshots() {
         cards: [
           { sensor: 10, plant: "Front window", plantType: "Alocasia", art: "color_round_pot", moisture: { auto: true } },
           { sensor: 7, plant: "Living room", plantType: "Monstera", art: "monstera", moisture: { auto: true } },
-          { sensor: 2, plant: "Kitchen", plantType: "Basil", art: "color_grass_planter", moisture: { auto: true, waterDays: 7 } },
+          { sensor: 2, plant: "Kitchen", plantType: "Rex begonia", art: "color_grass_planter", moisture: { auto: true, waterDays: 7 } },
           { sensor: 4, plant: "Hallway", plantType: "Boston fern", art: "color_hanging_clump", moisture: { auto: true } },
         ],
       },

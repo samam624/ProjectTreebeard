@@ -235,23 +235,31 @@ assert.match(typeNote(plants()[1]), /Not on the list/);
 await saveForm();
 assert.deepEqual(receiver.ui.cards.map(({ plant, plantType }) => [plant, plantType]), [["Front window", "monstera"], ["Plant 12", "Triffid"]],
   "The label and the type are saved apart, and a type the list does not know is kept as typed");
-// With automatic learning on but no region, an older probe also draws a line on its bar. It uses a different scale.
-receiver.ui.cards[0].plantType = "Basil";
-receiver.sensors = [4, 3].map((moistureScale, index) => ({
-  ...probe(receiver.ui.cards[index].sensor), moistureScale,
-  autoCal: { ready: true, region: moistureScale === 4, verdict: moistureScale === 4 ? "ok" : null,
-    dryBound: 8000, wetBound: 10000, waterLeft: 50, waterLeftLine: 10 },
-}));
-receiver.ui.cards[1].plantType = "Basil";
-receiver.ui.cards[1].moisture.auto = true;
-await $("reloadButton").fire("click");
-await refresh();
-const cards = $("statusGrid").querySelectorAll(".card");
-assert.ok(cards[0].querySelector(".guide-range"), "Water left can be compared with the converted range");
-assert.ok(!cards[1].querySelector(".guide-range"), "Never put a water-left bracket on a legacy moisture bar");
+// A suggestion can fill a timer only when the user explicitly chooses it.
+const first = plants()[0];
+await field(first, "plantType").type("begonia");
+assert.match(typeNote(first), /5\u20137 days/);
+assert.ok(!first.querySelector("[data-use-days]"), "A soil reminder has no timer buttons");
+const timer = first.querySelector('[data-field="reminder"][value="days"]');
+first.querySelector('[data-field="reminder"][value="soil"]').checked = false;
+timer.checked = true;
+await timer.fire("change");
+await field(first, "waterDays").type("12");
+await field(first, "plantType").type("rex begonia");
+assert.equal(field(first, "waterDays").value, "12");
+await first.querySelector('[data-use-days="7"]').fire("click");
+assert.equal(field(first, "waterDays").value, "7");
+assert.equal(receiver.ui.cards[0].moisture.waterDays, undefined, "Filling a timer never saves it");
+await saveForm();
+assert.equal(receiver.ui.cards[0].moisture.waterDays, 7);
+assert.match($("statusGrid").textContent, /Check after 5\u20137 days/);
+assert.ok(!$("statusGrid").querySelector(".guide-range"));
+await field(plants()[0], "plantType").type("Triffid");
+assert.ok(!plants()[0].querySelector("[data-use-days]"));
 await field(plants()[0], "plantType").type(" ");
 assert.equal(typeNote(plants()[0]), "", "Left blank, nothing is said");
 await saveForm();
+assert.equal(receiver.ui.cards[0].moisture.waterDays, 7, "Clearing a type keeps the saved interval");
 assert.ok(!("plantType" in receiver.ui.cards[0]) && receiver.ui.cards[0].plant === "Front window", "Blank removes the type and leaves the name");
 
 console.log("PASS: Setup runs on the page as flashed, the reset only ever goes to the probe on the form, and a plant type is optional");

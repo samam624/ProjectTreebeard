@@ -156,6 +156,7 @@ function renderEditors(openIndex = -1) {
           </fieldset>
           <label class="days-setting">Days after watering<input type="number" min="1" max="60" step="1" inputmode="numeric" data-field="waterDays" data-index="${index}" value="${waterDaysValue}">
             <span>The count starts when the probe goes into the soil. Every watering or soaking rain restarts it by itself.</span></label>
+          <div class="type-result" data-day-choices></div>
           <label class="line-setting">Remind me at this much water left (%)<input type="number" min="5" max="60" step="1" placeholder="10" inputmode="numeric" data-field="waterLine" data-index="${index}" value="${waterLineValue}">
             <span>10% unless you change it. A higher number reminds you sooner. The reminder stays on until watering.</span></label>
         </div>
@@ -207,8 +208,10 @@ function showProbeSettings(item) {
   item.querySelector(".reset-row").classList.toggle("hidden", !auto || resets !== Number(field("sensor").value));
   item.querySelector(".older-only").classList.toggle("hidden", scale === 4 || !auto);
   item.querySelector(".msv3-only").classList.toggle("hidden", scale !== 2 && scale !== 3);
-  setHtml(item.querySelector("[data-type-result]"), plantTypeHtml(field("plantType").value.trim(), scale === 4));
+  const typed = field("plantType").value.trim();
+  setHtml(item.querySelector("[data-type-result]"), plantTypeHtml(typed));
   const timer = reminderByDays(item);
+  setHtml(item.querySelector("[data-day-choices]"), auto && timer && scale === 4 ? dayChoicesHtml(typed) : "");
   const days = Number(field("waterDays").value) || DEFAULT_TIMER_DAYS;
   const about = !auto ? "fixed levels" : scale !== 4 ? "learns its own watering point"
     : timer ? "every " + plural(days, "day")
@@ -351,8 +354,7 @@ function addPlantCard() {
 function showTypeOptions(item, open) {
   const box = item.querySelector("[data-type-options]");
   const input = item.querySelector('[data-field="plantType"]');
-  const scale = Number(readings[item.querySelector('[data-field="sensor"]').value]?.moistureScale) || 4;
-  const options = open ? plantOptionsHtml(input.value, scale === 4, box.id) : "";
+  const options = open ? plantOptionsHtml(input.value, box.id) : "";
   setHtml(box, options);
   // Consecutive prefixes can have identical results, in which case setHtml keeps the previous buttons.
   box.querySelector('[aria-selected="true"]')?.setAttribute("aria-selected", "false");
@@ -478,6 +480,14 @@ $("editorList").addEventListener("change", (event) => {
 $("editorList").addEventListener("click", (event) => {
   const pick = event.target.closest("[data-pick]");
   if (pick) return pickPlantType(pick);
+  const useDays = event.target.closest("[data-use-days]");
+  if (useDays) {
+    const item = useDays.closest(".plant-edit");
+    item.querySelector('[data-field="waterDays"]').value = useDays.dataset.useDays;
+    updateEditor(item);
+    updateSaveBar();
+    return;
+  }
   const resetButton = event.target.closest("button[data-action='reset-cal']");
   if (resetButton) {
     resetSensorCalibration(resetButton);

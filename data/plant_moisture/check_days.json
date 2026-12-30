@@ -1,0 +1,70 @@
+[
+  {
+    "plants": ["begonia", "rex-begonia", "wax-begonia", "rieger-begonia", "tuberous-begonia"],
+    "days": [5, 7], "scope": "Indoor begonias",
+    "note": "General guide for growing plants. Wait if the top inch is damp. In winter, watering can be 10–14 days apart.",
+    "source": "Longfield Gardens", "url": "https://www.longfield-gardens.com/blogs/begonia-care/how-often-to-water-indoor-begonias-for-healthy-growth"
+  },
+  {
+    "plants": ["succulent", "aloe-vera", "other-aloe", "echeveria", "haworthia", "jade-plant", "aeonium", "agave", "sedum", "kalanchoe", "crown-of-thorns", "pencil-cactus", "red-crassula", "senecio-cephalophorus"],
+    "days": [14, 21], "scope": "Indoor succulents",
+    "note": "General guide for succulents. Check that the mix has dried before watering.",
+    "source": "Iowa State University Extension", "url": "https://yardandgarden.extension.iastate.edu/how-to/growing-succulents-indoors"
+  },
+  {
+    "plants": ["leafy", "tropical", "aroid", "palm", "ficus", "satin-pothos", "philodendron", "selloum", "anthurium", "chinese-evergreen", "syngonium", "dracaena", "weeping-fig", "fiddle-leaf-fig", "creeping-fig", "english-ivy", "hoya", "peperomia", "calathea", "prayer-plant", "aluminum-plant", "chinese-money-plant", "inch-plant", "tradescantia-fluminensis", "schefflera", "parlor-palm", "areca-palm", "african-violet"],
+    "days": [7, 7], "scope": "General houseplant check",
+    "note": "A week is the longest suggested gap between checks. Check sooner in a warm room or a small pot.",
+    "source": "University of Illinois Extension", "url": "https://extension.illinois.edu/sites/default/files/hkmw-_houseplants.pdf#page=2"
+  },
+  {
+    "plants": ["monstera"], "days": [7, 14], "scope": "Monstera deliciosa",
+    "note": "Check sooner in brighter light. Let the soil dry between waterings.",
+    "source": "The Sill", "url": "https://www.thesill.com/products/monstera-deliciosa"
+  },
+  {
+    "plants": ["alocasia"], "days": [4, 6], "scope": "Indoor Alocasia in summer",
+    "note": "Check the top inch. A dormant plant in winter may need 14–21 days between waterings.",
+    "source": "Desert Horizon Nursery", "url": "https://www.deserthorizonnursery.com/plant/alocasia/"
+  },
+  {
+    "plants": ["zz-plant"], "days": [7, 14], "scope": "ZZ plant",
+    "note": "Allow the pot to dry between waterings.", "record": "uf-gardening-solutions-zz"
+  },
+  {
+    "plants": ["nerve-plant"], "days": [3, 4], "scope": "Nerve plant",
+    "note": "The guide suggests about twice a week.", "record": "ncsu-fittonia"
+  },
+  {
+    "plants": ["peace-lily"], "days": [3, 4], "scope": "Small pot trial",
+    "note": "Twice a week gave the largest leaves in a 10 cm pot.", "record": "kwon-2015-spathiphyllum"
+  },
+  {
+    "plants": ["pothos"], "days": [7, 7], "scope": "Small pot trial",
+    "note": "Weekly watering gave the largest leaves in a 10 cm pot.", "record": "kwon-2015-pothos"
+  },
+  {
+    "plants": ["dieffenbachia"], "days": [7, 7], "scope": "Small pot trial",
+    "note": "Weekly watering gave the largest leaves in a 10 cm pot.", "record": "kwon-2015-dieffenbachia"
+  },
+  {
+    "plants": ["spider-plant"], "days": [7, 7], "scope": "Indoor trial",
+    "note": "Weekly watering gave the most shoot growth at 25 °C.", "record": "kwon-2015-chlorophytum"
+  },
+  {
+    "plants": ["rubber-plant"], "days": [7, 7], "scope": "Indoor trial",
+    "note": "Weekly watering gave the highest photosynthesis. Growth was similar at other intervals.", "record": "kwon-2017-ficus-elastica"
+  },
+  {
+    "plants": ["ardisia"], "days": [7, 7], "scope": "Indoor trial",
+    "note": "The plants showed signs of overwatering twice a week and stress every two weeks.", "record": "kwon-2017-ardisia-pusilla"
+  },
+  {
+    "plants": ["clusia"], "days": [3, 4], "scope": "Indoor trial",
+    "note": "Twice a week gave the most shoot growth.", "record": "kwon-2017-clusia-rosea"
+  },
+  {
+    "plants": ["fatsia"], "days": [7, 7], "scope": "Indoor trial",
+    "note": "Weekly watering gave the most shoot growth.", "record": "kwon-2017-fatsia-japonica"
+  }
+]

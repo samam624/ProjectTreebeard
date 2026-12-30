@@ -93,13 +93,15 @@ class Rules(unittest.TestCase):
                 self.assertTrue(b.wait_words(low, high))
         self.assertEqual(b.wait_words(1, 3), "never let the soil dry out completely")
 
-    def test_probe_curve_matches_the_weighed_pot(self):
-        # Weighed water left and the probes' readings, weighed pot (MSV3/fleet.json, 2026-12-14 to 12-30). The curve takes the
-        # soil weighed as dry for quite dry, as the scale's percent does.
-        for scale, probes in ((93, (98, 98, 98)), (74, (86, 89, 90)), (46, (68, 74, 76)), (38, (61, 69, 70)), (17.5, (45, 52))):
-            for probe in probes:
-                self.assertLess(abs(b.probe_percent(scale, b.STEEP_HIGH) - probe), 9, f"{scale} % on the scale")
-        self.assertLess(b.probe_percent(40, b.STEEP_LOW), b.probe_percent(40, b.STEEP_HIGH))
+    def test_checks_need_a_valid_interval_and_matching_source(self):
+        row = dict(plants=["p"], record="guide", days=[5, 7], scope="Indoor", note="Check first.")
+        sources = [dict(id="guide", plants=["p"], authors="A", year=2026, url="https://example.org")]
+        self.assertEqual(b.check_intervals([row], {"p"}, sources)["p"]["days"], [5, 7])
+        for invalid in (dict(days=[0, 7]), dict(days=[7, 5]), dict(days=[1, 61]), dict(record="other"), dict(plants=["q"])):
+            with self.assertRaises(SystemExit):
+                b.check_intervals([{**row, **invalid}], {"p", "q"}, sources)
+        with self.assertRaises(SystemExit):
+            b.check_intervals([row, row], {"p"}, sources)
 
 
 if __name__ == "__main__":

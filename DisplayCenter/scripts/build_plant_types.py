@@ -3,12 +3,12 @@
   python DisplayCenter/scripts/build_plant_types.py          # write what changed
   python DisplayCenter/scripts/build_plant_types.py --check  # exit 1 if a generated file is out of date
 
-Reads data/plant_moisture/plants.json (names) and sources.json (what each source says). Writes
+Reads data/plant_moisture/plants.json (names), sources.json (trial results and advice), and check_days.json (soil checks). Writes
   DisplayCenter/ui/phone_page/scripts/plant_types.js   the list, for the receiver's page and the hosted one
   data/plant_moisture/PLANT_LIST.md                    the same list to read, with every source
 
-No plant gets a number by hand: the rules below are the same for all of them. Why they are what they are:
-data/plant_moisture/README.md. After a change here run build_phone_page.py and build_dashboard_history.mjs.
+Soil check intervals are sourced independently of trial moisture levels. See data/plant_moisture/README.md.
+After a change here run build_phone_page.py and build_dashboard_history.mjs.
 """
 from __future__ import annotations
 
@@ -40,11 +40,6 @@ WAIT = ["keep the soil wet at all times", "keep the soil evenly moist", "water w
 WAIT_BETWEEN = ["keep the soil wet or always moist", "keep the soil moist and let only the surface dry", "let the soil dry about halfway before watering",
                 "let the soil dry nearly or fully before watering"]
 
-# An MSV4 probe's water left against the scale, one weighed pot, 2026-12-14 to 12-30: water left = 100 - STEEP * ln(100 / soak) / 4.25 * 100.
-# The two values are for 125 g and no water in the 835 g of soil that was weighed as dry, which was never measured.
-SPAN = 4.25              # WaterLeft.h: the rise of ln(R/C) from 100 to 0 % water left
-STEEP_LOW, STEEP_HIGH = 2.22, 1.37
-
 CREDIBLE = {"peer_reviewed": "journal", "extension": "extension service", "government": "government", "thesis": "thesis",
             "botanic_garden": "botanic garden"}
 
@@ -63,17 +58,8 @@ def soak_range(source: dict) -> tuple[float, float] | None:
     return min(low, 100.0), min(high, 100.0)
 
 
-def probe_percent(soak: float, steep: float) -> float:
-    return max(0.0, 100 - 100 * steep * math.log(100 / soak) / SPAN)
-
-
 def to5(value: float) -> int:
     return int(5 * math.floor(value / 5 + 0.5))
-
-
-def counted(source: dict) -> bool:
-    """Whether a source has a say in what is shown: a number on the common scale, or words about when to water."""
-    return bool(soak_range(source) or source.get("wait"))
 
 
 def largest_agreements(ranges: list[tuple], slack: float) -> list[list[tuple]]:
@@ -144,15 +130,6 @@ def judge(sources: list[dict]) -> dict:
     return {"range": (low, high), "sure": sure, "groups": n, "agree": k, "why": why}
 
 
-def no_range(sources: list[dict]) -> str:
-    """Why a plant with sources still has nothing to show beside a probe."""
-    if any(s["metric"] in ("tension_kpa", "depletion_pct") or s["setting"] == "field" and s["low"] is not None for s in sources):
-        return "Research on it measured something this probe cannot show, such as soil tension or field soil"
-    if any(s.get("leave_out") for s in sources):
-        return "Research on it does not say how dry the soil was when it was watered"
-    return "Research on it gives no moisture to water at"
-
-
 def wait_words(low: float, high: float) -> str:
     """The sentence for a span of steps."""
     if low <= 1 and high == 3:
@@ -210,10 +187,35 @@ def says(source: dict) -> str:
             "qualitative": wait_words(*source["wait"]) if source.get("wait") else "no watering point given"}[source["metric"]] + (" (field)" if source["setting"] == "field" else "")
 
 
+def check_intervals(records, keys, sources):
+    """A day range must be stated independently of any soil or probe reading."""
+    by_id = {source["id"]: source for source in sources}
+    checks = {}
+    for row in records:
+        days = row["days"]
+        if len(days) != 2 or not all(type(d) is int for d in days) or not 1 <= days[0] <= days[1] <= 60:
+            raise SystemExit(f"Invalid check interval for {row['plants']}")
+        if "record" in row:
+            source = by_id.get(row["record"])
+            if not source or not set(row["plants"]) <= set(source["plants"]):
+                raise SystemExit(f"Check interval cites the wrong plant or unknown record: {row['record']}")
+            who, url = f"{source['authors']} {source['year']}", source["url"]
+        else:
+            who, url = row["source"], row["url"]
+        if not (who and url.startswith("https://") and row["scope"] and row["note"] and row["plants"]):
+            raise SystemExit(f"Missing check interval evidence for {row['plants']}")
+        for key in row["plants"]:
+            if key not in keys or key in checks:
+                raise SystemExit(f"Unknown or duplicate check interval for {key}")
+            checks[key] = dict(days=days, scope=row["scope"], note=row["note"], source=who, url=url)
+    return checks
+
+
 def build() -> tuple[str, str, list[dict]]:
     plants = json.loads((DATA / "plants.json").read_text(encoding="utf-8"))
     sources = json.loads((DATA / "sources.json").read_text(encoding="utf-8"))
     keys = {p["key"] for p in plants}
+    checks = check_intervals(json.loads((DATA / "check_days.json").read_text(encoding="utf-8")), keys, sources)
     lost = sorted({k for s in sources for k in s["plants"]} - keys)
     if lost:
         raise SystemExit(f"sources.json names plants that plants.json does not have: {', '.join(lost)}")
@@ -253,25 +255,20 @@ def build() -> tuple[str, str, list[dict]]:
             item["genus"] = e["genus"]
         if e.get("kinds"):
             item["kinds"] = e["kinds"]
-        if e["range"]:
-            low, high = e["range"]
-            item["soil"] = [low, high]
-            item["probe"] = [to5(probe_percent(low, STEEP_LOW)), to5(probe_percent(high, STEEP_HIGH))]
-            item["sure"] = e["sure"]
-            item["why"] = e["why"]
+        if e["key"] in checks:
+            item["check"] = checks[e["key"]]
         if e["words"]:
             item["guides"] = {key: e["words"][key] for key in ("text", "sure", "why")}
-        if not e["range"] and not e["words"]:
-            item["none"] = no_range(e["sources"])
         for key in ("note", "amount"):
             if e.get(key):
                 item[key] = e[key]
-        item["from"] = [[f"{s['authors'].split(',')[0].split(';')[0].strip()} {s['year']}", says(s) + ("" if counted(s) else ", not counted")] for s in e["sources"]]
+        # Keep experimental moisture numbers in the research table only.
+        item["from"] = [[f"{s['authors'].split(',')[0].split(';')[0].strip()} {s['year']}", wait_words(*s["wait"])]
+                        for s in e["sources"] if s.get("wait")]
         page.append(item)
         rows.append((e, item))
     script = ("// GENERATED by DisplayCenter/scripts/build_plant_types.py from data/plant_moisture. Do not edit.\n"
-              "// soil: when to water, in percent of a full soak. probe: the same on an MSV4 probe's water left, roughly.\n"
-              "// from: who says what. The links are in PLANT_LIST.md only: the receiver stops drawing its screen while it sends the page.\n"
+              "// check: days until a soil check. from: sources for advice in words. Trial measurements stay in PLANT_LIST.md.\n"
               "const plantTypes = [\n" + "".join("  " + json.dumps(i, ensure_ascii=False, separators=(",", ":")) + ",\n" for i in page) + "];\n")
     return script, table(rows), page
 
@@ -280,15 +277,21 @@ def table(rows: list) -> str:
     out = ["# When to water, by plant type", "",
            "GENERATED by `DisplayCenter/scripts/build_plant_types.py` from `plants.json` and `sources.json`. Do not edit. How the numbers are made:",
            "[README.md](README.md).", "",
-           "| Plant | Best growth when watered at this much of a full soak | On an MSV4 probe, roughly | Confidence | What growing guides say | Confidence |",
+           "| Plant | Trial moisture (% of full soak) | Soil check after watering | Trial confidence | What growing guides say | Confidence |",
            "| --- | --- | --- | --- | --- | --- |"]
     label = lambda sure, why: f"**Well supported.** {why}" if sure else f"Uncertain. {why}"
     # span: "20–30 %", or "20 %" when both ends are the same
     span = lambda r: "" if not r else f"{r[0]}\u2013{r[1]} %" if r[0] != r[1] else f"{r[0]} %"
     for e, item in rows:
         guides = item.get("guides")
-        out.append(f"| {e['name']} | {span(item.get('soil')) or 'No measured range'} | {span(item.get('probe'))} | "
-                   f"{label(e['sure'], e['why']) if item.get('soil') else ''} | {guides['text'].capitalize() if guides else ''} | "
+        check = item.get("check")
+        timing = ""
+        if check:
+            low, high = check["days"]
+            days = str(low) if low == high else f"{low}\u2013{high}"
+            timing = f"[{days} days]({check['url']}) ({check['scope']}). {check['note']}"
+        out.append(f"| {e['name']} | {span(e['range']) or 'No measured range'} | {timing} | "
+                   f"{label(e['sure'], e['why']) if e['range'] else ''} | {guides['text'].capitalize() if guides else ''} | "
                    f"{label(guides['sure'], guides['why']) if guides else ''} |")
     out += ["", "## Sources by plant", ""]
     for e, item in rows:
@@ -317,7 +320,7 @@ def main() -> int:
     script, listing, page = build()
     outputs = {SCRIPT: script, TABLE: listing}
     stale = [p for p, text in outputs.items() if not p.exists() or p.read_text(encoding="utf-8") != text]
-    size = (f"{len(page)} plant types: {sum('soil' in i for i in page)} with a range ({sum(i.get('sure', False) for i in page)} well supported), "
+    size = (f"{len(page)} plant types: {sum('check' in i for i in page)} with a soil check interval, "
             f"{sum('guides' in i for i in page)} with advice in words ({sum(i['guides']['sure'] for i in page if 'guides' in i)} well supported)")
     if not stale:
         print(f"plant list up to date ({size})")

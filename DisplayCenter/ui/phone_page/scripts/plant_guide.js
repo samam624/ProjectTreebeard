@@ -1,6 +1,6 @@
 // What published research says about when to water, for the plant type entered in Setup. The Status cards and Setup use it.
 // The list itself, plantTypes, is generated: plant_types.js. How it is made: data/plant_moisture/README.md.
-// This is advice beside the reading. It never changes a reminder, an alert or the probe's LED.
+// This is advice beside the reading. Only a deliberate timer choice followed by Save changes a reminder.
 
 // "Begonia rex 'Escargot'" and "BEGONIA  REX" are the same plant: no case, accents, cultivar in quotes, hybrid sign or punctuation.
 function plainPlantName(text) {
@@ -102,63 +102,66 @@ function searchPlantTypes(text) {
 }
 
 // The suggestions under the box, each with its watering advice in short.
-function plantOptionsHtml(typed, comparable, listId = "plant-options") {
+function plantOptionsHtml(typed, listId = "plant-options") {
   const found = searchPlantTypes(typed);
   if (found.length === 1 && found[0].type === findPlantType(typed)) return "";
   return found.map(({ type, as }, index) => {
-    const level = type.soil ? (comparable ? percentRange(type.probe) + " left" : percentRange(type.soil) + " of a full soak") : "";
-    const advice = [type.guides?.text, level && level + (type.sure ? " (trial estimate)" : " (uncertain)")].filter(Boolean).join(" \u00b7 ") || "no watering point published";
+    const advice = [type.check && checkText(type.check), type.guides?.text].filter(Boolean).join(" \u00b7 ") || "No check interval on file";
     return `<button type="button" role="option" id="${listId}-${index}" tabindex="-1" aria-selected="false" data-pick="${escapeAttr(type.name)}"><b>${escapeHtml(type.name)}</b>` +
       `${as && !type.kinds ? " " + escapeHtml(as) : ""}${type.kinds && !type.name.includes("(") ? " (any kind)" : ""}<small>${escapeHtml(advice)}</small></button>`;
   }).join("");
 }
 
-const percentRange = ([low, high]) => low === high ? low + "%" : low + "\u2013" + high + "%";
-
-// What trials found, in the words that fit the probe, or "" without a number. Only an MSV4 probe's "water left" can be compared
-// with research at all, and only roughly. Older probes count between their own driest and wettest reading, so they get the soil's figure.
-function trialRange(type, comparable) {
-  if (!type.soil) return "";
-  const lead = type.kinds ? "Trials suggest watering this group at about " : "In trials it grew best when watered at about ";
-  return lead + (comparable ? percentRange(type.probe) + " left" : percentRange(type.soil) + " of a full soak left in the soil");
+// An interval tells someone when to check the soil. It has no relationship to the reading or the alert threshold.
+function checkText({ days: [low, high], scope }) {
+  const days = low === high ? plural(low, "day") : low + "\u2013" + high + " days";
+  return scope + " \u00b7 Check after " + days;
 }
 
-const confidenceLabel = (sure) => `<span class="confidence ${sure ? "sure" : ""}">${sure ? "Well supported" : "Uncertain"}</span>`;
-
-// What the list says about when and how much, as paragraphs. Every statement about when to water carries its own label.
-// why adds the reason for each label: Setup has the room, a card does not.
-function plantAdvice(type, comparable, now, why) {
-  const line = (text, sure, reason) => `<p>${escapeHtml(text)}. ${confidenceLabel(sure)}${why ? " " + escapeHtml(reason) + "." : ""}</p>`;
-  return (type.soil ? line(trialRange(type, comparable) + now, type.sure, type.why) : "") +
-    (type.guides ? line("Growing guides say: " + type.guides.text, type.guides.sure, type.guides.why) : "") +
-    [type.amount, type.note].filter(Boolean).map((text) => `<p>${escapeHtml(text)}</p>`).join("");
+function plantAdvice(type, showDays, details) {
+  const { check, guides } = type;
+  let html = "";
+  if (showDays && check) {
+    html += `<p><b>${escapeHtml(checkText(check))}</b> from the last watering. Feel the soil first.</p>`;
+    if (details) html += `<p>${escapeHtml(check.note)} <a href="${escapeAttr(check.url)}" target="_blank" rel="noopener">${escapeHtml(check.source)}</a></p>`;
+  } else if (details) html += "<p>No day interval on file. Check the soil before watering.</p>";
+  if (guides) {
+    const label = guides.sure ? "Well supported" : "Uncertain";
+    html += `<p>Growing guides say: ${escapeHtml(guides.text)}. <span class="confidence ${guides.sure ? "sure" : ""}">${label}</span>` +
+      (details ? " " + escapeHtml(guides.why) + "." : "") + "</p>";
+  }
+  return html + [type.amount, type.note].filter(Boolean).map((text) => `<p>${escapeHtml(text)}</p>`).join("");
 }
 
-// The lines on a plant's card, or "" without a plant type the list can say something about.
-function plantGuideHtml(card, reading, shownPercent) {
+function plantGuideHtml(card) {
   const type = findPlantType(card.plantType);
-  if (!type || type.none) return "";
-  const comparable = (Number(reading.moistureScale) || 4) === 4;
-  const left = reading.autoCal?.ready && !reading.moistureStale ? reading.autoCal.waterLeft : null;
-  // On the days reminder the card shows days, so the reading to compare with is said here.
-  const now = type.soil && comparable && left != null && shownPercent == null ? " (now " + left + "%)" : "";
-  return `<div class="guide"><p><b>${escapeHtml(type.name)}</b></p>${plantAdvice(type, comparable, now, false)}</div>`;
+  if (!type) return "";
+  const advice = plantAdvice(type, Boolean(waterDaysFor(card)), false);
+  return advice ? `<div class="guide"><p><b>${escapeHtml(type.name)}</b></p>${advice}</div>` : "";
 }
 
-// Setup, under the plant type: what the list says, how sure that is and why, and who says so.
-function plantTypeHtml(typed, comparable) {
+// Only the days editor offers these buttons. Picking a plant never changes the reminder.
+function dayChoicesHtml(typed) {
+  const check = findPlantType(typed)?.check;
+  if (!check) return "";
+  const choices = [...new Set(check.days)].map(days =>
+    `<button class="ghost" type="button" data-use-days="${days}">Use ${plural(days, "day")}</button>`);
+  return `<p>${escapeHtml(checkText(check))}.</p><div class="type-kinds">${choices.join("")}</div>` +
+    "<p>The timer will say Water now even if the soil is damp. Check first.</p>";
+}
+
+function plantTypeHtml(typed) {
   if (!typed) return "";
   const type = findPlantType(typed);
   if (!type) {
     const similar = similarPlantType(typed);
-    return `<p class="type-miss">Not on the list, so the card shows no range. Reminders work as usual.${similar ? " Did you mean <b>" + escapeHtml(similar.name) + "</b>?" : ""}</p>`;
+    return `<p class="type-miss">Not on the list. Reminders work as usual.${similar ? " Did you mean <b>" + escapeHtml(similar.name) + "</b>?" : ""}</p>`;
   }
-  const trials = type.soil ? "<p>" + (comparable ? `The probe's number is a rough conversion from ${percentRange(type.soil)} of a full soak. ` : "") +
-    "Trials look for the most growth, usually in a bright greenhouse, so a plant indoors can often wait longer.</p>" : "";
   const sources = type.from.map(([who, says]) => `<li>${escapeHtml(who)}: ${escapeHtml(says)}</li>`).join("");
   return `<p><b>${escapeHtml(type.name)}</b>${!type.kinds && type.sci && type.sci !== type.name ? " (" + escapeHtml(type.sci) + ")" : ""}</p>` +
     (type.kinds ? `<p>Choose a plant for more specific advice.</p><div class="type-kinds">${type.kinds.map((name) => `<button type="button" class="ghost" data-pick="${escapeAttr(name)}">${escapeHtml(name)}</button>`).join(" ")}</div>` : "") +
-    (type.none ? `<p>${escapeHtml(type.none)}, so the card shows no range.</p>` : plantAdvice(type, comparable, "", true)) + trials +
-    (sources ? `<details class="sub"><summary>${plural(type.from.length, "source")}</summary><ul>${sources}</ul><a href="${PLANT_LIST_URL}" target="_blank" rel="noopener">Links to every source</a></details>` : "") +
-    "<p>The reminder below stays as you set it.</p>";
+    plantAdvice(type, true, true) +
+    (sources ? `<details class="sub"><summary>${plural(type.from.length, "guide")}</summary><ul>${sources}</ul></details>` : "") +
+    `<a href="${PLANT_LIST_URL}" target="_blank" rel="noopener">Links to every source</a>` +
+    "<p>Choosing a plant leaves your reminder unchanged.</p>";
 }
