@@ -71,8 +71,8 @@ assert.ok(search("begonia").includes("Rex begonia") && search("begonia").include
 assert.ok(search("succulent").includes("Jade plant"), "Also those that do not carry its name");
 for (const text of ["Triffid", "xyz"]) assert.equal(search(text).length, 0, `"${text}" found ${search(text)}`);
 for (const type of plantTypes) assert.equal(search(type.name)[0], type.name, "Every plant is found by its own name");
-assert.match(plantOptionsHtml("begonia"), /data-pick="Rex begonia".*top inch or two/);
-assert.match(plantOptionsHtml("begonia"), /Indoor begonias.*5\u20137 days/);
+assert.match(plantOptionsHtml("begonia"), /data-pick="Rex begonia".*Check after 5\u20137 days/);
+assert.doesNotMatch(plantOptionsHtml("begonia"), /top inch or two|Growing guides/);
 assert.equal(plantOptionsHtml("Monstera"), "", "Nothing left to choose");
 
 const guide = (plantType, waterDays) => plantGuideHtml({ plantType, moisture: { waterDays } });
@@ -96,6 +96,10 @@ assert.match(guide("succulent", 14), /14\u201321 days/);
 assert.match(guide("pothos", 10), /Check after 7 days/);
 for (const type of plantTypes) {
   const setup = plantTypeHtml(type.name);
+  assert.ok(setup.startsWith('<details class="sub type-care"><summary>'), "Care details start closed");
+  const summary = setup.split("</summary>")[0];
+  assert.doesNotMatch(summary, /data-pick|href=|confidence|Growing guides/);
+  if (type.check) assert.match(summary, /Check after/);
   assert.doesNotMatch(setup + guide(type.name, 10) + guide(type.name) + plantOptionsHtml(type.name), /%|full soak|guide-range/);
   assert.doesNotMatch(guide(type.name), /Check after/, "No calendar recommendation on a soil reminder");
   assert.equal(guide(type.name, 10).includes("Check after"), !!type.check, type.name);

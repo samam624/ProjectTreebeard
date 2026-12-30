@@ -134,13 +134,11 @@ function renderEditors(openIndex = -1) {
     item.innerHTML = `
       <summary>${artPreview(card.art || "sprout_pot")}<span class="panel-title"><span data-name></span><small data-about></small></span></summary>
       <div class="stack">
-        <label>Card name<input data-field="plant" data-index="${index}" value="${escapeAttr(card.plant || "")}" maxlength="24" autocomplete="off">
-          <span>Your own label, such as Front window.</span></label>
-        <div class="stack">
+        <label>Card name<input data-field="plant" data-index="${index}" value="${escapeAttr(card.plant || "")}" maxlength="24" placeholder="Front window" autocomplete="off"></label>
+        <div class="stack type-search">
           <label>Plant type (optional)<input data-field="plantType" data-index="${index}" value="${escapeAttr(card.plantType || "")}" maxlength="40"
             role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="plant-options-${index}"
-            placeholder="Search plants, e.g. Begonia" autocomplete="off" autocapitalize="none" spellcheck="false">
-            <span>Choose a group like succulent or leafy plant, or search by name.</span></label>
+            placeholder="Search by name or group" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
           <div class="type-options hidden" id="plant-options-${index}" role="listbox" aria-label="Plant types" data-type-options></div>
           <div class="type-result" data-type-result></div>
         </div>
@@ -155,7 +153,7 @@ function renderEditors(openIndex = -1) {
             <label><input type="radio" name="reminder-${index}" value="days" data-field="reminder" data-index="${index}" ${waterDaysValue ? "checked" : ""}>Number of days</label>
           </fieldset>
           <label class="days-setting">Days after watering<input type="number" min="1" max="60" step="1" inputmode="numeric" data-field="waterDays" data-index="${index}" value="${waterDaysValue}">
-            <span>The count starts when the probe goes into the soil. Every watering or soaking rain restarts it by itself.</span></label>
+            <span>Watering or soaking rain resets the timer. Check the soil when the reminder is due.</span></label>
           <div class="type-result" data-day-choices></div>
           <label class="line-setting">Remind me at this much water left (%)<input type="number" min="5" max="60" step="1" placeholder="10" inputmode="numeric" data-field="waterLine" data-index="${index}" value="${waterLineValue}">
             <span>10% unless you change it. A higher number reminds you sooner. The reminder stays on until watering.</span></label>
@@ -211,8 +209,9 @@ function showProbeSettings(item) {
   const typed = field("plantType").value.trim();
   setHtml(item.querySelector("[data-type-result]"), plantTypeHtml(typed));
   const timer = reminderByDays(item);
-  setHtml(item.querySelector("[data-day-choices]"), auto && timer && scale === 4 ? dayChoicesHtml(typed) : "");
-  const days = Number(field("waterDays").value) || DEFAULT_TIMER_DAYS;
+  const enteredDays = Number(field("waterDays").value);
+  setHtml(item.querySelector("[data-day-choices]"), auto && timer && scale === 4 ? dayChoicesHtml(typed, enteredDays) : "");
+  const days = enteredDays || DEFAULT_TIMER_DAYS;
   const about = !auto ? "fixed levels" : scale !== 4 ? "learns its own watering point"
     : timer ? "every " + plural(days, "day")
     : "reminder at " + (Number(field("waterLine").value) || DEFAULT_REMINDER_LINE) + "% water left";

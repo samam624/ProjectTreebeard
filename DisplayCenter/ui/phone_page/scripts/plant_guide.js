@@ -141,26 +141,27 @@ function plantOptionsHtml(typed, listId = "plant-options") {
   const found = searchPlantTypes(typed);
   if (found.length === 1 && found[0].type === findPlantType(typed)) return "";
   return found.map(({ type, as, genus }, index) => {
-    const advice = [type.check && checkText(type.check), type.guides?.text].filter(Boolean).join(" \u00b7 ") || "No check interval on file";
+    const advice = type.check ? checkInterval(type.check) : type.guides?.text;
     const name = genus || type.name;
     const hint = genus ? type.name : type.kinds ? (type.name.includes("(") ? "" : "any kind") : as;
     return `<button type="button" role="option" id="${listId}-${index}" tabindex="-1" aria-selected="false" data-pick="${escapeAttr(name)}"><b>${escapeHtml(name)}</b>` +
-      `${hint ? " (" + escapeHtml(hint) + ")" : ""}<small>${escapeHtml(advice)}</small></button>`;
+      `${hint ? " (" + escapeHtml(hint) + ")" : ""}${advice ? "<small>" + escapeHtml(advice) + "</small>" : ""}</button>`;
   }).join("");
 }
 
 // An interval tells someone when to check the soil. It has no relationship to the reading or the alert threshold.
-function checkText({ days: [low, high], scope }) {
+function checkInterval({ days: [low, high] }) {
   const days = low === high ? plural(low, "day") : low + "\u2013" + high + " days";
-  return scope + " \u00b7 Check after " + days;
+  return "Check after " + days;
 }
 
-function plantAdvice(type, showDays, details) {
+function plantAdvice(type, { showDays, details }) {
   const { check, guides } = type;
   let html = "";
-  if (showDays && check) {
-    html += `<p><b>${escapeHtml(checkText(check))}</b> from the last watering. Feel the soil first.</p>`;
-    if (details) html += `<p>${escapeHtml(check.note)} <a href="${escapeAttr(check.url)}" target="_blank" rel="noopener">${escapeHtml(check.source)}</a></p>`;
+  if (details && check) {
+    html += `<p><b>${escapeHtml(check.scope)}</b> &middot; ${escapeHtml(check.note)} <a href="${escapeAttr(check.url)}" target="_blank" rel="noopener">${escapeHtml(check.source)}</a></p>`;
+  } else if (showDays && check) {
+    html += `<p><b>${escapeHtml(check.scope)} \u00b7 ${checkInterval(check)}</b> from the last watering. Feel the soil first.</p>`;
   } else if (details) html += "<p>No day interval on file. Check the soil before watering.</p>";
   if (guides) {
     const label = guides.sure ? "Well supported" : "Uncertain";
@@ -174,18 +175,17 @@ function plantGuideHtml(card) {
   const match = plantMatch(card.plantType);
   const { type } = match;
   if (!type) return "";
-  const advice = plantAdvice(type, Boolean(waterDaysFor(card)), false);
+  const advice = plantAdvice(type, { showDays: Boolean(waterDaysFor(card)) });
   return advice ? `<div class="guide"><p><b>${escapeHtml(matchTitle(match))}</b></p>${advice}</div>` : "";
 }
 
 // Only the days editor offers these buttons. Picking a plant never changes the reminder.
-function dayChoicesHtml(typed) {
+function dayChoicesHtml(typed, currentDays) {
   const check = plantMatch(typed).type?.check;
   if (!check) return "";
-  const choices = [...new Set(check.days)].map(days =>
+  const choices = [...new Set(check.days)].filter(days => days !== currentDays).map(days =>
     `<button class="ghost" type="button" data-use-days="${days}">Use ${plural(days, "day")}</button>`);
-  return `<p>${escapeHtml(checkText(check))}.</p><div class="type-kinds">${choices.join("")}</div>` +
-    "<p>The timer will say Water now even if the soil is damp. Check first.</p>";
+  return choices.length ? `<div class="type-kinds">${choices.join("")}</div>` : "";
 }
 
 function plantTypeHtml(typed) {
@@ -198,10 +198,12 @@ function plantTypeHtml(typed) {
   }
   const sources = type.from.map(([who, says]) => `<li>${escapeHtml(who)}: ${escapeHtml(says)}</li>`).join("");
   const choices = species ? [species.name] : type.kinds;
-  return `<p><b>${escapeHtml(matchTitle(match))}</b>${!type.kinds && type.sci && type.sci !== type.name ? " (" + escapeHtml(type.sci) + ")" : ""}</p>` +
+  const brief = type.check ? checkInterval(type.check) : type.guides?.text || "No day interval on file";
+  return `<details class="sub type-care"><summary><span><b>${escapeHtml(matchTitle(match))}</b><span>${escapeHtml(brief)}</span></span></summary>` +
+    '<div class="care-details">' +
+    (!type.kinds && type.sci && type.sci !== type.name ? `<p><i>${escapeHtml(type.sci)}</i></p>` : "") +
     (choices ? `<p>Choose a plant for more specific advice.</p><div class="type-kinds">${choices.map((name) => `<button type="button" class="ghost" data-pick="${escapeAttr(name)}">${escapeHtml(name)}${species ? " (" + escapeHtml(species.sci) + ")" : ""}</button>`).join(" ")}</div>` : "") +
-    plantAdvice(type, true, true) +
+    plantAdvice(type, { details: true }) +
     (sources ? `<details class="sub"><summary>${plural(type.from.length, "guide")}</summary><ul>${sources}</ul></details>` : "") +
-    `<a href="${PLANT_LIST_URL}" target="_blank" rel="noopener">Links to every source</a>` +
-    "<p>Choosing a plant leaves your reminder unchanged.</p>";
+    `<a href="${PLANT_LIST_URL}" target="_blank" rel="noopener">Links to every source</a></div></details>`;
 }

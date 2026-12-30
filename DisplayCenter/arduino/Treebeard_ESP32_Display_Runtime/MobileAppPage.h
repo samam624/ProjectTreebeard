@@ -244,14 +244,15 @@ const char TREEBEARD_MOBILE_APP_HTML[] PROGMEM = R"rawliteral(
     .claim-qr img { width: min(200px, 100%); aspect-ratio: 1; padding: 8px; background: #fff; border-radius: 8px; }
     .claim-qr .meta { overflow-wrap: anywhere; text-align: center; }
 
-    .type-options { max-height: 300px; overflow-y: auto; border: 1px solid var(--muted); border-radius: 8px; }
+    .type-search { gap: 6px; }
+    .type-options { max-height: 236px; overflow-y: auto; border: 1px solid var(--muted); border-radius: 8px; }
     .type-options button { display: block; width: 100%; padding: 8px 10px; border: 0; border-radius: 0; background: none; color: var(--muted); font-weight: 400; text-align: left; overflow-wrap: anywhere; }
     .type-options button + button { border-top: 1px solid var(--line); }
     .type-options button[aria-selected="true"], .type-options button:hover { background: rgba(32, 201, 151, .12); }
     .type-options button[aria-selected="true"] { box-shadow: inset 3px 0 var(--accent); }
     .type-options b { color: var(--text); }
     .type-options small { display: block; font-size: 13px; }
-    .type-options:not(.hidden) + .type-result .type-miss { display: none; }
+    .type-options:not(.hidden) + .type-result { display: none; }
     .type-kinds { display: flex; flex-wrap: wrap; gap: 6px; }
     .type-kinds button { min-height: 36px; padding: 4px 10px; font-size: 13px; }
     .type-result { display: grid; gap: 6px; color: var(--muted); font-size: 13px; }
@@ -261,7 +262,11 @@ const char TREEBEARD_MOBILE_APP_HTML[] PROGMEM = R"rawliteral(
     .type-result ul { margin: 0; padding-left: 18px; }
     .type-result li { margin-bottom: 4px; }
     .type-result a { color: var(--accent); }
-    .type-result .sub > summary { min-height: 36px; font-size: 13px; }
+    .type-result .sub > summary { font-size: 13px; }
+    .type-care { border: 0; background: var(--panel-2); border-radius: 9px; padding: 0 10px; }
+    .type-care > summary { padding: 7px 0; }
+    .type-care > summary span span { display: block; color: var(--accent); font-weight: 500; }
+    .care-details { display: grid; gap: 8px; padding: 8px 0 12px; border-top: 1px solid var(--line); }
 
     /* ---- Diagnostics ---- */
     .diag-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 10px; }
@@ -1118,26 +1123,27 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       const found = searchPlantTypes(typed);
       if (found.length === 1 && found[0].type === findPlantType(typed)) return "";
       return found.map(({ type, as, genus }, index) => {
-        const advice = [type.check && checkText(type.check), type.guides?.text].filter(Boolean).join(" \u00b7 ") || "No check interval on file";
+        const advice = type.check ? checkInterval(type.check) : type.guides?.text;
         const name = genus || type.name;
         const hint = genus ? type.name : type.kinds ? (type.name.includes("(") ? "" : "any kind") : as;
         return `<button type="button" role="option" id="${listId}-${index}" tabindex="-1" aria-selected="false" data-pick="${escapeAttr(name)}"><b>${escapeHtml(name)}</b>` +
-          `${hint ? " (" + escapeHtml(hint) + ")" : ""}<small>${escapeHtml(advice)}</small></button>`;
+          `${hint ? " (" + escapeHtml(hint) + ")" : ""}${advice ? "<small>" + escapeHtml(advice) + "</small>" : ""}</button>`;
       }).join("");
     }
 
     // An interval tells someone when to check the soil. It has no relationship to the reading or the alert threshold.
-    function checkText({ days: [low, high], scope }) {
+    function checkInterval({ days: [low, high] }) {
       const days = low === high ? plural(low, "day") : low + "\u2013" + high + " days";
-      return scope + " \u00b7 Check after " + days;
+      return "Check after " + days;
     }
 
-    function plantAdvice(type, showDays, details) {
+    function plantAdvice(type, { showDays, details }) {
       const { check, guides } = type;
       let html = "";
-      if (showDays && check) {
-        html += `<p><b>${escapeHtml(checkText(check))}</b> from the last watering. Feel the soil first.</p>`;
-        if (details) html += `<p>${escapeHtml(check.note)} <a href="${escapeAttr(check.url)}" target="_blank" rel="noopener">${escapeHtml(check.source)}</a></p>`;
+      if (details && check) {
+        html += `<p><b>${escapeHtml(check.scope)}</b> &middot; ${escapeHtml(check.note)} <a href="${escapeAttr(check.url)}" target="_blank" rel="noopener">${escapeHtml(check.source)}</a></p>`;
+      } else if (showDays && check) {
+        html += `<p><b>${escapeHtml(check.scope)} \u00b7 ${checkInterval(check)}</b> from the last watering. Feel the soil first.</p>`;
       } else if (details) html += "<p>No day interval on file. Check the soil before watering.</p>";
       if (guides) {
         const label = guides.sure ? "Well supported" : "Uncertain";
@@ -1151,18 +1157,17 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       const match = plantMatch(card.plantType);
       const { type } = match;
       if (!type) return "";
-      const advice = plantAdvice(type, Boolean(waterDaysFor(card)), false);
+      const advice = plantAdvice(type, { showDays: Boolean(waterDaysFor(card)) });
       return advice ? `<div class="guide"><p><b>${escapeHtml(matchTitle(match))}</b></p>${advice}</div>` : "";
     }
 
     // Only the days editor offers these buttons. Picking a plant never changes the reminder.
-    function dayChoicesHtml(typed) {
+    function dayChoicesHtml(typed, currentDays) {
       const check = plantMatch(typed).type?.check;
       if (!check) return "";
-      const choices = [...new Set(check.days)].map(days =>
+      const choices = [...new Set(check.days)].filter(days => days !== currentDays).map(days =>
         `<button class="ghost" type="button" data-use-days="${days}">Use ${plural(days, "day")}</button>`);
-      return `<p>${escapeHtml(checkText(check))}.</p><div class="type-kinds">${choices.join("")}</div>` +
-        "<p>The timer will say Water now even if the soil is damp. Check first.</p>";
+      return choices.length ? `<div class="type-kinds">${choices.join("")}</div>` : "";
     }
 
     function plantTypeHtml(typed) {
@@ -1175,12 +1180,14 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       }
       const sources = type.from.map(([who, says]) => `<li>${escapeHtml(who)}: ${escapeHtml(says)}</li>`).join("");
       const choices = species ? [species.name] : type.kinds;
-      return `<p><b>${escapeHtml(matchTitle(match))}</b>${!type.kinds && type.sci && type.sci !== type.name ? " (" + escapeHtml(type.sci) + ")" : ""}</p>` +
+      const brief = type.check ? checkInterval(type.check) : type.guides?.text || "No day interval on file";
+      return `<details class="sub type-care"><summary><span><b>${escapeHtml(matchTitle(match))}</b><span>${escapeHtml(brief)}</span></span></summary>` +
+        '<div class="care-details">' +
+        (!type.kinds && type.sci && type.sci !== type.name ? `<p><i>${escapeHtml(type.sci)}</i></p>` : "") +
         (choices ? `<p>Choose a plant for more specific advice.</p><div class="type-kinds">${choices.map((name) => `<button type="button" class="ghost" data-pick="${escapeAttr(name)}">${escapeHtml(name)}${species ? " (" + escapeHtml(species.sci) + ")" : ""}</button>`).join(" ")}</div>` : "") +
-        plantAdvice(type, true, true) +
+        plantAdvice(type, { details: true }) +
         (sources ? `<details class="sub"><summary>${plural(type.from.length, "guide")}</summary><ul>${sources}</ul></details>` : "") +
-        `<a href="${PLANT_LIST_URL}" target="_blank" rel="noopener">Links to every source</a>` +
-        "<p>Choosing a plant leaves your reminder unchanged.</p>";
+        `<a href="${PLANT_LIST_URL}" target="_blank" rel="noopener">Links to every source</a></div></details>`;
     }
 
     // Status page. The hosted Plants page uses this file as it is.
@@ -2974,13 +2981,11 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         item.innerHTML = `
           <summary>${artPreview(card.art || "sprout_pot")}<span class="panel-title"><span data-name></span><small data-about></small></span></summary>
           <div class="stack">
-            <label>Card name<input data-field="plant" data-index="${index}" value="${escapeAttr(card.plant || "")}" maxlength="24" autocomplete="off">
-              <span>Your own label, such as Front window.</span></label>
-            <div class="stack">
+            <label>Card name<input data-field="plant" data-index="${index}" value="${escapeAttr(card.plant || "")}" maxlength="24" placeholder="Front window" autocomplete="off"></label>
+            <div class="stack type-search">
               <label>Plant type (optional)<input data-field="plantType" data-index="${index}" value="${escapeAttr(card.plantType || "")}" maxlength="40"
                 role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="plant-options-${index}"
-                placeholder="Search plants, e.g. Begonia" autocomplete="off" autocapitalize="none" spellcheck="false">
-                <span>Choose a group like succulent or leafy plant, or search by name.</span></label>
+                placeholder="Search by name or group" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
               <div class="type-options hidden" id="plant-options-${index}" role="listbox" aria-label="Plant types" data-type-options></div>
               <div class="type-result" data-type-result></div>
             </div>
@@ -2995,7 +3000,7 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
                 <label><input type="radio" name="reminder-${index}" value="days" data-field="reminder" data-index="${index}" ${waterDaysValue ? "checked" : ""}>Number of days</label>
               </fieldset>
               <label class="days-setting">Days after watering<input type="number" min="1" max="60" step="1" inputmode="numeric" data-field="waterDays" data-index="${index}" value="${waterDaysValue}">
-                <span>The count starts when the probe goes into the soil. Every watering or soaking rain restarts it by itself.</span></label>
+                <span>Watering or soaking rain resets the timer. Check the soil when the reminder is due.</span></label>
               <div class="type-result" data-day-choices></div>
               <label class="line-setting">Remind me at this much water left (%)<input type="number" min="5" max="60" step="1" placeholder="10" inputmode="numeric" data-field="waterLine" data-index="${index}" value="${waterLineValue}">
                 <span>10% unless you change it. A higher number reminds you sooner. The reminder stays on until watering.</span></label>
@@ -3051,8 +3056,9 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       const typed = field("plantType").value.trim();
       setHtml(item.querySelector("[data-type-result]"), plantTypeHtml(typed));
       const timer = reminderByDays(item);
-      setHtml(item.querySelector("[data-day-choices]"), auto && timer && scale === 4 ? dayChoicesHtml(typed) : "");
-      const days = Number(field("waterDays").value) || DEFAULT_TIMER_DAYS;
+      const enteredDays = Number(field("waterDays").value);
+      setHtml(item.querySelector("[data-day-choices]"), auto && timer && scale === 4 ? dayChoicesHtml(typed, enteredDays) : "");
+      const days = enteredDays || DEFAULT_TIMER_DAYS;
       const about = !auto ? "fixed levels" : scale !== 4 ? "learns its own watering point"
         : timer ? "every " + plural(days, "day")
         : "reminder at " + (Number(field("waterLine").value) || DEFAULT_REMINDER_LINE) + "% water left";
