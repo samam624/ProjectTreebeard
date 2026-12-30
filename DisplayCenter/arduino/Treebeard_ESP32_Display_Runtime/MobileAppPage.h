@@ -1031,6 +1031,39 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
       return row[b.length];
     }
 
+    // A genus can point to a listed species without identifying it. Use the broader group's advice until
+    // the user picks that species. Allow one spelling slip in a long genus only if the match is unique.
+    function plantMatch(text) {
+      const typed = plainPlantName(text);
+      const type = findPlantType(typed);
+      const genus = typed.split(" ")[0];
+      if (!typed || type?.kinds) return { type };
+      if (type && (plainPlantName(type.name) === typed || (typed !== genus && plantNames().has(typed)))) return { type };
+      let candidate = type;
+      let spelling = genus;
+      if (!candidate && genus.length >= 6) {
+        for (const entry of plantTypes) for (const name of entry.genus ?? []) {
+          if (Math.abs(genus.length - name.length) > 1 || lettersApart(genus, name) !== 1) continue;
+          if (candidate) return { type };
+          candidate = entry;
+          spelling = name;
+        }
+      }
+      if (!candidate?.genus?.includes(spelling)) return { type };
+      // Never resolve overlapping groups by their order in the file.
+      const groups = candidate.kinds ? [candidate] : plantTypes.filter(g => g.kinds?.includes(candidate.name) && (g.guides || g.check));
+      if (groups.length !== 1) return { type };
+      const group = groups[0];
+      const name = spelling[0].toUpperCase() + spelling.slice(1);
+      return { type: group, genus: name, tentative: spelling !== genus, species: candidate === group ? null : candidate };
+    }
+
+    function matchTitle(match) {
+      const { type, genus, tentative } = match;
+      if (!genus) return type.name;
+      return (tentative ? "Likely " : "") + genus + " \u00b7 General " + type.name.toLowerCase() + " advice";
+    }
+
     // The search behind the plant type box: [{ type, as }], best first. as is the other name that matched, if it was not the plant's own.
     // Nothing typed gives the general kinds. A typed kind comes first, then the plants of that name, then the other plants of that kind.
     const MOST_FOUND = 12;
@@ -1042,6 +1075,8 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
         const groups = plantTypes.filter((type) => type.kinds && !examples.includes(type)).sort((a, b) => b.kinds.length - a.kinds.length);
         return [...examples, ...groups].map((type) => ({ type }));
       }
+      const match = plantMatch(typed);
+      if (match.species) return [match, { type: match.species, as: match.species.sci }];
       const look = (words) => plantTypes.flatMap((type) => {
         let best = null;
         [type.name, type.sci, ...type.also].forEach((name, order) => {
@@ -1082,10 +1117,12 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     function plantOptionsHtml(typed, listId = "plant-options") {
       const found = searchPlantTypes(typed);
       if (found.length === 1 && found[0].type === findPlantType(typed)) return "";
-      return found.map(({ type, as }, index) => {
+      return found.map(({ type, as, genus }, index) => {
         const advice = [type.check && checkText(type.check), type.guides?.text].filter(Boolean).join(" \u00b7 ") || "No check interval on file";
-        return `<button type="button" role="option" id="${listId}-${index}" tabindex="-1" aria-selected="false" data-pick="${escapeAttr(type.name)}"><b>${escapeHtml(type.name)}</b>` +
-          `${as && !type.kinds ? " " + escapeHtml(as) : ""}${type.kinds && !type.name.includes("(") ? " (any kind)" : ""}<small>${escapeHtml(advice)}</small></button>`;
+        const name = genus || type.name;
+        const hint = genus ? type.name : type.kinds ? (type.name.includes("(") ? "" : "any kind") : as;
+        return `<button type="button" role="option" id="${listId}-${index}" tabindex="-1" aria-selected="false" data-pick="${escapeAttr(name)}"><b>${escapeHtml(name)}</b>` +
+          `${hint ? " (" + escapeHtml(hint) + ")" : ""}<small>${escapeHtml(advice)}</small></button>`;
       }).join("");
     }
 
@@ -1111,15 +1148,16 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
     }
 
     function plantGuideHtml(card) {
-      const type = findPlantType(card.plantType);
+      const match = plantMatch(card.plantType);
+      const { type } = match;
       if (!type) return "";
       const advice = plantAdvice(type, Boolean(waterDaysFor(card)), false);
-      return advice ? `<div class="guide"><p><b>${escapeHtml(type.name)}</b></p>${advice}</div>` : "";
+      return advice ? `<div class="guide"><p><b>${escapeHtml(matchTitle(match))}</b></p>${advice}</div>` : "";
     }
 
     // Only the days editor offers these buttons. Picking a plant never changes the reminder.
     function dayChoicesHtml(typed) {
-      const check = findPlantType(typed)?.check;
+      const check = plantMatch(typed).type?.check;
       if (!check) return "";
       const choices = [...new Set(check.days)].map(days =>
         `<button class="ghost" type="button" data-use-days="${days}">Use ${plural(days, "day")}</button>`);
@@ -1129,14 +1167,16 @@ var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],
 
     function plantTypeHtml(typed) {
       if (!typed) return "";
-      const type = findPlantType(typed);
+      const match = plantMatch(typed);
+      const { type, species } = match;
       if (!type) {
         const similar = similarPlantType(typed);
         return `<p class="type-miss">Not on the list. Reminders work as usual.${similar ? " Did you mean <b>" + escapeHtml(similar.name) + "</b>?" : ""}</p>`;
       }
       const sources = type.from.map(([who, says]) => `<li>${escapeHtml(who)}: ${escapeHtml(says)}</li>`).join("");
-      return `<p><b>${escapeHtml(type.name)}</b>${!type.kinds && type.sci && type.sci !== type.name ? " (" + escapeHtml(type.sci) + ")" : ""}</p>` +
-        (type.kinds ? `<p>Choose a plant for more specific advice.</p><div class="type-kinds">${type.kinds.map((name) => `<button type="button" class="ghost" data-pick="${escapeAttr(name)}">${escapeHtml(name)}</button>`).join(" ")}</div>` : "") +
+      const choices = species ? [species.name] : type.kinds;
+      return `<p><b>${escapeHtml(matchTitle(match))}</b>${!type.kinds && type.sci && type.sci !== type.name ? " (" + escapeHtml(type.sci) + ")" : ""}</p>` +
+        (choices ? `<p>Choose a plant for more specific advice.</p><div class="type-kinds">${choices.map((name) => `<button type="button" class="ghost" data-pick="${escapeAttr(name)}">${escapeHtml(name)}${species ? " (" + escapeHtml(species.sci) + ")" : ""}</button>`).join(" ")}</div>` : "") +
         plantAdvice(type, true, true) +
         (sources ? `<details class="sub"><summary>${plural(type.from.length, "guide")}</summary><ul>${sources}</ul></details>` : "") +
         `<a href="${PLANT_LIST_URL}" target="_blank" rel="noopener">Links to every source</a>` +

@@ -78,6 +78,18 @@ assert.equal(plantOptionsHtml("Monstera"), "", "Nothing left to choose");
 const guide = (plantType, waterDays) => plantGuideHtml({ plantType, moisture: { waterDays } });
 assert.equal(plantGuideHtml({ plant: "Basil" }), "", "The card name is independent of the type");
 assert.equal(guide("Front window"), "");
+for (const name of ["scindapsis", "Scindapsus", "Scindapsus treubii"]) {
+  assert.deepEqual(search(name), ["Aroid", "Satin pothos"]);
+  assert.match(plantTypeHtml(name), /Scindapsus.*General aroid advice.*Check after 7 days.*let only the surface dry/s);
+  assert.match(guide(name, 7), /General aroid advice.*Check after 7 days/s);
+  assert.doesNotMatch(guide(name, 7), /Satin pothos|evenly moist/);
+}
+assert.match(plantOptionsHtml("scindapsis"), /data-pick="Scindapsus".*Aroid.*data-pick="Satin pothos".*Scindapsus pictus/s);
+assert.match(plantTypeHtml("scindapsis"), /Likely Scindapsus/);
+assert.doesNotMatch(plantTypeHtml("Scindapsus"), /Likely/);
+assert.match(guide("Scindapsus pictus", 7), /Satin pothos.*evenly moist/s);
+assert.match(guide("nephrolepis", 7), /General fern advice/i);
+assert.equal(guide("desert rose", 7), "");
 assert.match(guide("begonia", 7), /Check after 5\u20137 days/);
 assert.match(guide("rex begonia"), /Growing guides say: [^<]+ <span class="confidence sure">Well supported/);
 assert.match(guide("succulent", 14), /14\u201321 days/);

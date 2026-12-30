@@ -83,6 +83,9 @@ Code: [WaterStatus.h](../MSV4/arduino/MSV4_Moisture_BLE_Sleep/WaterStatus.h).
 - **Plant type.** Setup, plant asks for a card name, which can be anything ("Front window"), and a plant type, which is optional. The type
   box offers groups such as Succulent and Leafy houseplant, then narrows the list as you type. Tap a suggestion or use the arrow keys
   and Enter to choose it. Escape closes the list. The search shows when to check the soil if a source gives an interval.
+  When a genus points to one care group, Setup and the card can show general advice without assuming a species.
+  For example, typing `scindapsis` shows a likely match for Scindapsus and general aroid care. Choosing Satin pothos gives
+  advice for *Scindapsus pictus*. The typed name stays intact unless you pick a suggestion.
   Under **Number of days**, tap a suggestion to fill the timer, or enter your own number. Only **Save to display** applies the change.
   The timer still says Water now when due, so check the soil first. Day suggestions appear on timer cards. Both reminder modes can show
   advice about how dry the soil should feel. Plant type never sets a moisture threshold or draws a target on the bar. The physical
