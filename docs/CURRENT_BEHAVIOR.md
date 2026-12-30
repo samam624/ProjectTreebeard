@@ -80,6 +80,14 @@ Code: [WaterStatus.h](../MSV4/arduino/MSV4_Moisture_BLE_Sleep/WaterStatus.h).
   answer from the last upload.
 - After a receiver restart, the hosted app can show a probe that has gone silent as heard just now, until it is heard again
   ([fixed, not deployed](OPEN_WORK.md#open-items)).
+- **Plant type.** Setup, plant asks for a card name, which can be anything ("Front window"), and a plant type, which is optional. The type
+  box offers groups such as Succulent and Leafy houseplant, then narrows the list as you type. Tap a suggestion or use the arrow keys
+  and Enter to choose it. Escape closes the list. Only **Save to display** saves the choice. With a
+  type on the list, the card adds how much water was left when trials watered it for the best growth, what growing guides say, and how sure
+  that is ("Well supported" or "Uncertain"). A bracket marks the trial range only on an MSV4 water left bar. The advice never changes
+  a reminder. The physical screen does not show it. Where the
+  numbers come from: [data/plant_moisture](../data/plant_moisture/README.md). Built 2026-12-30, on no receiver and not deployed
+  ([open](OPEN_WORK.md#open-items)).
 - A phone is linked to one household at a time. Scanning another receiver's QR code switches it.
 - A change to the receiver page reaches the hosted app only after a rebuild and a Netlify deploy. See the [cloud README](../cloud/README.md).
 

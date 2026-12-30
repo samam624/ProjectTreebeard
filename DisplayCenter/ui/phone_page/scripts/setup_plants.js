@@ -1,4 +1,5 @@
-// Setup page: the plants.
+// Setup page: the plants. The plant type a person types is looked up in plant_guide.js, and only advises. The presets below are
+// something else: starting levels for an older probe whose automatic learning is off.
 // Dry/wet thresholds are in the oscillator sensor's raw units. The probe firmware
 // now inverts its raw frequency reading (higher = wetter, matching the field name -
 // see MOISTURE_INVERT_CEILING in MSV2_Moisture_BLE_Sleep.ino), so dry < wet again,
@@ -133,7 +134,16 @@ function renderEditors(openIndex = -1) {
     item.innerHTML = `
       <summary>${artPreview(card.art || "sprout_pot")}<span class="panel-title"><span data-name></span><small data-about></small></span></summary>
       <div class="stack">
-        <label>Plant name<input data-field="plant" data-index="${index}" value="${escapeAttr(card.plant || "")}" maxlength="24" autocomplete="off"></label>
+        <label>Card name<input data-field="plant" data-index="${index}" value="${escapeAttr(card.plant || "")}" maxlength="24" autocomplete="off">
+          <span>Your own label, such as Front window.</span></label>
+        <div class="stack">
+          <label>Plant type (optional)<input data-field="plantType" data-index="${index}" value="${escapeAttr(card.plantType || "")}" maxlength="40"
+            role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="plant-options-${index}"
+            placeholder="Search plants, e.g. Begonia" autocomplete="off" autocapitalize="none" spellcheck="false">
+            <span>Choose a group like succulent or leafy plant, or search by name.</span></label>
+          <div class="type-options hidden" id="plant-options-${index}" role="listbox" aria-label="Plant types" data-type-options></div>
+          <div class="type-result" data-type-result></div>
+        </div>
         <div class="row">
           <label>Probe number<input type="number" min="1" max="16" inputmode="numeric" data-field="sensor" data-index="${index}" value="${card.sensor || index + 1}"></label>
           <label>Picture<select data-field="art" data-index="${index}">${options(artOptions, card.art || "sprout_pot")}</select></label>
@@ -156,7 +166,7 @@ function renderEditors(openIndex = -1) {
             <label class="switch">Learn wet and dry levels by itself<input type="checkbox" data-field="auto" data-index="${index}" ${autoEnabled ? "checked" : ""}>
               <span>Leave this on. Watering reminders need it.</span></label>
             <div class="stack manual-settings">
-              <label>Plant type<select data-field="preset" data-index="${index}">${presetOptions(presetName)}</select><span>Fills in both readings below.</span></label>
+              <label>Starting levels<select data-field="preset" data-index="${index}">${presetOptions(presetName)}</select><span>Fills in both readings below.</span></label>
               <div class="row">
                 <label>Dry reading<input type="number" min="0" max="4095" data-field="dry" data-index="${index}" value="${dry}"></label>
                 <label>Wet reading<input type="number" min="0" max="4095" data-field="wet" data-index="${index}" value="${wet}"></label>
@@ -197,6 +207,7 @@ function showProbeSettings(item) {
   item.querySelector(".reset-row").classList.toggle("hidden", !auto || resets !== Number(field("sensor").value));
   item.querySelector(".older-only").classList.toggle("hidden", scale === 4 || !auto);
   item.querySelector(".msv3-only").classList.toggle("hidden", scale !== 2 && scale !== 3);
+  setHtml(item.querySelector("[data-type-result]"), plantTypeHtml(field("plantType").value.trim(), scale === 4));
   const timer = reminderByDays(item);
   const days = Number(field("waterDays").value) || DEFAULT_TIMER_DAYS;
   const about = !auto ? "fixed levels" : scale !== 4 ? "learns its own watering point"
@@ -249,6 +260,10 @@ function collectConfig() {
     if (!card) return;
     if (!card.moisture) card.moisture = {};
     if (field === "plant") card.plant = input.value.trim() || ("Probe " + (card.sensor || index + 1));
+    if (field === "plantType") {
+      if (input.value.trim()) card.plantType = input.value.trim();
+      else delete card.plantType;
+    }
     if (field === "sensor") card.sensor = Number(input.value || index + 1);
     if (field === "art") card.art = input.value;
     if (field === "auto") card.moisture.auto = input.checked;
@@ -332,6 +347,29 @@ function addPlantCard() {
   updateSaveBar();
 }
 
+// The search under the plant type box. Any other text is fine too.
+function showTypeOptions(item, open) {
+  const box = item.querySelector("[data-type-options]");
+  const input = item.querySelector('[data-field="plantType"]');
+  const scale = Number(readings[item.querySelector('[data-field="sensor"]').value]?.moistureScale) || 4;
+  const options = open ? plantOptionsHtml(input.value, scale === 4, box.id) : "";
+  setHtml(box, options);
+  // Consecutive prefixes can have identical results, in which case setHtml keeps the previous buttons.
+  box.querySelector('[aria-selected="true"]')?.setAttribute("aria-selected", "false");
+  input.removeAttribute("aria-activedescendant");
+  box.scrollTop = 0;
+  box.classList.toggle("hidden", !options);
+  input.setAttribute("aria-expanded", String(Boolean(options)));
+}
+
+function pickPlantType(button) {
+  const item = button.closest(".plant-edit");
+  item.querySelector('[data-field="plantType"]').value = button.dataset.pick;
+  showTypeOptions(item, false);
+  updateEditor(item);
+  updateSaveBar();
+}
+
 async function saveConfig(event) {
   event.preventDefault();
   // The browser's own check cannot point at a box inside a closed plant: it would refuse to save without a word.
@@ -382,7 +420,39 @@ $("reloadButton").addEventListener("click", async () => {
 $("addPlantButton").addEventListener("click", addPlantCard);
 $("configForm").addEventListener("submit", saveConfig);
 $("titleInput").addEventListener("input", updateSaveBar);
+$("editorList").addEventListener("focusin", (event) => {
+  if (event.target.dataset.field === "plantType") showTypeOptions(event.target.closest(".plant-edit"), true);
+});
+$("editorList").addEventListener("focusout", (event) => {
+  if (event.target.dataset.field === "plantType") showTypeOptions(event.target.closest(".plant-edit"), false);
+});
+// Pressing a suggestion must not take the focus first: that would close the list before the tap counts.
+$("editorList").addEventListener("mousedown", (event) => {
+  if (event.target.closest("[data-type-options]")) event.preventDefault();
+});
+$("editorList").addEventListener("keydown", (event) => {
+  const input = event.target;
+  if (input.dataset.field !== "plantType" || event.isComposing) return;
+  const arrow = event.key === "ArrowDown" || event.key === "ArrowUp";
+  if (!arrow && event.key !== "Enter" && event.key !== "Escape") return;
+  // Even an exact match with no suggestions must not submit the entire settings form.
+  event.preventDefault();
+  const item = input.closest(".plant-edit");
+  if (event.key === "Escape") return showTypeOptions(item, false);
+  if (arrow && item.querySelector("[data-type-options]").classList.contains("hidden")) showTypeOptions(item, true);
+  const options = [...item.querySelectorAll("[data-type-options] [data-pick]")];
+  if (!options.length) return;
+  const current = item.querySelector('[data-type-options] [aria-selected="true"]');
+  if (event.key === "Enter") return current ? pickPlantType(current) : showTypeOptions(item, false);
+  current?.setAttribute("aria-selected", "false");
+  const at = options.indexOf(current);
+  const next = event.key === "ArrowDown" ? options[at + 1] ?? options[0] : options[at - 1] ?? options.at(-1);
+  next.setAttribute("aria-selected", "true");
+  input.setAttribute("aria-activedescendant", next.id);
+  next.scrollIntoView({ block: "nearest" });
+});
 $("editorList").addEventListener("input", event => {
+  if (event.target.dataset.field === "plantType") showTypeOptions(event.target.closest(".plant-edit"), true);
   if (event.target.dataset.field) updateEditor(event.target.closest(".plant-edit"));
   updateSaveBar();
 });
@@ -406,6 +476,8 @@ $("editorList").addEventListener("change", (event) => {
   updateSaveBar();
 });
 $("editorList").addEventListener("click", (event) => {
+  const pick = event.target.closest("[data-pick]");
+  if (pick) return pickPlantType(pick);
   const resetButton = event.target.closest("button[data-action='reset-cal']");
   if (resetButton) {
     resetSensorCalibration(resetButton);

@@ -635,7 +635,9 @@ function stopQrScan() {
 
 function demoSnapshots() {
   const daysAgo = (days) => Date.now() - days * 86400000;
-  const cal = (days, waterLeft, verdict = "ok") => ({ ready: true, region: true, verdict, waterLeft, waterLeftLine: 10, lastWateredAtMs: daysAgo(days) });
+  // Like CardAnswer.h, include a water-left line only on cards using a soil reminder.
+  const cal = (days, waterLeft, verdict = "ok") => ({ ready: true, region: true, verdict, waterLeft, lastWateredAtMs: daysAgo(days) });
+  const soil = (...args) => ({ ...cal(...args), waterLeftLine: 10 });
   return [{
     household_name: "Illustrative demo",
     receiver_id: "DEMO-RECEIVER",
@@ -644,17 +646,17 @@ function demoSnapshots() {
       config: {
         title: "Treebeard Demo",
         cards: [
-          { sensor: 10, plant: "Alocasia", art: "color_round_pot", moisture: { auto: true } },
-          { sensor: 7, plant: "Monstera", art: "monstera", moisture: { auto: true } },
-          { sensor: 2, plant: "Basil", art: "color_grass_planter", moisture: { auto: true, waterDays: 7 } },
-          { sensor: 4, plant: "Fern", art: "color_hanging_clump", moisture: { auto: true } },
+          { sensor: 10, plant: "Front window", plantType: "Alocasia", art: "color_round_pot", moisture: { auto: true } },
+          { sensor: 7, plant: "Living room", plantType: "Monstera", art: "monstera", moisture: { auto: true } },
+          { sensor: 2, plant: "Kitchen", plantType: "Basil", art: "color_grass_planter", moisture: { auto: true, waterDays: 7 } },
+          { sensor: 4, plant: "Hallway", plantType: "Boston fern", art: "color_hanging_clump", moisture: { auto: true } },
         ],
       },
       plants: [
-        { sensor: 10, moistureScale: 4, moisture: 14200, batteryPercent: 82, ageMs: 140000, autoCal: cal(4, 62) },
-        { sensor: 7, moistureScale: 4, moisture: 9100, batteryPercent: 64, ageMs: 330000, autoCal: cal(11, 7, "water now") },
+        { sensor: 10, moistureScale: 4, moisture: 14200, batteryPercent: 82, ageMs: 140000, autoCal: soil(4, 62) },
+        { sensor: 7, moistureScale: 4, moisture: 9100, batteryPercent: 64, ageMs: 330000, autoCal: soil(11, 7, "water now") },
         { sensor: 2, moistureScale: 4, moisture: 15600, batteryPercent: 47, ageMs: 490000, autoCal: cal(3, 71) },
-        { sensor: 4, moistureScale: 4, moisture: 11800, batteryPercent: 16, ageMs: 70000, autoCal: cal(7, 34) },
+        { sensor: 4, moistureScale: 4, moisture: 11800, batteryPercent: 16, ageMs: 70000, autoCal: soil(7, 34) },
       ],
     },
   }];

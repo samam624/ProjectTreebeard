@@ -547,6 +547,9 @@ String snapshotJsonWithHistory(const PendingHistoryReading* historyBatch, size_t
           item["sensor"] = card["sensor"] | 0;
           item["plant"] = plant;
           item["art"] = card["art"] | "sprout_pot";
+          // As typed in Setup. The hosted page looks it up in its own copy of the list, like the receiver's page.
+          const char* plantType = firstString(card, "plantType");
+          if (plantType != nullptr) item["plantType"] = plantType;
           JsonObject sourceMoisture = card["moisture"].as<JsonObject>();
           int dry = card["dry"] | 120;
           int wet = card["wet"] | 175;

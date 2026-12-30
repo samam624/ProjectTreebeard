@@ -178,12 +178,14 @@ function plantState(card) {
   return state;
 }
 
-function moistureBar(state) {
+// guide: where research puts watering for this plant type, marked under an MSV4 probe's bar. The bar is water left there, 0 to 100.
+function moistureBar(state, guide) {
   const { width, line, range } = state.bar;
   const rangeLow = barPercent(MOISTURE_DANGER_PCT);
   return `<div class="bar"><div class="fill ${state.tone}${state.steady ? " steady" : ""}" style="width:${width.toFixed(1)}%"></div>` +
     (line == null ? "" : `<div class="water-line" style="left:${line}%"></div>`) + "</div>" +
-    (range ? `<div class="water-now-range"><span style="left:${rangeLow}%;width:${barPercent(MOISTURE_WATER_LINE_PCT) - rangeLow}%"></span></div>` : "");
+    (range ? `<div class="water-now-range"><span style="left:${rangeLow}%;width:${barPercent(MOISTURE_WATER_LINE_PCT) - rangeLow}%"></span></div>` : "") +
+    (guide && line != null && !range ? `<div class="guide-range"><span style="left:${guide[0]}%;width:${guide[1] - guide[0]}%"></span></div>` : "");
 }
 
 const cardName = (card) => card.plant || card.label || "Probe " + card.sensor;
@@ -196,6 +198,8 @@ function renderStatus() {
     const batteryClass = batteryFillClass(battery);
     const alert = state.waterNow ? state.tone : "";
     const notes = state.notes.join(" · ");
+    const waterLeftScale = Number(reading.moistureScale) === 4;
+    const left = waterLeftScale && !state.word ? parseInt(state.value, 10) : null;
     return `
       <article class="card ${alert}">
         <div class="card-head">
@@ -204,8 +208,9 @@ function renderStatus() {
           <div class="level"><strong class="${state.word ? "word" : ""}">${escapeHtml(state.value)}</strong>${state.caption ? `<span>${escapeHtml(state.caption)}</span>` : ""}</div>
           ${artPreview(card.art || "sprout_pot", "art")}
         </div>
-        ${moistureBar(state)}
+        ${moistureBar(state, waterLeftScale ? findPlantType(card.plantType)?.probe : null)}
         ${notes ? `<div class="notice">${escapeHtml(notes.charAt(0).toUpperCase() + notes.slice(1))}</div>` : ""}
+        ${plantGuideHtml(card, reading, left)}
         <div class="card-foot">
           <span class="battery"><i class="${batteryClass}" style="width:${battery ?? 0}%"></i></span>
           <span class="${batteryClass === "danger" ? "low" : ""}">${battery == null ? "Battery unknown" : batteryClass === "danger" ? "Battery low, " + battery + "%" : "Battery " + battery + "%"}</span>

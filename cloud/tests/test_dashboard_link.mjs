@@ -67,6 +67,22 @@ assert.equal(displayCards({ plants: heard }).map(card => card.sensor).join(), '1
 assert.equal(displayCards(undefined).length, 0);
 console.log('PASS page shows only the display layout');
 
+// Exercise the hosted build with both reminder modes. Only a water-left bar can carry the trial range.
+const [demo] = down.context.demoSnapshots();
+for (const name of ['Alocasia', 'Basil']) {
+  const card = displayCards(demo.snapshot).find(card => card.plantType === name);
+  assert.ok(card, name + ' has a demo card');
+  const parts = { statusGrid: element(), statusSummary: element() };
+  drawStatus({ cards: [card] }, readingsNow(demo, Date.now()), id => parts[id], false);
+  const html = parts.statusGrid.innerHTML;
+  assert.match(html, /class="guide"/);
+  if (name === 'Basil') {
+    assert.match(html, /until watering/);
+    assert.match(html, /now 71%/);
+    assert.doesNotMatch(html, /guide-range|water-line/);
+  } else assert.match(html, /guide-range/);
+}
+
 // The receiver's card code decides what a card says; the snapshot's age decides whether it may still say it.
 const now = Date.parse('2026-12-25T12:00:00Z');
 const row = (minutes, extra = {}) => ({

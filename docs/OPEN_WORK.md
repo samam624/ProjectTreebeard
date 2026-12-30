@@ -31,6 +31,7 @@ Several sessions share this checkout. Before moving a file, check that nobody ha
 | T2 | Deploy `receiver-snapshot` and `plant-dashboard` to Supabase. A silent probe's reading keeps getting older after a receiver restart, and History no longer takes an hour of repeated packets for air. Both functions carry the rule, so both are needed | Both run the code in this repo, and the note about it is out of [CURRENT_BEHAVIOR.md](CURRENT_BEHAVIOR.md) |
 | T4 | Flash the parents' receiver with `first-reading-v1` (the main one has it since 2026-12-28): [a watering ends an alert at the first wet reading](../DisplayCenter/docs/MSV4_LOCAL_WATER_LEFT.md#how-fast-a-watering-ends-an-alert), and [a card gets its number at the first reading](../DisplayCenter/docs/MSV4_LOCAL_WATER_LEFT.md#when-a-card-gets-its-number) after a restart or in a new pot. No real watering seen on it yet | Both run it, and a real watering was seen to end the card's alert and the LED within one report |
 | T3 | Try the [Bluetooth repeater](../DisplayCenter/docs/BLE_REPEATER.md) on an ESP32-S3 board. It is written and tested on the PC, and has not run on hardware. An M5Stack AtomS3U was ordered on 2026-12-26, due 2027-01-02 to 01-04 | The first trial in that document has been done and its result written there |
+| T5 | Flash the receivers with the plant type field and its watering advice ([data/plant_moisture](../data/plant_moisture/README.md)), then deploy the hosted app to Netlify when the maintainer asks. Push first: the "Links to every source" link in Setup opens the list on GitHub | A card on each receiver and in the hosted app shows the advice for its type, and the note about it is out of [CURRENT_BEHAVIOR.md](CURRENT_BEHAVIOR.md) |
 
 ### P. Planned
 
@@ -55,7 +56,9 @@ ProjectTreebeard/
 │   └── archive/               finished handoffs and reviews
 ├── scripts/                   tools used by more than one generation (OTA, SWD)
 ├── hardware/altium/           shared part libraries, pump controller parts
-├── data/sensor_logs/          recorded readings and their plots
+├── data/
+│   ├── sensor_logs/           recorded readings and their plots
+│   └── plant_moisture/        when to water, by plant type: the published sources and the list made from them
 │
 ├── MSV1/  MSV2/               finished; leave as they are
 ├── MSV3/                      finished; keep recovery tools and release images

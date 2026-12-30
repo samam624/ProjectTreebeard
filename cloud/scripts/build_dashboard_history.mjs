@@ -8,7 +8,7 @@
 // It takes these files whole:
 //   both pages  style.css
 //   History     views/history.html, scripts/history_values.js, history_chart.js and history_page.js
-//   Plants      scripts/status.js
+//   Plants      scripts/plant_types.js, plant_guide.js and status.js
 // What the rest of the receiver's page gives them (the household token, the receiver id, the card settings) comes
 // from cloud/scripts/dashboard_history/host.js for History and plants.js for Plants.
 // Asset names carry a content hash because Netlify serves /assets/* as immutable. The service worker's
@@ -66,15 +66,16 @@ const section = historyView.replace(sectionOpen, '<section id="historyView">').r
 const historyFiles = ["history_values.js", "history_chart.js", "history_page.js"];
 const historyScript = historyFiles.map((name) => phonePage("scripts/" + name)).join("\n");
 
-const statusScript = phonePage("scripts/status.js");
+const statusFiles = ["plant_types.js", "plant_guide.js", "status.js"];
+const statusScript = statusFiles.map((name) => phonePage("scripts/" + name)).join("\n");
 const unknownStatusIds = elementIds(statusScript).filter((id) => !["statusGrid", "statusSummary"].includes(id));
-if (unknownStatusIds.length) fail(`status.js uses elements that plants.js does not supply: ${unknownStatusIds.join(", ")}`);
-if (/fetch\(/.test(statusScript)) fail("status.js now fetches something; plants.js draws from the cloud snapshot only");
+if (unknownStatusIds.length) fail(`the Status files use elements that plants.js does not supply: ${unknownStatusIds.join(", ")}`);
+if (/fetch\(/.test(statusScript)) fail("a Status file now fetches something; plants.js draws from the cloud snapshot only");
 const plantsTemplate = lf(readFileSync(join(sourceRoot, "plants.template.html"), "utf8"));
 const plantsHost = lf(readFileSync(join(sourceRoot, "plants.js"), "utf8"));
 const plantsMarker = "  // @@RECEIVER_STATUS@@\n";
 onlyIndex(plantsHost, plantsMarker, "plants.js");
-const plantsJs = plantsHost.replace(plantsMarker, () => between("scripts/status.js", statusScript) + "\n");
+const plantsJs = plantsHost.replace(plantsMarker, () => between(statusFiles.map((name) => "scripts/" + name).join(", "), statusScript) + "\n");
 const plantsPageIds = new Set([...plantsTemplate.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]));
 const missingOnPlants = [...plantsHost.matchAll(/byId\("([^"]+)"\)/g)].map((m) => m[1]).filter((id) => !plantsPageIds.has(id));
 if (missingOnPlants.length) fail(`plants.js uses element ids that are not on the Plants page: ${missingOnPlants.join(", ")}`);

@@ -54,6 +54,7 @@ class Element {
   replaceChildren(...children) { this.nodes = []; this.append(...children); }
   remove() { this.parentElement.nodes = this.parentElement.nodes.filter((node) => node !== this); }
   focus() {}
+  scrollIntoView() {}
   matches(selector) { return selector.split(",").some((one) => this.matchesPath(one.trim().split(/\s+/))); }
   matchesPath(path) {
     if (!this.matchesOne(path.at(-1))) return false;
@@ -87,9 +88,10 @@ class Element {
   closest(selector) { for (let at = this; at; at = at.parentElement) if (at.matches(selector)) return at; return null; }
   addEventListener(type, handler) { this.listeners.push({ type, handler }); }
   // Fires here and on everything around it, like the browser, and waits for the handlers that take time.
-  async fire(type) {
-    const event = { type, target: this, preventDefault() {} };
+  async fire(type, key) {
+    const event = { type, key, target: this, preventDefault() { this.defaultPrevented = true; } };
     for (let at = this; at; at = at.parentElement) for (const one of at.listeners) if (one.type === type) await one.handler(event);
+    return event;
   }
   async type(value) { this.value = value; await this.fire("input"); await this.fire("change"); }
 }
@@ -197,4 +199,59 @@ await field(plants()[1], "auto").fire("change");
 await refresh();
 assert.ok(!resetShown(plants()[1]), "A plant with fixed levels has nothing to learn again");
 
-console.log("PASS: Setup runs on the page as flashed, and the reset only ever goes to the probe on the form");
+// The plant type is optional and separate from the card's name. What the list says about it shows while typing.
+const typeNote = (item) => item.querySelector("[data-type-result]").textContent;
+const saveForm = async () => { await $("configForm").fire("submit"); await settle(); };
+assert.ok(receiver.ui.cards.every((card) => !("plantType" in card)), "Never typed, never saved");
+await field(plants()[0], "plant").type("Front window");
+await field(plants()[0], "plantType").type("  monstera ");
+assert.match(typeNote(plants()[0]), /Monstera.*Well supported/s, "The list's answer shows before saving");
+const options = (item) => item.querySelectorAll("[data-type-options] [data-pick]");
+const searchBox = field(plants()[0], "plantType");
+assert.ok((await searchBox.fire("keydown", "Enter")).defaultPrevented, "An exact match must not submit Setup");
+await searchBox.type("beg");
+assert.equal(searchBox.attributes["aria-controls"], plants()[0].querySelector("[data-type-options]").id);
+await searchBox.fire("keydown", "ArrowDown");
+assert.equal(searchBox.attributes["aria-activedescendant"], options(plants()[0])[0].id);
+await searchBox.type("bego");
+assert.ok(!searchBox.attributes["aria-activedescendant"], "Typing clears the highlight even if the results are unchanged");
+await searchBox.fire("keydown", "Escape");
+assert.equal(searchBox.attributes["aria-expanded"], "false");
+await searchBox.fire("keydown", "ArrowUp");
+const last = options(plants()[0]).at(-1);
+assert.equal(last.attributes["aria-selected"], "true", "Up reopens the list at its last option");
+await searchBox.fire("keydown", "Enter");
+assert.equal(searchBox.value, last.attributes["data-pick"]);
+assert.equal(searchBox.attributes["aria-expanded"], "false");
+await searchBox.type("  monstera ");
+await field(plants()[1], "plantType").type("begonia");
+assert.equal(options(plants()[1])[0].attributes["data-pick"], "Begonia (any kind)", "The search offers the kind first");
+await options(plants()[1]).find((option) => option.attributes["data-pick"] === "Rex begonia").fire("click");
+assert.equal(field(plants()[1], "plantType").value, "Rex begonia", "and then the exact plant");
+assert.equal(options(plants()[1]).length, 0, "Choosing closes the list");
+assert.match(typeNote(plants()[1]), /Rex begonia.*Growing guides say/s);
+await field(plants()[1], "plantType").type("Triffid");
+assert.match(typeNote(plants()[1]), /Not on the list/);
+await saveForm();
+assert.deepEqual(receiver.ui.cards.map(({ plant, plantType }) => [plant, plantType]), [["Front window", "monstera"], ["Plant 12", "Triffid"]],
+  "The label and the type are saved apart, and a type the list does not know is kept as typed");
+// With automatic learning on but no region, an older probe also draws a line on its bar. It uses a different scale.
+receiver.ui.cards[0].plantType = "Basil";
+receiver.sensors = [4, 3].map((moistureScale, index) => ({
+  ...probe(receiver.ui.cards[index].sensor), moistureScale,
+  autoCal: { ready: true, region: moistureScale === 4, verdict: moistureScale === 4 ? "ok" : null,
+    dryBound: 8000, wetBound: 10000, waterLeft: 50, waterLeftLine: 10 },
+}));
+receiver.ui.cards[1].plantType = "Basil";
+receiver.ui.cards[1].moisture.auto = true;
+await $("reloadButton").fire("click");
+await refresh();
+const cards = $("statusGrid").querySelectorAll(".card");
+assert.ok(cards[0].querySelector(".guide-range"), "Water left can be compared with the converted range");
+assert.ok(!cards[1].querySelector(".guide-range"), "Never put a water-left bracket on a legacy moisture bar");
+await field(plants()[0], "plantType").type(" ");
+assert.equal(typeNote(plants()[0]), "", "Left blank, nothing is said");
+await saveForm();
+assert.ok(!("plantType" in receiver.ui.cards[0]) && receiver.ui.cards[0].plant === "Front window", "Blank removes the type and leaves the name");
+
+console.log("PASS: Setup runs on the page as flashed, the reset only ever goes to the probe on the form, and a plant type is optional");
